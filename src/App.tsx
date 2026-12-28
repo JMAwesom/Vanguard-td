@@ -5322,15 +5322,31 @@ export default function App() {
                     <span className="font-mono font-semibold text-[#c2ac7c]">Land · Water · Cliff</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#9a927d]">Support Unit</span>
-                    <span className={`font-mono font-semibold ${sel.frBoatActive ? 'text-[#9ec278]' : 'text-[#9a927d]'}`}>
-                      {sel.frBoatActive
-                        ? sel.frBoatHealerMode
-                          ? 'Active (Healing)'
-                          : 'Active (Defense)'
-                        : 'Deploying...'}
+                    <span className="text-[#9a927d]">{sel.frBoatHealerMode ? 'Ambulance' : 'Police Car'}</span>
+                    <span className={`font-mono font-semibold ${sel.topTier < 3 && sel.bottomTier < 3 ? 'text-[#7d7868]' : sel.frCarActive ? 'text-[#9ec278]' : 'text-[#9a927d]'}`}>
+                      {sel.topTier < 3 && sel.bottomTier < 3
+                        ? 'Locked (Tier 3)'
+                        : sel.frCarActive
+                          ? sel.frBoatHealerMode
+                            ? 'Active (Healing)'
+                            : 'Active (Road)'
+                          : 'Deploying...'}
                     </span>
                   </div>
+                  {sel.frHasWater && (
+                    <div className="flex justify-between">
+                      <span className="text-[#9a927d]">{sel.frBoatHealerMode ? 'Rescue Boat' : 'Patrol Boat'}</span>
+                      <span className={`font-mono font-semibold ${sel.topTier < 3 && sel.bottomTier < 3 ? 'text-[#7d7868]' : sel.frBoatActive ? 'text-[#9ec278]' : 'text-[#9a927d]'}`}>
+                        {sel.topTier < 3 && sel.bottomTier < 3
+                          ? 'Locked (Tier 3)'
+                          : sel.frBoatActive
+                            ? sel.frBoatHealerMode
+                              ? 'Active (Healing)'
+                              : 'Active (Water)'
+                            : 'Deploying...'}
+                      </span>
+                    </div>
+                  )}
                   {sel.bottomTier >= 5 && (
                     <div className="flex justify-between">
                       <span className="text-[#9a927d]">Phoenix Revive</span>

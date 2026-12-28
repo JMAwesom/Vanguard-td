@@ -197,6 +197,7 @@ import {
   applyLowDetailVisibility,
   disposeObject3D,
 } from './models';
+import { applyTierVisualUpgrades } from './upgradeVisuals';
 import { GameAudio, MusicTrack } from './audio';
 import { getEventTrack } from './events';
 import {
@@ -588,6 +589,14 @@ interface UnitEntity {
   frBoatDamageMult?: number;
   frBoatAnchored?: boolean;
   frResponseCar?: boolean;
+  waterStationX?: number;
+  waterStationZ?: number;
+  waterPatrolAx?: number;
+  waterPatrolAz?: number;
+  waterPatrolBx?: number;
+  waterPatrolBz?: number;
+  waterPatrolDir?: 1 | -1;
+  baseTorsoY?: number;
   revivedOnce?: boolean;
   infiniteRangeSwarm?: boolean;
   swarmLife?: number;
@@ -913,6 +922,7 @@ export class VanguardEngine {
   private detourHeat = 38;
   private detourRepairStage = 0;
   private readonly detourMaxRepairStages = 4;
+  private readonly detourMaintCost = 80;
   private detourHeatwaveActive = false;
   private detourAwaitingLaunch = false;
   private detourO2DmgTimer = 0;
@@ -1022,6 +1032,7 @@ export class VanguardEngine {
   private vtolGunCd = 0;
   private vtolRocketCd = 0;
   private cash = 750;
+  private cashFraction = 0;
   private baseHp = 200;
   private maxBaseHp = 200;
   private speed: 1 | 2 = 1;
@@ -2272,7 +2283,7 @@ export class VanguardEngine {
       this.clearEntities();
     }
     this.resetMatchState();
-    this.cash = 1250;
+    this.cash = 1750;
     this.baseHp = 280;
     this.maxBaseHp = 280;
     this.detourOxygen = 100;
@@ -2306,7 +2317,7 @@ export class VanguardEngine {
 
   public refillDetourOxygen() {
     if (!this.isDetour || this.phase !== 'playing' || this.detourCutsceneActive) return;
-    const cost = 120;
+    const cost = this.detourMaintCost;
     if (this.cash < cost || this.detourOxygen >= 99) return;
     this.cash -= cost;
     this.detourOxygen = Math.min(100, this.detourOxygen + 38);
@@ -2319,7 +2330,7 @@ export class VanguardEngine {
 
   public ventDetourThermals() {
     if (!this.isDetour || this.phase !== 'playing' || this.detourCutsceneActive) return;
-    const cost = 120;
+    const cost = this.detourMaintCost;
     if (this.cash < cost || this.detourHeat <= 10) return;
     this.cash -= cost;
     this.detourHeat = Math.max(10, this.detourHeat - 40);
@@ -2419,12 +2430,12 @@ export class VanguardEngine {
     const waveScale = 1 + Math.min(12, this.wave) * 0.045;
 
     // Hot planet constantly heats up ship systems (+ faster during heatwaves)
-    const heatRise = (1.55 * waveScale) * (this.detourHeatwaveActive ? 1.55 : 1) * (this.detourRepairStage >= 3 ? 0.8 : 1);
+    const heatRise = (1.24 * waveScale) * (this.detourHeatwaveActive ? 1.55 : 1) * (this.detourRepairStage >= 3 ? 0.8 : 1);
     this.detourHeat = Math.min(100, this.detourHeat + heatRise * dt);
 
     // Oxygen leaks steadily on the uncharted planet (+ faster during Overheat)
     const overheatMult = this.detourHeat >= 95 ? 1.75 : this.detourHeat >= 80 ? 1.25 : 1;
-    const o2Drain = 1.45 * waveScale * overheatMult * (this.detourRepairStage >= 2 ? 0.8 : 1);
+    const o2Drain = 1.16 * waveScale * overheatMult * (this.detourRepairStage >= 2 ? 0.8 : 1);
     this.detourOxygen = Math.max(0, this.detourOxygen - o2Drain * dt);
 
     // Suffocation damage when O2 hits 0%
@@ -3773,6 +3784,7 @@ export class VanguardEngine {
     const baseStartCash = this.isSandbox ? 99999 : Math.round(dDef.startCash * (mods?.startCashMult ?? 1));
     const startHp = mods?.baseHpOverride ?? dDef.baseHp;
     this.cash = baseStartCash;
+    this.cashFraction = 0;
     this.baseHp = startHp;
     this.maxBaseHp = startHp;
     this.selectedBuild = null;
@@ -5281,6 +5293,9 @@ export class VanguardEngine {
       p.bot5.visible = t.tier6 || t.bottomTier >= 5;
     }
 
+    // Apply visible military-realism addons for every tier 1–5 (both paths), mixed combos & Tier 6
+    applyTierVisualUpgrades(t);
+
     // Golden APEX base halo ring when a tower reaches Tier 6
     if (t.tier6 && !t.group.children.some((c) => c.userData.isApexHalo)) {
       const haloRadius = t.type === 'barracks' || t.type === 'pmc_base' ? 3.2 : t.type === 'gunboat' ? 2.6 : 1.7;
@@ -5494,18 +5509,71 @@ export class VanguardEngine {
     latOffset: number,
     longOffset: number,
     hpBonus = 0,
-    dmgBonus = 0
+    dmgBonus = 0,
+    opts?: { healerMode?: boolean }
   ) {
     const st = UNIT_STATS[type];
-    const rig = createUnitModel(type);
-    const startDist = Math.max(2, this.builtMap.totalLength - 1.2 - longOffset);
-    this.builtMap.getPointAtDistance(startDist, _vecA, _vecB);
-    const rightX = -_vecB.z;
-    const rightZ = _vecB.x;
-    const x = _vecA.x + rightX * latOffset;
-    const z = _vecA.z + rightZ * latOffset;
-    const faceAngle = Math.atan2(-_vecB.x, -_vecB.z);
-    rig.rootPivot.position.set(x, 0, z);
+    const rig = createUnitModel(type, opts);
+    const baseTorsoY = rig.torsoPivot.position.y;
+    const isWaterBoat = type === 'response_boat';
+    let x = 0;
+    let z = 0;
+    let y = 0;
+    let startDist = Math.max(2, this.builtMap.totalLength - 1.2 - longOffset);
+    let faceAngle = 0;
+    let waterStationX: number | undefined;
+    let waterStationZ: number | undefined;
+    let waterPatrolAx: number | undefined;
+    let waterPatrolAz: number | undefined;
+    let waterPatrolBx: number | undefined;
+    let waterPatrolBz: number | undefined;
+
+    if (isWaterBoat) {
+      const floatY = this.isSubmerged ? Math.max(0, this.floodCurrentY + 0.14) : 0.08;
+      y = floatY;
+      if (this.builtMap.definition.hasWater) {
+        const station = this.builtMap.getWaterStationPoint(owner.x, owner.z, 2.2);
+        if (station) {
+          waterStationX = station.x;
+          waterStationZ = station.z;
+          const [pA, pB] = this.builtMap.getWaterPatrolPoints(station, 2.2);
+          waterPatrolAx = pA.x;
+          waterPatrolAz = pA.z;
+          waterPatrolBx = pB.x;
+          waterPatrolBz = pB.z;
+          // Start at one end of the open water patrol channel so it visibly moves on water
+          x = pA.x;
+          z = pA.z;
+          faceAngle = Math.atan2(station.x - x, station.z - z);
+        } else {
+          // Safety fallback if a water map ever lacks a clear open cell
+          x = owner.x;
+          z = owner.z;
+          waterStationX = x;
+          waterStationZ = z;
+        }
+      } else {
+        // Flooded land map (Project Mire W18+): boat floats right over the flood near the station
+        const b = this.builtMap.definition.bounds;
+        x = THREE.MathUtils.clamp(owner.x, b.minX + 3, b.maxX - 3);
+        z = THREE.MathUtils.clamp(owner.z, b.minZ + 3, b.maxZ - 3);
+        waterStationX = x;
+        waterStationZ = z;
+        waterPatrolAx = Math.max(b.minX + 4, x - 3.5);
+        waterPatrolAz = z;
+        waterPatrolBx = Math.min(b.maxX - 4, x + 3.5);
+        waterPatrolBz = z;
+      }
+    } else {
+      this.builtMap.getPointAtDistance(startDist, _vecA, _vecB);
+      const rightX = -_vecB.z;
+      const rightZ = _vecB.x;
+      x = _vecA.x + rightX * latOffset;
+      z = _vecA.z + rightZ * latOffset;
+      faceAngle = Math.atan2(-_vecB.x, -_vecB.z);
+    }
+
+    rig.rootPivot.position.set(x, y, z);
     rig.rootPivot.rotation.y = faceAngle;
     this.scene.add(rig.rootPivot);
 
@@ -5513,9 +5581,15 @@ export class VanguardEngine {
       this.shadowGeo,
       new THREE.MeshBasicMaterial({ map: this.textures.contactShadow, transparent: true, depthWrite: false, opacity: 0.42 })
     );
-    const shScale = type === 'pmc_heavy_tank' ? 3.8 : type === 'pmc_light_tank' ? 3.1 : type === 'railtrooper' ? 2.1 : 1.6;
+    const shScale =
+      type === 'scrap_warrig' ? 4.4 :
+      type === 'pmc_heavy_tank' ? 3.8 :
+      type === 'pmc_light_tank' || type === 'strike_turret_truck' || type === 'scrap_guntruck' || type === 'ambulance' ? 3.1 :
+      type === 'police_car' || type === 'scrap_truck' || type === 'response_boat' ? 2.8 :
+      type === 'scrap_buggy' || type === 'strike_mech' ? 2.4 :
+      type === 'railtrooper' ? 2.1 : 1.6;
     shadowMesh.scale.setScalar(shScale);
-    shadowMesh.position.set(x, 0.08, z);
+    shadowMesh.position.set(x, y + 0.08, z);
     this.scene.add(shadowMesh);
 
     let laserLine: THREE.Line | undefined;
@@ -5530,10 +5604,13 @@ export class VanguardEngine {
     const unitId = this.nextId++;
     const isHeavyTank = type === 'pmc_heavy_tank';
     const isLightTank = type === 'pmc_light_tank';
-    const hitW = isHeavyTank ? 3.4 : isLightTank ? 2.8 : 1.5;
-    const hitH = isHeavyTank ? 2.4 : isLightTank ? 2.1 : 2.8;
+    const isWarRig = type === 'scrap_warrig';
+    const isWheelVeh = !!rig.wheels?.length;
+    const hitW = isHeavyTank || isWarRig ? 3.4 : isLightTank || isWheelVeh ? 2.6 : 1.5;
+    const hitH = isHeavyTank || isWarRig ? 2.5 : type === 'ambulance' ? 2.4 : isLightTank || isWheelVeh ? 2.1 : type === 'strike_mech' ? 3.6 : 2.8;
+    const hitD = isWarRig ? 5.6 : isHeavyTank ? 4.2 : type === 'ambulance' || type === 'scrap_guntruck' || type === 'strike_turret_truck' ? 4.0 : isLightTank || isWheelVeh || isWaterBoat ? 3.4 : 1.5;
     const hitProxy = new THREE.Mesh(
-      new THREE.BoxGeometry(hitW, hitH, isHeavyTank ? 4.0 : isLightTank ? 3.3 : 1.5),
+      new THREE.BoxGeometry(hitW, hitH, hitD),
       new THREE.MeshBasicMaterial({ visible: false })
     );
     hitProxy.position.y = hitH * 0.5;
@@ -5551,7 +5628,7 @@ export class VanguardEngine {
       dist: startDist,
       lateralOffset: latOffset,
       x,
-      y: 0,
+      y,
       z,
       angleY: 0,
       hp: totalHp,
@@ -5561,6 +5638,14 @@ export class VanguardEngine {
       damage: st.damage + dmgBonus,
       rig,
       shadowMesh,
+      waterStationX,
+      waterStationZ,
+      waterPatrolAx,
+      waterPatrolAz,
+      waterPatrolBx,
+      waterPatrolBz,
+      waterPatrolDir: 1,
+      baseTorsoY,
       walkPhase: Math.random() * Math.PI * 2,
       attackCooldown: 0.25,
       burstRemaining: 0,
@@ -5726,9 +5811,17 @@ export class VanguardEngine {
       const isSignificant = actual >= Math.max(25, e.maxHp * 0.04) || kind === 'sniper' || kind === 'rail' || kind === 'rocket' || kind === 'airstrike';
       triggerHitFlinch(e, st.isBoss ? 0.45 : isSignificant ? 0.85 : 0.35);
     }
-    // Reworked Match Economy: 1 damage dealt = 1 coin (capped at enemy's remaining HP). No-cash enemies award $0!
-    if (!st.noCash && st.reward > 0 && dmgForCash > 0) {
-      this.cash += dmgForCash;
+    // Reworked Match Economy: 1 damage dealt = $1 (capped at enemy's remaining HP); noCash-flagged enemies (mire_shambler, traitor_unit) pay 75% with fractional carryover.
+    if (dmgForCash > 0) {
+      const cashRate = st.noCash ? 0.75 : st.reward > 0 ? 1 : 0.75;
+      if (cashRate === 1) {
+        this.cash += dmgForCash;
+      } else {
+        const total = this.cashFraction + dmgForCash * cashRate;
+        const payout = Math.floor(total);
+        this.cashFraction = total - payout;
+        if (payout > 0) this.cash += payout;
+      }
     }
     if (owner) {
       owner.damageDealt += actual;
@@ -5745,7 +5838,7 @@ export class VanguardEngine {
         e.y + (st.isBoss ? 5.2 : e.type === 'pmc_exomech' || e.type === 'iron_mech' ? 3.8 : 2.3),
         e.z + (Math.random() - 0.5) * 0.4,
         `${actual}`,
-        st.noCash ? '#94a3b8' : color,
+        st.noCash ? '#fde68a' : color,
         actual >= 150 ? 1.15 : 0.86
       );
     }
@@ -7252,32 +7345,60 @@ export class VanguardEngine {
     const spawnRateMult = getMasterySpawnRateMult(this.profile, 'first_responders');
     const hpBonus = getMasteryUnitHpMult(this.profile, 'first_responders') - 1;
 
-    // 1) Support Vehicle spawn: Boat ONLY if map has water (or during flood), otherwise armored Response Car/Ambulance!
+    // 1) Support Vehicle spawn (unlocked at Tier 3 on either path: Patrol Support Unit / Ambulance Support):
+    //    - On land / non-flooded maps: ALWAYS spawns Police Car (top/base) or Ambulance (healing path) on the ROAD.
+    //    - On water maps (or during flood): ALSO spawns Response Boat strictly on WATER (never replacing the road car!).
     const mapHasWater = !!MAP_DEFINITIONS[this.mapId].hasWater || this.isSubmerged;
     const isFrM3 = getMasteryTier(this.profile, 'first_responders') >= 3;
     const frHealMult = isFrM3 ? 1.65 : 1.0;
     const effectiveHeal = Math.round(st.healPerPulse * frHealMult);
 
-    t.frBoatTimer = (t.frBoatTimer ?? 6.0) - dt * spawnRateMult;
-    if (t.frBoatTimer <= 0) {
-      const aliveSupport = this.units.filter(
-        (u) => u.ownerId === t.id && (u.type === 'response_boat' || u.frResponseCar) && u.hp > 0
-      ).length;
-      if (aliveSupport < 1) {
-        const spawnType: UnitType = mapHasWater ? 'response_boat' : 'strike_turret_truck';
-        this.spawnBarracksUnit(t, spawnType, 'tank', 0, 0.5, hpBonus, st.boatDamageMult - 1);
-        const spawned = this.units[this.units.length - 1];
-        if (spawned) {
-          spawned.frBoatHealerMode = st.boatHealerMode;
-          spawned.frBoatHealAmount = effectiveHeal;
-          spawned.frBoatDamageMult = st.boatDamageMult;
-          spawned.frHealTimer = Math.max(1.0, st.healInterval * (isFrM3 ? 0.72 : 1.0));
-          spawned.frBoatAnchored = false;
-          spawned.frResponseCar = !mapHasWater;
+    if (st.hasBoat) {
+      t.frBoatTimer = (t.frBoatTimer ?? 2.0) - dt * spawnRateMult;
+      if (t.frBoatTimer <= 0) {
+        let spawnedSupport = false;
+        // Road vehicle (Police Car or Ambulance) whenever not submerged
+        if (!this.isSubmerged) {
+          const aliveRoad = this.units.filter(
+            (u) => u.ownerId === t.id && (u.type === 'police_car' || u.type === 'ambulance' || u.frResponseCar) && u.hp > 0
+          ).length;
+          if (aliveRoad < 1) {
+            const roadType: UnitType = st.boatHealerMode ? 'ambulance' : 'police_car';
+            this.spawnBarracksUnit(t, roadType, 'tank', 0, 0.5, hpBonus, st.boatDamageMult - 1);
+            const spawned = this.units[this.units.length - 1];
+            if (spawned) {
+              spawned.frBoatHealerMode = st.boatHealerMode;
+              spawned.frBoatHealAmount = effectiveHeal;
+              spawned.frBoatDamageMult = st.boatDamageMult;
+              spawned.frHealTimer = Math.max(1.0, st.healInterval * (isFrM3 ? 0.72 : 1.0));
+              spawned.frBoatAnchored = false;
+              spawned.frResponseCar = true;
+            }
+            spawnedSupport = true;
+          }
         }
-        t.frBoatTimer = 18.0;
-      } else {
-        t.frBoatTimer = 2.0;
+        // Water Patrol / Rescue Boat on water maps (or during flood)
+        if (mapHasWater) {
+          const aliveBoat = this.units.filter(
+            (u) => u.ownerId === t.id && u.type === 'response_boat' && u.hp > 0
+          ).length;
+          if (aliveBoat < 1) {
+            this.spawnBarracksUnit(t, 'response_boat', 'tank', 0, 0.5, hpBonus, st.boatDamageMult - 1, {
+              healerMode: st.boatHealerMode,
+            });
+            const spawned = this.units[this.units.length - 1];
+            if (spawned) {
+              spawned.frBoatHealerMode = st.boatHealerMode;
+              spawned.frBoatHealAmount = effectiveHeal;
+              spawned.frBoatDamageMult = st.boatDamageMult;
+              spawned.frHealTimer = Math.max(1.0, st.healInterval * (isFrM3 ? 0.72 : 1.0));
+              spawned.frBoatAnchored = false;
+              spawned.frResponseCar = false;
+            }
+            spawnedSupport = true;
+          }
+        }
+        t.frBoatTimer = spawnedSupport ? 18.0 : 2.0;
       }
     }
 
@@ -8386,13 +8507,17 @@ export class VanguardEngine {
       const alive = this.units.filter((u) => u.ownerId === t.id).length;
       if (alive < st.maxAlive) {
         const toSpawn = Math.min(st.batchCount, st.maxAlive - alive);
+        const stepLong =
+          st.unitType === 'scrap_warrig' ? 6.2 :
+          st.unitType === 'scrap_guntruck' ? 4.6 :
+          st.unitType === 'scrap_truck' ? 4.2 : 3.2;
         for (let i = 0; i < toSpawn; i++) {
           this.spawnBarracksUnit(
             t,
             st.unitType,
             st.unitType === 'scrap_warrig' ? 'tank' : 'squad',
-            (i - (toSpawn - 1) / 2) * 1.15,
-            i * 1.6
+            (i - (toSpawn - 1) / 2) * 0.9,
+            i * stepLong
           );
         }
         t.spawnTimer = st.spawnInterval;
@@ -12462,54 +12587,103 @@ export class VanguardEngine {
         const retreatAngle = Math.atan2(_vecB.x, _vecB.z);
         u.rig.rootPivot.rotation.y = lerpAngle(u.rig.rootPivot.rotation.y, retreatAngle, 1 - Math.exp(-10 * dt));
 
-        // Unarmed R6 retreat jog with left-right body sway and arm swing
-        u.walkPhase += dt * u.speed * 5.0;
-        const swing = Math.sin(u.walkPhase) * 0.7;
-        u.rig.leftLegPivot.rotation.x = swing;
-        u.rig.rightLegPivot.rotation.x = -swing;
-        u.rig.leftArmPivot.rotation.x = -swing * 0.65;
-        u.rig.leftArmPivot.rotation.z = THREE.MathUtils.lerp(u.rig.leftArmPivot.rotation.z, 0.08, 1 - Math.exp(-10 * dt));
-        u.rig.rightArmPivot.rotation.x = swing * 0.65;
-        u.rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(u.rig.rightArmPivot.rotation.z, -0.08, 1 - Math.exp(-10 * dt));
-        u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, 0.08, 1 - Math.exp(-10 * dt));
-        u.rig.torsoPivot.rotation.z = Math.sin(u.walkPhase) * 0.1;
-        u.rig.torsoPivot.rotation.y = Math.sin(u.walkPhase) * 0.115;
-        u.rig.torsoPivot.position.y = 1.25 + Math.abs(Math.sin(u.walkPhase)) * 0.095;
-        u.rig.headPivot.rotation.set(0, 0, 0);
+        // Unarmed R6 retreat jog OR rolling wheels for vehicles
+        if (u.rig.wheels?.length) {
+          for (const w of u.rig.wheels) w.rotation.x += dt * u.speed * 2.2;
+          u.rig.torsoPivot.position.y = u.baseTorsoY ?? 0;
+          u.rig.torsoPivot.rotation.set(0, 0, 0);
+        } else if (!u.rig.isTank) {
+          u.walkPhase += dt * u.speed * 5.0;
+          const swing = Math.sin(u.walkPhase) * 0.7;
+          u.rig.leftLegPivot.rotation.x = swing;
+          u.rig.rightLegPivot.rotation.x = -swing;
+          u.rig.leftArmPivot.rotation.x = -swing * 0.65;
+          u.rig.leftArmPivot.rotation.z = THREE.MathUtils.lerp(u.rig.leftArmPivot.rotation.z, 0.08, 1 - Math.exp(-10 * dt));
+          u.rig.rightArmPivot.rotation.x = swing * 0.65;
+          u.rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(u.rig.rightArmPivot.rotation.z, -0.08, 1 - Math.exp(-10 * dt));
+          u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, 0.08, 1 - Math.exp(-10 * dt));
+          u.rig.torsoPivot.rotation.z = Math.sin(u.walkPhase) * 0.1;
+          u.rig.torsoPivot.rotation.y = Math.sin(u.walkPhase) * 0.115;
+          u.rig.torsoPivot.position.y = 1.25 + Math.abs(Math.sin(u.walkPhase)) * 0.095;
+          u.rig.headPivot.rotation.set(0, 0, 0);
+        }
         u.shadowMesh.position.set(u.x, 0.08, u.z);
         continue;
       }
 
-      // Response Boat OR Land Response Car/Ambulance AI: moves to mid-map to heal towers/units or defend!
-      if (u.type === 'response_boat' || u.frResponseCar) {
-        const midDist = this.builtMap.totalLength * 0.5;
+      // Response Boat (water-only!) OR Land Police Car / Ambulance (road-only!) AI
+      if (u.type === 'response_boat' || u.type === 'police_car' || u.type === 'ambulance' || u.frResponseCar) {
         const isBoat = u.type === 'response_boat';
         const floatY = isBoat ? (this.isSubmerged ? Math.max(0, this.floodCurrentY + 0.14) : 0.08) : 0;
-        if (!u.frBoatAnchored && u.dist > midDist) {
-          u.dist = Math.max(midDist, u.dist - u.speed * dt);
-          this.builtMap.getPointAtDistance(u.dist, _vecA, _vecB);
-          u.x = _vecA.x;
-          u.z = _vecA.z;
-          u.y = floatY;
-          u.rig.rootPivot.position.set(u.x, floatY, u.z);
-          const moveAngle = Math.atan2(-_vecB.x, -_vecB.z);
-          u.rig.rootPivot.rotation.y = lerpAngle(u.rig.rootPivot.rotation.y, moveAngle, 1 - Math.exp(-7 * dt));
-          if (u.dist <= midDist + 0.25) {
+
+        if (isBoat) {
+          // Stay strictly on open water — patrol gently between river/harbor water points!
+          const pAx = u.waterPatrolAx ?? u.waterStationX ?? u.x;
+          const pAz = u.waterPatrolAz ?? u.waterStationZ ?? u.z;
+          const pBx = u.waterPatrolBx ?? u.waterStationX ?? u.x;
+          const pBz = u.waterPatrolBz ?? u.waterStationZ ?? u.z;
+          const patrolDir = u.waterPatrolDir ?? 1;
+          const destX = u.frBoatAnchored ? (patrolDir === 1 ? pBx : pAx) : (u.waterStationX ?? u.x);
+          const destZ = u.frBoatAnchored ? (patrolDir === 1 ? pBz : pAz) : (u.waterStationZ ?? u.z);
+          const dx = destX - u.x;
+          const dz = destZ - u.z;
+          const dLen = Math.hypot(dx, dz);
+          const moveSpd = u.frBoatAnchored ? u.speed * 0.34 : u.speed * 0.85;
+          if (dLen > 0.25) {
+            const step = Math.min(dLen, moveSpd * dt);
+            u.x += (dx / dLen) * step;
+            u.z += (dz / dLen) * step;
+            const moveAngle = Math.atan2(dx, dz);
+            u.rig.rootPivot.rotation.y = lerpAngle(u.rig.rootPivot.rotation.y, moveAngle, 1 - Math.exp(-5 * dt));
+          } else if (!u.frBoatAnchored) {
             u.frBoatAnchored = true;
             this.addFloatingText(
               u.x,
               floatY + 3.0,
               u.z,
-              u.frBoatHealerMode ? (isBoat ? 'RESCUE BOAT ON STATION' : 'AMBULANCE ON STATION') : (isBoat ? 'PATROL BOAT ON STATION' : 'RESPONSE CAR ON STATION'),
+              u.frBoatHealerMode ? 'RESCUE BOAT ON STATION' : 'PATROL BOAT ON STATION',
               u.frBoatHealerMode ? '#2dd4bf' : '#38bdf8',
               0.9
             );
+          } else if (Math.hypot(pBx - pAx, pBz - pAz) > 1.0) {
+            u.waterPatrolDir = patrolDir === 1 ? -1 : 1;
           }
-        } else {
           u.y = floatY;
-          u.rig.rootPivot.position.y = floatY + Math.sin(this.simTime * 3.2 + u.id) * 0.08;
+          u.rig.rootPivot.position.set(u.x, floatY + Math.sin(this.simTime * 3.0 + u.id) * 0.08, u.z);
+          u.rig.torsoPivot.rotation.z = Math.sin(this.simTime * 2.2 + u.id) * 0.04;
+          u.shadowMesh.position.set(u.x, floatY + 0.02, u.z);
+        } else {
+          // Road vehicle (Police Car / Ambulance): drives on the road to mid-map, stays flat, spins wheels!
+          const midDist = this.builtMap.totalLength * 0.5;
+          if (!u.frBoatAnchored && u.dist > midDist) {
+            u.dist = Math.max(midDist, u.dist - u.speed * dt);
+            this.builtMap.getPointAtDistance(u.dist, _vecA, _vecB);
+            u.x = _vecA.x;
+            u.z = _vecA.z;
+            u.y = 0;
+            u.rig.rootPivot.position.set(u.x, 0, u.z);
+            const moveAngle = Math.atan2(-_vecB.x, -_vecB.z);
+            u.rig.rootPivot.rotation.y = lerpAngle(u.rig.rootPivot.rotation.y, moveAngle, 1 - Math.exp(-7 * dt));
+            if (u.rig.wheels?.length) {
+              for (const w of u.rig.wheels) w.rotation.x += dt * u.speed * 2.4;
+            }
+            if (u.dist <= midDist + 0.25) {
+              u.frBoatAnchored = true;
+              this.addFloatingText(
+                u.x,
+                3.0,
+                u.z,
+                u.frBoatHealerMode ? 'AMBULANCE ON STATION' : 'POLICE CAR ON STATION',
+                u.frBoatHealerMode ? '#2dd4bf' : '#38bdf8',
+                0.9
+              );
+            }
+          } else {
+            u.y = 0;
+            u.rig.rootPivot.position.set(u.x, 0, u.z);
+          }
+          u.shadowMesh.position.set(u.x, 0.04, u.z);
         }
-        u.shadowMesh.position.set(u.x, floatY + 0.02, u.z);
 
         // Mid-map boat heals damaged towers & allies if on Healer path!
         if (u.frBoatHealerMode && (u.frBoatHealAmount ?? 0) > 0) {
@@ -12797,17 +12971,26 @@ export class VanguardEngine {
         const moveAngle = Math.atan2(-_vecB.x, -_vecB.z);
         u.rig.rootPivot.rotation.y = lerpAngle(u.rig.rootPivot.rotation.y, moveAngle, 1 - Math.exp(-10 * dt));
 
-        // Left-and-right body sway + vertical step bob synced to stride sine wave
-        u.walkPhase += dt * u.speed * 4.4;
-        const swing = Math.sin(u.walkPhase) * 0.62;
-        u.rig.leftLegPivot.rotation.x = swing;
-        u.rig.rightLegPivot.rotation.x = -swing;
-        u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, 0, 1 - Math.exp(-12 * dt));
-        u.rig.torsoPivot.rotation.z = Math.sin(u.walkPhase) * 0.1; // ~5.7° roll into each step
-        u.rig.torsoPivot.rotation.y = Math.sin(u.walkPhase) * 0.115; // ~6.6° torso twist
-        u.rig.torsoPivot.position.y = 1.25 + Math.abs(Math.sin(u.walkPhase)) * 0.085; // double-frequency step bob
-
-        applyWeaponPose(0, u.aimState === 'idle', 1 - Math.exp(-9 * dt), Math.sin(u.walkPhase));
+        // Wheeled vehicles spin wheels; tanks rumble gently; humanoids walk with bob & sway
+        if (u.rig.wheels?.length) {
+          for (const w of u.rig.wheels) w.rotation.x += dt * u.speed * 2.2;
+          u.rig.torsoPivot.position.y = u.baseTorsoY ?? 0;
+          u.rig.torsoPivot.rotation.set(0, 0, 0);
+        } else if (u.rig.isTank) {
+          u.rig.torsoPivot.position.y = u.baseTorsoY ?? 0.55;
+          u.rig.torsoPivot.rotation.set(0, 0, 0);
+        } else {
+          // Left-and-right body sway + vertical step bob synced to stride sine wave
+          u.walkPhase += dt * u.speed * 4.4;
+          const swing = Math.sin(u.walkPhase) * 0.62;
+          u.rig.leftLegPivot.rotation.x = swing;
+          u.rig.rightLegPivot.rotation.x = -swing;
+          u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, 0, 1 - Math.exp(-12 * dt));
+          u.rig.torsoPivot.rotation.z = Math.sin(u.walkPhase) * 0.1; // ~5.7° roll into each step
+          u.rig.torsoPivot.rotation.y = Math.sin(u.walkPhase) * 0.115; // ~6.6° torso twist
+          u.rig.torsoPivot.position.y = 1.25 + Math.abs(Math.sin(u.walkPhase)) * 0.085; // double-frequency step bob
+          applyWeaponPose(0, u.aimState === 'idle', 1 - Math.exp(-9 * dt), Math.sin(u.walkPhase));
+        }
       } else if (target) {
         u.noTargetTimer = 0;
         if (u.aimState === 'idle') {
@@ -12824,14 +13007,21 @@ export class VanguardEngine {
         // Decay non-accumulating hit flinch and blend into torso pitch
         const uFlinch = THREE.MathUtils.damp(u.hitFlinch ?? 0, 0, 14, dt);
         u.hitFlinch = uFlinch < 0.005 ? 0 : uFlinch;
-        // Stopped in firing stance — smoothly settle leg swing & torso sway back to 0
+        // Stopped in firing stance — smoothly settle leg swing & torso sway (keep vehicles grounded!)
         const settle = 1 - Math.exp(-14 * dt);
-        u.rig.leftLegPivot.rotation.x *= 0.78;
-        u.rig.rightLegPivot.rotation.x *= 0.78;
-        u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, -u.recoil * 0.04 - uFlinch * 0.2, settle);
-        u.rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.y, 0, settle);
-        u.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.z, 0, settle);
-        u.rig.torsoPivot.position.y = THREE.MathUtils.lerp(u.rig.torsoPivot.position.y, 1.25, settle);
+        if (u.rig.wheels?.length || u.rig.isTank) {
+          u.rig.torsoPivot.position.y = THREE.MathUtils.lerp(u.rig.torsoPivot.position.y, u.baseTorsoY ?? (u.rig.isTank ? 0.55 : 0), settle);
+          u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, -u.recoil * 0.03 - uFlinch * 0.06, settle);
+          u.rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.y, 0, settle);
+          u.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.z, 0, settle);
+        } else {
+          u.rig.leftLegPivot.rotation.x *= 0.78;
+          u.rig.rightLegPivot.rotation.x *= 0.78;
+          u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, -u.recoil * 0.04 - uFlinch * 0.2, settle);
+          u.rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.y, 0, settle);
+          u.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.z, 0, settle);
+          u.rig.torsoPivot.position.y = THREE.MathUtils.lerp(u.rig.torsoPivot.position.y, 1.25, settle);
+        }
 
         const targetAngle = Math.atan2(target.x - u.x, target.z - u.z);
         u.rig.rootPivot.rotation.y = lerpAngle(u.rig.rootPivot.rotation.y, targetAngle, 1 - Math.exp(-12 * dt));
@@ -13964,6 +14154,8 @@ export class VanguardEngine {
       swat_operative: 'SWAT Operative',
       military_trooper: 'Military Trooper',
       medic_responder: 'Laser Medic',
+      police_car: 'Police Car',
+      ambulance: 'Ambulance',
       response_boat: 'Response Boat',
     };
     return map[unitType] ?? unitType.replace(/_/g, ' ');
@@ -14232,21 +14424,38 @@ export class VanguardEngine {
         });
       }
       const mapHasWater = !!MAP_DEFINITIONS[this.mapId].hasWater || this.isSubmerged;
-      const aliveSupport = aliveOf((u) => u.type === 'response_boat' || !!u.frResponseCar);
-      slots.push({
-        id: 'fr_boat',
-        label: st.boatHealerMode
-          ? (mapHasWater ? 'Rescue Boat' : 'Ambulance')
-          : (mapHasWater ? 'Patrol Boat' : 'Response Car'),
-        unitType: mapHasWater ? 'response_boat' : 'strike_turret_truck',
-        countPerCycle: 1,
-        alive: aliveSupport,
-        maxAlive: 1,
-        timer: Math.max(0, (t.frBoatTimer ?? 0) / rateMult),
-        interval: 18 / rateMult,
-        status: !this.waveActive ? 'paused' : aliveSupport >= 1 ? 'capped' : 'spawning',
-        accent: st.boatHealerMode ? 'emerald' : 'sky',
-      });
+      if (st.hasBoat) {
+        if (!this.isSubmerged) {
+          const aliveCar = aliveOf((u) => u.type === 'police_car' || u.type === 'ambulance' || !!u.frResponseCar);
+          slots.push({
+            id: 'fr_car',
+            label: st.boatHealerMode ? 'Ambulance' : 'Police Car',
+            unitType: st.boatHealerMode ? 'ambulance' : 'police_car',
+            countPerCycle: 1,
+            alive: aliveCar,
+            maxAlive: 1,
+            timer: Math.max(0, (t.frBoatTimer ?? 0) / rateMult),
+            interval: 18 / rateMult,
+            status: !this.waveActive ? 'paused' : aliveCar >= 1 ? 'capped' : 'spawning',
+            accent: st.boatHealerMode ? 'emerald' : 'sky',
+          });
+        }
+        if (mapHasWater) {
+          const aliveBoat = aliveOf((u) => u.type === 'response_boat');
+          slots.push({
+            id: 'fr_boat',
+            label: st.boatHealerMode ? 'Rescue Boat' : 'Patrol Boat',
+            unitType: 'response_boat',
+            countPerCycle: 1,
+            alive: aliveBoat,
+            maxAlive: 1,
+            timer: Math.max(0, (t.frBoatTimer ?? 0) / rateMult),
+            interval: 18 / rateMult,
+            status: !this.waveActive ? 'paused' : aliveBoat >= 1 ? 'capped' : 'spawning',
+            accent: st.boatHealerMode ? 'emerald' : 'sky',
+          });
+        }
+      }
       return slots;
     }
 
@@ -15187,7 +15396,9 @@ export class VanguardEngine {
 
     if (t.type === 'first_responders') {
       const st = getFirstRespondersStats(t.topTier, t.bottomTier);
-      const aliveBoat = this.units.some((u) => u.ownerId === t.id && (u.type === 'response_boat' || !!u.frResponseCar) && u.hp > 0);
+      const mapHasWater = !!MAP_DEFINITIONS[this.mapId].hasWater || this.isSubmerged;
+      const aliveBoat = this.units.some((u) => u.ownerId === t.id && u.type === 'response_boat' && u.hp > 0);
+      const aliveCar = this.units.some((u) => u.ownerId === t.id && (u.type === 'police_car' || u.type === 'ambulance' || !!u.frResponseCar) && u.hp > 0);
       return {
         id: t.id,
         type: t.type,
@@ -15217,6 +15428,8 @@ export class VanguardEngine {
         aliveSpecial: this.units.filter((u) => u.ownerId === t.id && u.category === 'special' && u.hp > 0).length,
         submerged: false,
         frBoatActive: aliveBoat,
+        frCarActive: aliveCar,
+        frHasWater: mapHasWater,
         frBoatHealerMode: st.boatHealerMode,
         frReviveAvailable: st.hasRevive && !t.frReviveUsed,
         frRescuedCount: t.frRescuedCount ?? 0,
@@ -15790,8 +16003,8 @@ export class VanguardEngine {
               maxRepairStages: this.detourMaxRepairStages,
               repairPct: Math.round((this.detourRepairStage / this.detourMaxRepairStages) * 100),
               repairCost: this.getDetourRepairCost(),
-              refillO2Cost: 120,
-              ventHeatCost: 120,
+              refillO2Cost: this.detourMaintCost,
+              ventHeatCost: this.detourMaintCost,
               heatwaveActive: this.detourHeatwaveActive,
               awaitingLaunch: this.detourAwaitingLaunch,
               cutsceneActive: this.detourCutsceneActive,

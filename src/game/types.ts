@@ -163,6 +163,8 @@ export type UnitType =
   | 'swat_operative'
   | 'military_trooper'
   | 'medic_responder'
+  | 'police_car'
+  | 'ambulance'
   | 'response_boat';
 
 export type GamePhase = 'title' | 'playing' | 'victory' | 'defeat';
@@ -334,6 +336,8 @@ export interface TowerSnapshot {
   sonicOverchargeMax?: number;
   sonicActiveSticks?: number;
   frBoatActive?: boolean;
+  frCarActive?: boolean;
+  frHasWater?: boolean;
   frBoatHealerMode?: boolean;
   frReviveAvailable?: boolean;
   frRescuedCount?: number;
@@ -5046,6 +5050,36 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
     flyingDetection: true,
     scale: 1.0,
   },
+  police_car: {
+    type: 'police_car',
+    hp: 520,
+    speed: 4.6,
+    range: 18.5,
+    damage: 26,
+    burstCount: 2,
+    burstDelay: 0.08,
+    cooldown: 0.62,
+    maxAmmo: 20,
+    reloadTime: 1.2,
+    hiddenDetection: true,
+    flyingDetection: true,
+    scale: 1.0,
+  },
+  ambulance: {
+    type: 'ambulance',
+    hp: 520,
+    speed: 4.6,
+    range: 18.5,
+    damage: 26,
+    burstCount: 2,
+    burstDelay: 0.08,
+    cooldown: 0.62,
+    maxAmmo: 20,
+    reloadTime: 1.2,
+    hiddenDetection: true,
+    flyingDetection: true,
+    scale: 1.0,
+  },
   response_boat: {
     type: 'response_boat',
     hp: 520,
@@ -5064,17 +5098,17 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
 };
 
 export const FIRST_RESPONDERS_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Beat Patrol', cost: 450, summary: 'Deploys slow Police Officers with kevlar & air-capable pistols (Boat on water / Car on land)' },
+  { name: 'Beat Patrol', cost: 450, summary: 'Deploys slow Police Officers with kevlar & air-capable pistols' },
   { name: 'Riot Responders', cost: 1100, summary: 'Adds Riot Shielders with 25% collision resist (takes Enemy HP ÷ 4 on collision)' },
-  { name: 'Patrol Support Unit', cost: 2200, summary: 'Upgrades mid-map Response Boat (water maps) or Response Car (land maps)' },
+  { name: 'Patrol Support Unit', cost: 2200, summary: 'Unlocks mid-map Police Car on roads (plus Patrol Boat on water maps)' },
   { name: 'SWAT Breach Team', cost: 5800, summary: 'Deploys armored SWAT Operatives with Air & Hidden detection' },
   { name: 'Military Task Force', cost: 12500, summary: 'Max Police/Riot/SWAT + deploys 2 Military Troopers (max 4) & heavy fire support' },
 ];
 
 export const FIRST_RESPONDERS_BOTTOM_UPGRADES: UpgradeInfo[] = [
   { name: 'Field EMT', cost: 420, summary: 'Combat Medic heals damaged units & towers (Lvl 1 submerged rescue passive)' },
-  { name: 'Trauma Laser', cost: 1050, summary: 'Stronger healing laser beams & faster ambulance response' },
-  { name: 'Ambulance Support', cost: 2150, summary: 'Deploys Ambulance / Rescue Boat mid-map to continuously heal & revive units once' },
+  { name: 'Trauma Laser', cost: 1050, summary: 'Stronger healing laser beams & faster medic response' },
+  { name: 'Ambulance Support', cost: 2150, summary: 'Unlocks Ambulance on roads (plus Rescue Boat on water maps) to heal & stabilize' },
   { name: 'Cryo-Stabilizers', cost: 5600, summary: '2× laser heal output + double submerged flood rescue payout' },
   { name: 'Phoenix Protocol', cost: 12200, summary: 'Max Combat Medics & Ambulance — revives fallen units & towers ONCE!' },
 ];
@@ -5117,7 +5151,7 @@ export function getFirstRespondersStats(topTier: number, bottomTier: number): Fi
   const maxMilitaryArr = [0, 0, 0, 0, 0, 4];
   const medicCounts = [0, 1, 1, 2, 2, 3];
   const maxMedicArr = [0, 2, 3, 4, 5, 6];
-  const hasBoat = true; // Spawns boats on water maps / response cars on land maps
+  const hasBoat = top >= 3 || bot >= 3; // Unlocks Police Car / Ambulance (and Boat on water maps) at tier 3 on either path
   const boatHealerMode = bot >= 1;
   const healPerPulse = bot === 0 ? 0 : [0, 22, 40, 62, 105, 165][bot];
   const healInterval = bot === 0 ? 3.5 : [3.5, 2.8, 2.3, 1.9, 1.5, 1.2][bot];
@@ -5668,7 +5702,7 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
     noCash: true,
     baseDamage: 14,
     firstWave: 1,
-    ability: 'Flipped hostile unit (No Cash on damage/kill) that shoots loyal squads, towers, and your Base.',
+    ability: 'Flipped hostile unit (75% Cash on damage) that shoots loyal squads, towers, and your Base.',
     canShootUnits: true,
     canShootTowers: true,
     towerShootDamage: 20,
@@ -5807,7 +5841,7 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
     noCash: true,
     baseDamage: 14,
     firstWave: 1,
-    ability: 'No Cash · Radioactive Resist (35%) · Fast high-HP mutant specimen.',
+    ability: '75% Cash · Radioactive Resist (35%) · Fast high-HP mutant specimen.',
     radioactiveResist: 0.65,
     canShootUnits: false,
     shootRange: 0,
@@ -6176,22 +6210,22 @@ export const HARBOR_LEVIATHAN_WAVES: WaveDefinition[] = [
 export const DETOUR_WAVES: WaveDefinition[] = [
   { wave: 1, bonus: 380, note: 'CRASH SITE BREACH! 3-WIDE SWARM INCOMING', groups: [{ type: 'infantry', count: 9, interval: 1.6, hpMult: 0.9 }, { type: 'scout', count: 6, interval: 1.4, hpMult: 0.85, delay: 5.0 }] },
   { wave: 2, bonus: 440, note: 'Maintain Oxygen & Vent Thermals!', groups: [{ type: 'scout', count: 12, interval: 1.25, hpMult: 0.95 }, { type: 'infantry', count: 9, interval: 1.4, hpMult: 1.05, delay: 4.0 }] },
-  { wave: 3, bonus: 520, note: 'Thermal Spikes Rising!', groups: [{ type: 'mire_shambler', count: 12, interval: 1.25, hpMult: 0.95 }, { type: 'armored_truck', count: 3, interval: 3.4, hpMult: 0.9, delay: 4.5 }] },
-  { wave: 4, bonus: 620, note: 'HEATWAVE DETECTED · Watch Thermals!', groups: [{ type: 'mire_stalker', count: 12, interval: 1.15, hpMult: 0.95 }, { type: 'stealth', count: 9, interval: 1.35, hpMult: 1.0, delay: 3.5 }] },
-  { wave: 5, bonus: 760, note: 'Airborne Scavengers Inbound!', groups: [{ type: 'drone', count: 12, interval: 1.2, hpMult: 1.0 }, { type: 'mire_brute', count: 3, interval: 3.2, hpMult: 0.85, delay: 3.5 }] },
+  { wave: 3, bonus: 650, note: 'Thermal Spikes Rising!', groups: [{ type: 'mire_shambler', count: 9, interval: 1.6, hpMult: 0.78 }, { type: 'armored_truck', count: 3, interval: 3.6, hpMult: 0.85, delay: 4.5 }] },
+  { wave: 4, bonus: 780, note: 'HEATWAVE DETECTED · Watch Thermals!', groups: [{ type: 'mire_stalker', count: 6, interval: 2.0, hpMult: 0.6 }, { type: 'stealth', count: 6, interval: 1.8, hpMult: 0.8, delay: 4.0 }] },
+  { wave: 5, bonus: 900, note: 'Airborne Scavengers Inbound!', groups: [{ type: 'drone', count: 9, interval: 1.4, hpMult: 0.9 }, { type: 'mire_brute', count: 3, interval: 3.2, hpMult: 0.72, delay: 3.5 }] },
   { wave: 6, bonus: 920, note: 'Repair Ship Hull Between Surges!', groups: [{ type: 'pmc_breacher', count: 12, interval: 1.1, hpMult: 1.05 }, { type: 'pmc_apc', count: 3, interval: 3.2, hpMult: 0.95, delay: 4.0 }] },
-  { wave: 7, bonus: 1120, note: 'SOLAR HEATWAVE SURGE!', groups: [{ type: 'mire_stalker', count: 15, interval: 1.0, hpMult: 1.12 }, { type: 'mire_spitter', count: 6, interval: 2.0, hpMult: 0.95, delay: 3.5 }] },
-  { wave: 8, bonus: 1380, note: 'Heavy Armored Trio!', groups: [{ type: 'mire_brute', count: 6, interval: 2.6, hpMult: 1.05 }, { type: 'pmc_gunship', count: 9, interval: 1.35, hpMult: 1.0, delay: 3.0 }] },
+  { wave: 7, bonus: 1120, note: 'SOLAR HEATWAVE SURGE!', groups: [{ type: 'mire_stalker', count: 12, interval: 1.3, hpMult: 0.85 }, { type: 'mire_spitter', count: 6, interval: 2.1, hpMult: 0.82, delay: 3.5 }] },
+  { wave: 8, bonus: 1380, note: 'Heavy Armored Trio!', groups: [{ type: 'mire_brute', count: 6, interval: 2.7, hpMult: 0.85 }, { type: 'pmc_gunship', count: 6, interval: 1.5, hpMult: 0.9, delay: 3.0 }] },
   { wave: 9, bonus: 1680, note: 'O₂ Pressure Dropping Fast!', groups: [{ type: 'iron_shielder', count: 9, interval: 1.35, hpMult: 1.0 }, { type: 'pmc_exomech', count: 3, interval: 3.2, hpMult: 0.95, delay: 4.5 }] },
-  { wave: 10, bonus: 2100, note: 'FINAL HEATWAVE · REPAIR SHIP TO 100%!', groups: [{ type: 'mire_brute', count: 9, interval: 2.1, hpMult: 1.18 }, { type: 'mire_spitter', count: 9, interval: 1.6, hpMult: 1.12, delay: 2.5 }, { type: 'vulture_gunship', count: 9, interval: 1.35, hpMult: 1.05, delay: 4.0 }] },
+  { wave: 10, bonus: 2100, note: 'FINAL HEATWAVE · REPAIR SHIP TO 100%!', groups: [{ type: 'mire_brute', count: 6, interval: 2.3, hpMult: 0.92 }, { type: 'mire_spitter', count: 6, interval: 1.9, hpMult: 0.92, delay: 2.5 }, { type: 'vulture_gunship', count: 6, interval: 1.6, hpMult: 0.88, delay: 4.0 }] },
   {
     wave: 11,
     bonus: 2700,
     note: 'Escape Window Opening Soon!',
     groups: [
-      { type: 'iron_mech', count: 3, interval: 3.0, hpMult: 1.05 },
-      { type: 'mire_stalker', count: 18, interval: 0.9, hpMult: 1.25, delay: 1.5 },
-      { type: 'globex_gunship', count: 6, interval: 1.5, hpMult: 0.9, delay: 4.0 },
+      { type: 'iron_mech', count: 3, interval: 3.0, hpMult: 0.88 },
+      { type: 'mire_stalker', count: 12, interval: 1.2, hpMult: 0.95, delay: 1.5 },
+      { type: 'globex_gunship', count: 6, interval: 1.6, hpMult: 0.85, delay: 4.0 },
     ],
   },
   {
@@ -6199,9 +6233,9 @@ export const DETOUR_WAVES: WaveDefinition[] = [
     bonus: 4500,
     note: 'BOSS: SCORCHED LEVIATHAN · LAUNCH HOME!',
     groups: [
-      { type: 'mire_leviathan', count: 1, interval: 1.0, hpMult: 0.72, delay: 1.5 },
-      { type: 'mire_brute', count: 6, interval: 2.5, hpMult: 1.15, delay: 3.0 },
-      { type: 'mire_stalker', count: 15, interval: 1.0, hpMult: 1.2, delay: 5.0 },
+      { type: 'mire_leviathan', count: 1, interval: 1.0, hpMult: 0.58, delay: 1.5 },
+      { type: 'mire_brute', count: 6, interval: 2.7, hpMult: 0.9, delay: 3.0 },
+      { type: 'mire_stalker', count: 12, interval: 1.3, hpMult: 0.9, delay: 5.0 },
     ],
   },
 ];

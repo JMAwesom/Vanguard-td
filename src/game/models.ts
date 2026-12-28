@@ -1,5 +1,18 @@
 import * as THREE from 'three';
 import { EnemyType, UnitType } from './types';
+import {
+  createAmbulanceModel,
+  createMedicBagGroup,
+  createPMCHeavyTankModel,
+  createPMCLightTankModel,
+  createPoliceCarModel,
+  createResponseBoatModel,
+  createScrapBuggyModel,
+  createScrapGuntruckModel,
+  createScrapTruckModel,
+  createScrapWarRigModel,
+  createStrikeTurretTruckModel,
+} from './vehicleModels';
 
 export interface R6Rig {
   rootPivot: THREE.Group;
@@ -1847,7 +1860,7 @@ export function createAAGunnerModel(topTier: number, bottomTier: number): AAGunn
   };
 }
 
-export function createUnitModel(type: UnitType): R6Rig {
+export function createUnitModel(type: UnitType, opts?: { healerMode?: boolean }): R6Rig {
   switch (type) {
     case 'pistoleero':
       return createR6Rig({
@@ -1859,16 +1872,22 @@ export function createUnitModel(type: UnitType): R6Rig {
         weapon: 'pistol',
         scale: 0.96,
       });
-    case 'rifleman':
-      return createR6Rig({
+    case 'rifleman': {
+      const rig = createR6Rig({
         skin: 0xeec090,
-        torso: 0x486646,
+        torso: 0x4b6b43,
         legs: 0x354736,
         helmet: 0x3b5239,
-        vest: 0x6c6048,
+        vest: 0x7a6a4d,
+        backpack: 0x4a523c,
         weapon: 'rifle',
         scale: 1.0,
       });
+      // Tan olive shoulder tabs + helmet band so Barracks rifleman reads clearly
+      part(rig.torsoPivot, 0.24, 0.14, 0.56, -0.44, 0.5, 0, sMat(0x8c7b52, 0.72, 0.1), false, true);
+      part(rig.torsoPivot, 0.24, 0.14, 0.56, 0.44, 0.5, 0, sMat(0x8c7b52, 0.72, 0.1), false, true);
+      return rig;
+    }
     case 'nvg':
       return createR6Rig({
         skin: 0xdcb48d,
@@ -1930,18 +1949,21 @@ export function createUnitModel(type: UnitType): R6Rig {
         weapon: 'flamethrower',
         scale: 1.14,
       });
-    case 'pmc_conscript':
-      return createR6Rig({
+    case 'pmc_conscript': {
+      const rig = createR6Rig({
         skin: 0xeec49a,
-        torso: 0x475569,
-        legs: 0x2f3742,
-        cap: 0x334155,
-        vest: 0x1e293b,
-        weapon: 'rifle',
-        scale: 0.98,
+        torso: 0x64748b,
+        legs: 0x334155,
+        cap: 0x7f1d1d,
+        vest: 0x272d35,
+        weapon: 'smg',
+        scale: 0.97,
       });
-    case 'pmc_rifleman':
-      return createR6Rig({
+      part(rig.torsoPivot, 0.22, 0.16, 0.58, 0.45, 0.44, 0, sMat(0xb91c1c, 0.65, 0.1), false, true);
+      return rig;
+    }
+    case 'pmc_rifleman': {
+      const rig = createR6Rig({
         skin: 0xe6bc92,
         torso: 0x27303c,
         legs: 0x1b222c,
@@ -1949,21 +1971,30 @@ export function createUnitModel(type: UnitType): R6Rig {
         vest: 0x64748b,
         visor: 0xf43f5e,
         visorEmissive: 0x9f1239,
+        backpack: 0x334155,
         weapon: 'rifle',
         scale: 1.02,
       });
-    case 'pmc_elite':
-      return createR6Rig({
+      // Crimson PMC brassard & chest stripe
+      part(rig.torsoPivot, 1.04, 0.12, 0.58, 0, 0.14, 0, sMat(0xbe123c, 0.55, 0.15), false, true);
+      return rig;
+    }
+    case 'pmc_elite': {
+      const rig = createR6Rig({
         skin: 0xdcb48d,
         torso: 0x111827,
         legs: 0x0f172a,
         helmet: 0x111827,
-        vest: 0x334155,
+        vest: 0x475569,
         nvg: true,
         backpack: 0x1f2937,
         weapon: 'lmg',
-        scale: 1.07,
+        scale: 1.09,
       });
+      part(rig.torsoPivot, 0.34, 0.24, 0.66, -0.5, 0.48, 0, sMat(0xe11d48, 0.45, 0.3), false, true);
+      part(rig.torsoPivot, 0.34, 0.24, 0.66, 0.5, 0.48, 0, sMat(0xe11d48, 0.45, 0.3), false, true);
+      return rig;
+    }
     case 'pmc_specialist':
     case 'pmc_elite_specialist': {
       const isElite = type === 'pmc_elite_specialist';
@@ -1991,8 +2022,9 @@ export function createUnitModel(type: UnitType): R6Rig {
       return rig;
     }
     case 'pmc_light_tank':
+      return createPMCLightTankModel();
     case 'pmc_heavy_tank':
-      return createPMCTankModel(type === 'pmc_heavy_tank');
+      return createPMCHeavyTankModel();
     case 'assassin_rifle': {
       const rig = createR6Rig({
         skin: 0x3f4752,
@@ -2079,16 +2111,21 @@ export function createUnitModel(type: UnitType): R6Rig {
         weapon: 'rifle',
         scale: 1.06,
       });
-    case 'police_officer':
-      return createR6Rig({
+    case 'police_officer': {
+      const rig = createR6Rig({
         skin: 0xebc29a,
-        torso: 0x1d4ed8,
+        torso: 0x1e40af,
         legs: 0x0f172a,
-        helmet: 0x1e3a8a,
-        vest: 0x1e293b,
+        cap: 0x1e3a8a,
+        vest: 0x111827,
         weapon: 'pistol',
         scale: 0.98,
       });
+      // Gold badge & blue police shoulder stripe
+      part(rig.torsoPivot, 0.14, 0.16, 0.06, -0.26, 0.34, 0.44, sMat(0xd99b26, 0.35, 0.65), false, true);
+      part(rig.torsoPivot, 0.98, 0.1, 0.56, 0, -0.02, 0, sMat(0x60a5fa, 0.5, 0.15), false, true);
+      return rig;
+    }
     case 'riot_shielder': {
       const rig = createR6Rig({
         skin: 0xdcb48d,
@@ -2120,34 +2157,44 @@ export function createUnitModel(type: UnitType): R6Rig {
       rig.leftShield = shield;
       return rig;
     }
-    case 'swat_operative':
-      return createR6Rig({
+    case 'swat_operative': {
+      const rig = createR6Rig({
         skin: 0xdcb48d,
         torso: 0x0f172a,
         legs: 0x020617,
-        helmet: 0x0f172a,
+        helmet: 0x111827,
         visor: 0x22d3ee,
         visorEmissive: 0x06b6d4,
         vest: 0x1e293b,
         nvg: true,
         backpack: 0x0f172a,
-        weapon: 'rifle',
+        weapon: 'smg',
         scale: 1.08,
       });
-    case 'military_trooper':
-      return createR6Rig({
+      // White SWAT chest stencil bar + blue arm stripe
+      part(rig.torsoPivot, 0.72, 0.16, 0.06, 0, 0.28, 0.45, sMat(0xe2e8f0, 0.55, 0.1), false, true);
+      part(rig.torsoPivot, 0.26, 0.14, 0.6, -0.48, 0.44, 0, sMat(0x2563eb, 0.5, 0.15), false, true);
+      part(rig.torsoPivot, 0.26, 0.14, 0.6, 0.48, 0.44, 0, sMat(0x2563eb, 0.5, 0.15), false, true);
+      return rig;
+    }
+    case 'military_trooper': {
+      const rig = createR6Rig({
         skin: 0xdcb48d,
-        torso: 0x3f4f32,
-        legs: 0x2c3623,
-        helmet: 0x36442b,
+        torso: 0x455635,
+        legs: 0x2f3b24,
+        helmet: 0x3a482c,
         visor: 0xfacc15,
         visorEmissive: 0xd97706,
-        vest: 0x4b5539,
+        vest: 0x6b6040,
         nvg: true,
-        backpack: 0x2f3a25,
-        weapon: 'rifle',
-        scale: 1.14,
+        backpack: 0x3f4730,
+        weapon: 'lmg',
+        scale: 1.15,
       });
+      part(rig.torsoPivot, 0.34, 0.22, 0.66, -0.5, 0.48, 0, sMat(0xd99b26, 0.45, 0.3), false, true);
+      part(rig.torsoPivot, 0.34, 0.22, 0.66, 0.5, 0.48, 0, sMat(0xd99b26, 0.45, 0.3), false, true);
+      return rig;
+    }
     case 'medic_responder': {
       const rig = createR6Rig({
         skin: 0xecc4a0,
@@ -2158,126 +2205,60 @@ export function createUnitModel(type: UnitType): R6Rig {
         visorEmissive: 0x14b8a6,
         vest: 0x0d9488,
         backpack: 0xef4444,
-        weapon: 'rifle',
+        weapon: 'pistol',
         scale: 1.0,
       });
-      const cross = new THREE.Mesh(
-        new THREE.BoxGeometry(0.32, 0.1, 0.08),
-        new THREE.MeshBasicMaterial({ color: 0xef4444 })
-      );
-      cross.position.set(0, 0.22, 0.45);
-      rig.torsoPivot.add(cross);
+      // Replace visible weapon mesh with a distinct white/red-cross medical bag
+      // while keeping muzzlePoint and muzzleFlash intact for healing beams
+      for (const child of rig.weaponPivot.children) {
+        if (child !== rig.muzzlePoint && child !== rig.muzzleFlash) {
+          child.visible = false;
+        }
+      }
+      const medicBag = createMedicBagGroup();
+      rig.weaponPivot.add(medicBag);
+      rig.weaponKind = 'pistol';
+      // Red cross badge on chest + helmet
+      part(rig.torsoPivot, 0.34, 0.1, 0.08, 0, 0.24, 0.45, sMat(0xdc2626, 0.5, 0.05), false, false);
+      part(rig.torsoPivot, 0.1, 0.34, 0.08, 0, 0.24, 0.45, sMat(0xdc2626, 0.5, 0.05), false, false);
+      part(rig.headPivot, 0.26, 0.09, 0.07, 0, 0.46, 0.48, sMat(0xdc2626, 0.5, 0.05), false, true);
+      part(rig.headPivot, 0.09, 0.26, 0.07, 0, 0.46, 0.48, sMat(0xdc2626, 0.5, 0.05), false, true);
       return rig;
     }
-    case 'response_boat': {
-      const rootPivot = new THREE.Group();
-      const hullMat = mat(0xf1f5f9, 0.42, 0.25);
-      const stripeMat = mat(0x1d4ed8, 0.4, 0.35);
-      const darkMat = mat(0x0f172a, 0.55, 0.45);
-      const hull = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.52, 3.2), hullMat));
-      hull.position.set(0, 0.34, 0);
-      rootPivot.add(hull);
-      const bow = addShadow(new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.0, 4), hullMat));
-      bow.rotation.x = Math.PI / 2;
-      bow.rotation.z = Math.PI / 4;
-      bow.position.set(0, 0.36, 2.02);
-      rootPivot.add(bow);
-      const pontoonL = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 3.0, 10), stripeMat));
-      pontoonL.rotation.x = Math.PI / 2;
-      pontoonL.position.set(-0.92, 0.26, 0);
-      rootPivot.add(pontoonL);
-      const pontoonR = pontoonL.clone();
-      pontoonR.position.x = 0.92;
-      rootPivot.add(pontoonR);
-      const cabin = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 1.35), stripeMat));
-      cabin.position.set(0, 0.86, -0.35);
-      rootPivot.add(cabin);
-      const lightRed = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.16, 0.24),
-        new THREE.MeshBasicMaterial({ color: 0xef4444 })
-      );
-      lightRed.position.set(-0.28, 1.3, -0.35);
-      rootPivot.add(lightRed);
-      const lightBlue = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.16, 0.24),
-        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
-      );
-      lightBlue.position.set(0.28, 1.3, -0.35);
-      rootPivot.add(lightBlue);
-      const turretPivot = new THREE.Group();
-      turretPivot.position.set(0, 0.76, 1.05);
-      rootPivot.add(turretPivot);
-      const gun = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.95), darkMat));
-      gun.position.set(0, 0, 0.35);
-      const weaponPivot = new THREE.Group();
-      weaponPivot.add(gun);
-      turretPivot.add(weaponPivot);
-      const muzzlePoint = new THREE.Object3D();
-      muzzlePoint.position.set(0, 0, 0.9);
-      turretPivot.add(muzzlePoint);
-      const muzzleFlash = makeMuzzleFlash(0x38bdf8, 0.75);
-      muzzlePoint.add(muzzleFlash);
-      const torsoPivot = new THREE.Group();
-      rootPivot.add(torsoPivot);
-      return {
-        rootPivot,
-        torsoPivot,
-        headPivot: new THREE.Group(),
-        leftArmPivot: new THREE.Group(),
-        rightArmPivot: turretPivot,
-        leftLegPivot: new THREE.Group(),
-        rightLegPivot: new THREE.Group(),
-        weaponPivot,
-        muzzlePoint,
-        muzzleFlash,
-        turretPivot,
-      };
-    }
+    case 'police_car':
+      return createPoliceCarModel();
+    case 'ambulance':
+      return createAmbulanceModel();
+    case 'response_boat':
+      return createResponseBoatModel(!!opts?.healerMode);
     case 'scrap_buggy':
-    case 'scrap_truck': {
-      const isTruck = type === 'scrap_truck';
-      const rig = createPMCTankModel(false);
-      rig.rootPivot.scale.setScalar(isTruck ? 0.88 : 0.68);
-      rig.rootPivot.traverse((obj) => {
-        const m = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-        if (m && m.color && (m.color.getHex() === 0x334155 || m.color.getHex() === 0x1f2630)) {
-          m.color.setHex(isTruck ? 0x5c4632 : 0x7a5438);
-          m.roughness = 0.78;
-        }
-      });
-      return rig;
-    }
+      return createScrapBuggyModel();
+    case 'scrap_truck':
+      return createScrapTruckModel();
     case 'scrap_guntruck':
-    case 'scrap_warrig': {
-      const isWarRig = type === 'scrap_warrig';
-      const rig = createPMCTankModel(isWarRig);
-      rig.rootPivot.scale.setScalar(isWarRig ? 1.18 : 0.96);
-      rig.rootPivot.traverse((obj) => {
-        const m = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-        if (m && m.color && (m.color.getHex() === 0x334155 || m.color.getHex() === 0x1f2630)) {
-          m.color.setHex(isWarRig ? 0x4b2f24 : 0x5a4a38);
-          m.roughness = 0.72;
-        }
-      });
-      return rig;
-    }
-    case 'strike_trooper':
-      return createR6Rig({
+      return createScrapGuntruckModel();
+    case 'scrap_warrig':
+      return createScrapWarRigModel();
+    case 'strike_trooper': {
+      const rig = createR6Rig({
         skin: 0xdcb48d,
-        torso: 0x263442,
-        legs: 0x18222c,
-        helmet: 0x1f2d38,
-        vest: 0x3b4d5c,
+        torso: 0x26384a,
+        legs: 0x182430,
+        helmet: 0x1f2f3d,
+        visor: 0x60a5fa,
+        visorEmissive: 0x2563eb,
+        vest: 0x3b5369,
         nvg: true,
-        backpack: 0x1f2933,
+        backpack: 0x2c3f50,
         weapon: 'rifle',
-        scale: 1.05,
+        scale: 1.06,
       });
-    case 'strike_turret_truck': {
-      const rig = createPMCTankModel(false);
-      rig.rootPivot.scale.setScalar(1.0);
+      part(rig.torsoPivot, 0.24, 0.14, 0.6, -0.46, 0.46, 0, sMat(0x38bdf8, 0.42, 0.25), false, true);
+      part(rig.torsoPivot, 0.24, 0.14, 0.6, 0.46, 0.46, 0, sMat(0x38bdf8, 0.42, 0.25), false, true);
       return rig;
     }
+    case 'strike_turret_truck':
+      return createStrikeTurretTruckModel();
     case 'strike_mech': {
       const rig = createR6Rig({
         skin: 0x334155,

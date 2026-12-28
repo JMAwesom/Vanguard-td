@@ -47,6 +47,8 @@ export interface BuiltMap {
   isLandPlaceable: (x: number, z: number, footprint: number) => boolean;
   isWaterPlaceable: (x: number, z: number, footprint: number) => boolean;
   isCliffPlaceable: (x: number, z: number, footprint: number, extraMargin?: number) => { ok: boolean; y: number };
+  getWaterStationPoint: (nearX: number, nearZ: number, footprint?: number) => Vec2 | null;
+  getWaterPatrolPoints: (station: Vec2, footprint?: number) => [Vec2, Vec2];
   setCliffHighlightsVisible: (visible: boolean) => void;
   dispose: () => void;
 }
@@ -1666,6 +1668,77 @@ export function buildMap(
     riverDistance: getDistanceToRiver,
   });
 
+  const getWaterStationPoint = (nearX: number, nearZ: number, footprint = 2.2): Vec2 | null => {
+    if (!def.hasWater || !def.riverPoints || def.riverPoints.length < 2 || !def.riverHalfWidth) {
+      return null;
+    }
+    let best: Vec2 | null = null;
+    let bestDistSq = Infinity;
+    const pts = def.riverPoints;
+    const offsets = [0, -def.riverHalfWidth * 0.28, def.riverHalfWidth * 0.28];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+      const steps = Math.max(4, Math.ceil(segLen / 1.8));
+      const nx = segLen > 1e-4 ? -(b.z - a.z) / segLen : 0;
+      const nz = segLen > 1e-4 ? (b.x - a.x) / segLen : 1;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const bx = a.x + (b.x - a.x) * t;
+        const bz = a.z + (b.z - a.z) * t;
+        for (const off of offsets) {
+          const cx = bx + nx * off;
+          const cz = bz + nz * off;
+          if (!isWaterPlaceable(cx, cz, footprint)) continue;
+          const dSq = (cx - nearX) * (cx - nearX) + (cz - nearZ) * (cz - nearZ);
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            best = { x: cx, z: cz };
+          }
+        }
+      }
+    }
+    return best;
+  };
+
+  const getWaterPatrolPoints = (station: Vec2, footprint = 2.2): [Vec2, Vec2] => {
+    if (!def.hasWater || !def.riverPoints || def.riverPoints.length < 2) {
+      return [{ x: station.x, z: station.z }, { x: station.x, z: station.z }];
+    }
+    // Find local river tangent nearest station
+    let bestSeg = 0;
+    let bestSegD = Infinity;
+    const pts = def.riverPoints;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const d = distPointToSegment(station.x, station.z, pts[i].x, pts[i].z, pts[i + 1].x, pts[i + 1].z);
+      if (d < bestSegD) {
+        bestSegD = d;
+        bestSeg = i;
+      }
+    }
+    const a = pts[bestSeg];
+    const b = pts[bestSeg + 1];
+    const segLen = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const tx = (b.x - a.x) / segLen;
+    const tz = (b.z - a.z) / segLen;
+    let pA: Vec2 = { x: station.x, z: station.z };
+    let pB: Vec2 = { x: station.x, z: station.z };
+    for (let step = 1; step <= 6; step++) {
+      const dist = step * 1.1;
+      const candA = { x: station.x - tx * dist, z: station.z - tz * dist };
+      if (isWaterPlaceable(candA.x, candA.z, footprint)) pA = candA;
+      else break;
+    }
+    for (let step = 1; step <= 6; step++) {
+      const dist = step * 1.1;
+      const candB = { x: station.x + tx * dist, z: station.z + tz * dist };
+      if (isWaterPlaceable(candB.x, candB.z, footprint)) pB = candB;
+      else break;
+    }
+    return [pA, pB];
+  };
+
   return {
     animateAmbient,
     definition: def,
@@ -1689,6 +1762,8 @@ export function buildMap(
     isLandPlaceable,
     isWaterPlaceable,
     isCliffPlaceable,
+    getWaterStationPoint,
+    getWaterPatrolPoints,
     setCliffHighlightsVisible,
     dispose: () => {
       group.traverse((obj) => {
