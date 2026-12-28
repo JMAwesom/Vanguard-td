@@ -1888,6 +1888,8 @@ export function createUnitModel(type: UnitType): R6Rig {
         weapon: 'pistol',
         scale: 1.05,
       });
+      rig.hasShield = true;
+      rig.leftArmPivot.rotation.set(-0.68, 0, 0.34);
       const shield = addShadow(
         new THREE.Mesh(
           new THREE.BoxGeometry(0.95, 1.45, 0.14),
@@ -1900,8 +1902,9 @@ export function createUnitModel(type: UnitType): R6Rig {
           })
         )
       );
-      shield.position.set(0, -0.35, 0.55);
-      rig.leftArmPivot.add(shield);
+      shield.position.set(-0.35, -0.18, 0.48);
+      rig.torsoPivot.add(shield);
+      rig.leftShield = shield;
       return rig;
     }
     case 'swat_operative':

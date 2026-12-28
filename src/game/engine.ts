@@ -368,6 +368,7 @@ interface TowerEntity {
   aimState: 'idle' | 'aiming' | 'ready';
   aimTimer: number;
   noTargetTimer: number;
+  motionTorsoY?: number;
   hitProxy: THREE.Mesh;
 }
 
@@ -7087,8 +7088,15 @@ export class VanguardEngine {
       // Arrival effects own the transform until they finish.
       if (t.hp <= 0 || this.deployFx.isDeploying(t.group)) continue;
       const rig =
-        t.rangerRig ?? t.sniperRig ?? t.engineerRig ?? t.gunslingerRig ?? t.assassinRig ?? t.jtacRig;
-      applyTowerMotion(t, rig?.headPivot, this.simTime, dt);
+        t.rangerRig ??
+        t.sniperRig ??
+        t.engineerRig ??
+        t.gunslingerRig ??
+        t.assassinRig ??
+        t.jtacRig ??
+        t.droneOpRig ??
+        t.marksmanRig;
+      applyTowerMotion(t, rig, this.simTime, dt);
     }
   }
 
