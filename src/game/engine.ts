@@ -107,6 +107,7 @@ import {
   MARKSMAN_TOP_UPGRADES,
   getMarksmanStats,
   getNightmareChapterWaves,
+  TOWER_SYNERGIES,
 } from './types';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { buildMap, BuiltMap } from './maps';
@@ -6988,6 +6989,14 @@ export class VanguardEngine {
         }
       }
 
+      // Complementary tower synergies (e.g. Engineer + Supply Truck in range)
+      if (t.cooldown > 0) {
+        const synergyBonus = this.getTowerSynergyFireRateBonus(t);
+        if (synergyBonus > 0) {
+          t.cooldown = Math.max(0, t.cooldown - dt * synergyBonus);
+        }
+      }
+
       // Ground towers & spawners are submerged & offline once Wave 18 floods the sector (Supply Trucks float as dry land decks!)
       if (this.isTowerSubmerged(t)) {
         if (t.sniperRig) t.sniperRig.muzzleFlash.visible = false;
@@ -10480,6 +10489,24 @@ export class VanguardEngine {
         slowMult: sh.slowMult,
       });
     }
+  }
+
+  /** Best fire-rate bonus from a complementary partner tower placed within range of `t`. */
+  private getTowerSynergyFireRateBonus(t: TowerEntity): number {
+    const synergies = TOWER_SYNERGIES[t.type];
+    if (!synergies) return 0;
+    let best = 0;
+    for (const syn of synergies) {
+      if (syn.fireRateBonus <= best) continue;
+      for (const partner of this.towers) {
+        if (partner.id === t.id || partner.type !== syn.partner || partner.hp <= 0) continue;
+        if (Math.hypot(t.x - partner.x, t.z - partner.z) <= syn.radius) {
+          best = syn.fireRateBonus;
+          break;
+        }
+      }
+    }
+    return best;
   }
 
   private getReloadSpeedMultiplier(x: number, z: number): number {

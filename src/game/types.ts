@@ -398,7 +398,24 @@ export interface Ac130Snapshot {
 /**
  * One-path towers use a single linear 5-tier upgrade path instead of 2 branching paths.
  */
-export const ONE_PATH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>(['cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'marksman']);
+export interface TowerSynergy {
+  partner: TowerType;
+  /** Fire-rate bonus (fraction) granted while the partner is alive and within radius. */
+  fireRateBonus: number;
+  /** World-unit radius within which the partner must sit. */
+  radius: number;
+}
+
+/**
+ * Complementary tower pairs. A tower with an entry here gets a combat buff
+ * while a matching partner tower is placed within `radius` of it.
+ */
+export const TOWER_SYNERGIES: Partial<Record<TowerType, TowerSynergy[]>> = {
+  engineer: [{ partner: 'supply_truck', fireRateBonus: 0.12, radius: 10.5 }],
+  supply_truck: [{ partner: 'engineer', fireRateBonus: 0.12, radius: 10.5 }],
+};
+
+export const ONE_PATH_TOWERS: ReadonlySet<TowerType> =new Set<TowerType>(['cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'marksman']);
 
 export function isOnePathTower(type: TowerType): boolean {
   return ONE_PATH_TOWERS.has(type);
