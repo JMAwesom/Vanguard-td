@@ -6140,6 +6140,8 @@ export class VanguardEngine {
   }
 
   private stepSimulation(rawDt: number, skipVisuals: boolean) {
+    // Arrival effects run even while paused so a new tower never sits half-built.
+    this.deployFx.update(rawDt);
     if (this.saviorCutsceneActive) {
       this.updateSaviorCutscene(rawDt);
       this.updateBeamsAndParticles(rawDt);
@@ -6938,7 +6940,6 @@ export class VanguardEngine {
   }
 
   private updateTowers(dt: number) {
-    this.deployFx.update(dt);
     for (const t of this.towers) {
       t.flashTimer = Math.max(0, t.flashTimer - dt);
       t.recoil = THREE.MathUtils.damp(t.recoil, 0, 12.5, dt);
@@ -13373,6 +13374,7 @@ export class VanguardEngine {
   }
 
   private clearEntities() {
+    this.deployFx.clear();
     for (const t of this.towers) {
       this.disposeLeviathanBeams(t);
       this.scene.remove(t.group);
