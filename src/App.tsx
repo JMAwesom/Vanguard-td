@@ -4010,6 +4010,14 @@ export default function App() {
                     {sel.branchLabel} · {sel.hiddenDetection ? 'Hidden OK' : 'No Hidden'} ·{' '}
                     {sel.flyingDetection ? 'Hits Air' : 'Ground Only'}
                   </div>
+                  {sel.synergies?.map((syn) => (
+                    <div
+                      key={syn.label}
+                      className={`mt-1 text-[10px] font-mono ${syn.active ? 'font-bold text-emerald-300' : 'text-slate-500'}`}
+                    >
+                      {syn.active ? 'Synergy active' : 'Pairs with'} · {syn.label}
+                    </div>
+                  ))}
                   {(sel.masteryTier ?? 0) > 0 && (
                     <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-mono font-bold text-amber-300">
                       <Star className="w-3 h-3 fill-amber-400 text-amber-400" />

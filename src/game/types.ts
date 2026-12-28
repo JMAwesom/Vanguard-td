@@ -200,6 +200,7 @@ export interface UpgradeInfo {
 }
 
 export interface TowerSnapshot {
+  synergies?: { label: string; active: boolean }[];
   id: number;
   type: TowerType;
   name: string;
@@ -400,19 +401,31 @@ export interface Ac130Snapshot {
  */
 export interface TowerSynergy {
   partner: TowerType;
-  /** Fire-rate bonus (fraction) granted while the partner is alive and within radius. */
-  fireRateBonus: number;
+  stat: 'fireRate' | 'range';
+  /** Bonus as a fraction, granted while the partner is alive and within radius. */
+  bonus: number;
   /** World-unit radius within which the partner must sit. */
   radius: number;
 }
 
 /**
- * Complementary tower pairs. A tower with an entry here gets a combat buff
- * while a matching partner tower is placed within `radius` of it.
+ * Complementary tower pairs, keyed by the tower that receives the buff.
+ * Fire-rate bonuses only apply to towers that shoot (ones that use a cooldown).
  */
 export const TOWER_SYNERGIES: Partial<Record<TowerType, TowerSynergy[]>> = {
-  engineer: [{ partner: 'supply_truck', fireRateBonus: 0.12, radius: 10.5 }],
-  supply_truck: [{ partner: 'engineer', fireRateBonus: 0.12, radius: 10.5 }],
+  // Field repairs and ammo resupply
+  engineer: [{ partner: 'supply_truck', stat: 'fireRate', bonus: 0.12, radius: 10.5 }],
+  supply_truck: [{ partner: 'engineer', stat: 'fireRate', bonus: 0.12, radius: 10.5 }],
+  // Crossfire
+  ranger: [{ partner: 'gunslinger', stat: 'fireRate', bonus: 0.08, radius: 9 }],
+  gunslinger: [{ partner: 'ranger', stat: 'fireRate', bonus: 0.08, radius: 9 }],
+  // Drone spotter feeds targets
+  recon_sniper: [{ partner: 'drone_operator', stat: 'range', bonus: 0.1, radius: 12 }],
+  aa_gunner: [{ partner: 'drone_operator', stat: 'fireRate', bonus: 0.1, radius: 11 }],
+  // Forward observer calls in fire
+  mortar: [{ partner: 'jtac', stat: 'range', bonus: 0.1, radius: 12 }],
+  // Harbor support crew
+  gunboat: [{ partner: 'first_responders', stat: 'fireRate', bonus: 0.1, radius: 12 }],
 };
 
 export const ONE_PATH_TOWERS: ReadonlySet<TowerType> =new Set<TowerType>(['cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'marksman']);

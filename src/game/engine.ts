@@ -108,6 +108,7 @@ import {
   getMarksmanStats,
   getNightmareChapterWaves,
   TOWER_SYNERGIES,
+  TowerSynergy,
 } from './types';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { DeploymentFx } from './deployFx';
@@ -6997,7 +6998,7 @@ export class VanguardEngine {
 
       // Complementary tower synergies (e.g. Engineer + Supply Truck in range)
       if (t.cooldown > 0) {
-        const synergyBonus = this.getTowerSynergyFireRateBonus(t);
+        const synergyBonus = this.getSynergyBonus(t.type, t.x, t.z, 'fireRate');
         if (synergyBonus > 0) {
           t.cooldown = Math.max(0, t.cooldown - dt * synergyBonus);
         }
@@ -10497,20 +10498,15 @@ export class VanguardEngine {
     }
   }
 
-  /** Best fire-rate bonus from a complementary partner tower placed within range of `t`. */
-  private getTowerSynergyFireRateBonus(t: TowerEntity): number {
-    const synergies = TOWER_SYNERGIES[t.type];
-    if (!synergies) return 0;
+  private hasSynergyPartner(syn: TowerSynergy, x: number, z: number): boolean {
+    return this.towers.some((p) => p.type === syn.partner && p.hp > 0 && Math.hypot(x - p.x, z - p.z) <= syn.radius);
+  }
+
+  /** Best bonus for `stat` from a complementary partner tower within range of (x, z). */
+  private getSynergyBonus(type: TowerType, x: number, z: number, stat: TowerSynergy['stat']): number {
     let best = 0;
-    for (const syn of synergies) {
-      if (syn.fireRateBonus <= best) continue;
-      for (const partner of this.towers) {
-        if (partner.id === t.id || partner.type !== syn.partner || partner.hp <= 0) continue;
-        if (Math.hypot(t.x - partner.x, t.z - partner.z) <= syn.radius) {
-          best = syn.fireRateBonus;
-          break;
-        }
-      }
+    for (const syn of TOWER_SYNERGIES[type] ?? []) {
+      if (syn.stat === stat && syn.bonus > best && this.hasSynergyPartner(syn, x, z)) best = syn.bonus;
     }
     return best;
   }
@@ -10551,7 +10547,8 @@ export class VanguardEngine {
     const empRangeMult = this.getEffectiveModifiers()?.empInterference ? 0.8 : 1;
     const masteryRangeMult = towerType ? getMasteryRangeMult(this.profile, towerType) : 1;
     const harvesterRangeMult = towerType !== 'harvester' ? this.getHarvesterAura(x, z).rangeMult : 1;
-    return { hidden, rangeMult: (1 + bestRangeBonus) * empRangeMult * masteryRangeMult * harvesterRangeMult };
+    const synergyRangeMult = towerType ? 1 + this.getSynergyBonus(towerType, x, z, 'range') : 1;
+    return { hidden, rangeMult: (1 + bestRangeBonus) * empRangeMult * masteryRangeMult * harvesterRangeMult * synergyRangeMult };
   }
 
   private removeEngineerAssets(ownerId: number) {
@@ -14153,6 +14150,10 @@ export class VanguardEngine {
     const mTier = getMasteryTier(this.profile, t.type);
     const mDef = TOWER_MASTERY_DEFS[t.type];
     const apexFields = {
+      synergies: (TOWER_SYNERGIES[t.type] ?? []).map((syn) => ({
+        label: `${TOWER_CONFIGS[syn.partner].name}: +${Math.round(syn.bonus * 100)}% ${syn.stat === 'range' ? 'range' : 'fire rate'}`,
+        active: this.hasSynergyPartner(syn, t.x, t.z),
+      })),
       isTier6,
       tier6Unlocked,
       apexLimitReached,
