@@ -110,6 +110,7 @@ import {
   TOWER_SYNERGIES,
 } from './types';
 import { createProceduralTextures, ProceduralTextures } from './textures';
+import { DeploymentFx } from './deployFx';
 import { buildMap, BuiltMap } from './maps';
 import { buildThroneRoomScene, ThroneRoomScene } from './throneScene';
 import { buildForgeFactoryScene, ForgeFactoryScene } from './forgeScene';
@@ -810,6 +811,7 @@ export class VanguardEngine {
   // Entities
   private nextId = 1;
   private towers: TowerEntity[] = [];
+  private deployFx = new DeploymentFx();
   private sentries: SentryEntity[] = [];
   private repairDrones: RepairDroneEntity[] = [];
   private thermiteCharges: ThermiteChargeEntity[] = [];
@@ -4778,6 +4780,7 @@ export class VanguardEngine {
     if (type === 'drone_operator') {
       this.syncOperatorDrones(entity);
     }
+    this.deployFx.start(this.scene, group, type, x, placeY, z);
     this.audio.playPlace();
     this.spawnBurstParticles(
       x,
@@ -6935,6 +6938,7 @@ export class VanguardEngine {
   }
 
   private updateTowers(dt: number) {
+    this.deployFx.update(dt);
     for (const t of this.towers) {
       t.flashTimer = Math.max(0, t.flashTimer - dt);
       t.recoil = THREE.MathUtils.damp(t.recoil, 0, 12.5, dt);
