@@ -12519,28 +12519,29 @@ export class VanguardEngine {
         obj.rotation.z = THREE.MathUtils.lerp(obj.rotation.z, tz, alpha);
       };
 
-      const applyWeaponPose = (recoil: number, lowReady: boolean, alpha: number) => {
+      const applyWeaponPose = (recoil: number, lowReady: boolean, alpha: number, stride = 0) => {
         u.rig.headPivot.rotation.set(0, 0, 0);
         if (u.rig.reloadPod) u.rig.reloadPod.visible = false;
         if (u.rig.weaponKind === 'two_handed') {
+          const armSway = stride * 0.045;
           if (lowReady) {
             // Low-ready trigger discipline (~38° downward, both hands on weapon)
-            lerpRot(u.rig.rightArmPivot, -Math.PI / 2 + 0.68, 0, -0.22, alpha);
-            lerpRot(u.rig.leftArmPivot, -Math.PI / 2 + 0.78, 0, 0.62, alpha);
-            lerpRot(u.rig.weaponPivot, Math.PI / 2 - 0.14, 0, 0.22, alpha);
+            lerpRot(u.rig.rightArmPivot, -Math.PI / 2 + 0.68 + armSway, 0, -0.22, alpha);
+            lerpRot(u.rig.leftArmPivot, -Math.PI / 2 + 0.78 - armSway * 0.65, 0, 0.62, alpha);
+            lerpRot(u.rig.weaponPivot, Math.PI / 2 - 0.14 - armSway * 0.25, 0, 0.22, alpha);
           } else {
-            lerpRot(u.rig.rightArmPivot, -Math.PI / 2 + 0.14 + recoil * 0.24, 0, -0.22, alpha);
-            lerpRot(u.rig.leftArmPivot, -Math.PI / 2 + 0.24 + recoil * 0.22, 0, 0.62, alpha);
-            lerpRot(u.rig.weaponPivot, Math.PI / 2 - 0.14 - recoil * 0.32, 0, 0.22, alpha);
+            lerpRot(u.rig.rightArmPivot, -Math.PI / 2 + 0.14 + recoil * 0.24 + armSway, 0, -0.22, alpha);
+            lerpRot(u.rig.leftArmPivot, -Math.PI / 2 + 0.24 + recoil * 0.22 - armSway * 0.65, 0, 0.62, alpha);
+            lerpRot(u.rig.weaponPivot, Math.PI / 2 - 0.14 - recoil * 0.32 - armSway * 0.25, 0, 0.22, alpha);
           }
         } else if (u.rig.weaponKind === 'pistol') {
           if (lowReady) {
             // Pistol low-ready trigger discipline (~42° downward), off-hand across chest or shield
-            lerpRot(u.rig.rightArmPivot, -Math.PI / 2 + 0.74, 0, 0, alpha);
-            lerpRot(u.rig.weaponPivot, Math.PI / 2 - 0.08, 0, 0, alpha);
+            lerpRot(u.rig.rightArmPivot, -Math.PI / 2 + 0.74 + stride * 0.035, 0, 0, alpha);
+            lerpRot(u.rig.weaponPivot, Math.PI / 2 - 0.08 - stride * 0.018, 0, 0, alpha);
           } else {
-            lerpRot(u.rig.rightArmPivot, -Math.PI / 2 + 0.08 + recoil * 0.28, 0, 0, alpha);
-            lerpRot(u.rig.weaponPivot, Math.PI / 2 - 0.08 - recoil * 0.32, 0, 0, alpha);
+            lerpRot(u.rig.rightArmPivot, -Math.PI / 2 + 0.08 + recoil * 0.28 + stride * 0.035, 0, 0, alpha);
+            lerpRot(u.rig.weaponPivot, Math.PI / 2 - 0.08 - recoil * 0.32 - stride * 0.018, 0, 0, alpha);
           }
           if (u.rig.hasShield) {
             lerpRot(u.rig.leftArmPivot, -0.68, 0, 0.34, alpha);
@@ -12606,7 +12607,7 @@ export class VanguardEngine {
         u.rig.torsoPivot.rotation.y = Math.sin(u.walkPhase) * 0.115; // ~6.6° torso twist
         u.rig.torsoPivot.position.y = 1.25 + Math.abs(Math.sin(u.walkPhase)) * 0.085; // double-frequency step bob
 
-        applyWeaponPose(0, u.aimState === 'idle', 1 - Math.exp(-9 * dt));
+        applyWeaponPose(0, u.aimState === 'idle', 1 - Math.exp(-9 * dt), Math.sin(u.walkPhase));
       } else if (target) {
         u.noTargetTimer = 0;
         if (u.aimState === 'idle') {
@@ -12624,7 +12625,7 @@ export class VanguardEngine {
         const settle = 1 - Math.exp(-14 * dt);
         u.rig.leftLegPivot.rotation.x *= 0.78;
         u.rig.rightLegPivot.rotation.x *= 0.78;
-        u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, 0, settle);
+        u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, -u.recoil * 0.04, settle);
         u.rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.y, 0, settle);
         u.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.z, 0, settle);
         u.rig.torsoPivot.position.y = THREE.MathUtils.lerp(u.rig.torsoPivot.position.y, 1.25, settle);
