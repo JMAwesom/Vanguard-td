@@ -5528,6 +5528,18 @@ export class VanguardEngine {
       const mitigated = THREE.MathUtils.lerp(st.lightFireResist, 1.0, shredAmt);
       effective *= mitigated;
     }
+    if (!armorPiercing && kind !== 'rail' && !allResistsStripped && st.armor > 0) {
+      effective *= 1 - Math.min(0.3, st.armor / 300);
+    }
+    if (
+      !armorPiercing &&
+      !allResistsStripped &&
+      (kind === 'rocket' || kind === 'airstrike') &&
+      st.explosiveResist
+    ) {
+      const mitigated = THREE.MathUtils.lerp(st.explosiveResist, 1.0, shredAmt);
+      effective *= mitigated;
+    }
     // Radioactive mutant resistance (completely bypassed by Cobalt-9 Railgun Mode or Headhunter Purge!)
     if (!armorPiercing && !allResistsStripped && kind !== 'rail' && st.radioactiveResist) {
       const mitigated = THREE.MathUtils.lerp(st.radioactiveResist, 1.0, shredAmt);
