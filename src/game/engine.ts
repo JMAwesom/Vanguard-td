@@ -112,6 +112,7 @@ import {
 } from './types';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { DeploymentFx } from './deployFx';
+import { applyTowerMotion } from './towerMotion';
 import { buildMap, BuiltMap } from './maps';
 import { buildThroneRoomScene, ThroneRoomScene } from './throneScene';
 import { buildForgeFactoryScene, ForgeFactoryScene } from './forgeScene';
@@ -7065,6 +7066,17 @@ export class VanguardEngine {
       } else if (t.type === 'pmc_base' && t.pmcBaseRig) {
         this.updatePMCBaseTower(t, t.pmcBaseRig, dt);
       }
+    }
+    this.updateTowerMotion(dt);
+  }
+
+  private updateTowerMotion(dt: number) {
+    for (const t of this.towers) {
+      // Arrival effects own the transform until they finish.
+      if (t.hp <= 0 || this.deployFx.isDeploying(t.group)) continue;
+      const rig =
+        t.rangerRig ?? t.sniperRig ?? t.engineerRig ?? t.gunslingerRig ?? t.assassinRig ?? t.jtacRig;
+      applyTowerMotion(t, rig?.headPivot, this.simTime, dt);
     }
   }
 

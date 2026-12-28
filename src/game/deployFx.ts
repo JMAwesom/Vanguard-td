@@ -115,6 +115,10 @@ export class DeploymentFx {
     this.pose(deploy, 0);
   }
 
+  isDeploying(group: THREE.Group): boolean {
+    return this.active.some((d) => d.group === group);
+  }
+
   update(dt: number): void {
     for (let i = this.active.length - 1; i >= 0; i--) {
       const d = this.active[i];
