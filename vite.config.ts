@@ -1,8 +1,83 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { createHash } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
+
+function offlineServiceWorkerPlugin(): Plugin {
+  return {
+    name: 'generate-offline-service-worker',
+    apply: 'build',
+    closeBundle(): void {
+      const distDir = path.resolve(__dirname, 'dist');
+      if (!fs.existsSync(distDir)) return;
+
+      const files: string[] = [];
+      const collectFiles = (directory: string, prefix = ''): void => {
+        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+          const relativePath = path.posix.join(prefix, entry.name);
+          const absolutePath = path.join(directory, entry.name);
+          if (entry.isDirectory()) {
+            collectFiles(absolutePath, relativePath);
+          } else if (relativePath !== 'sw.js' && !relativePath.endsWith('.map')) {
+            files.push(relativePath);
+          }
+        }
+      };
+      collectFiles(distDir);
+      files.sort();
+
+      const cacheVersion = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
+      const serviceWorker = `
+const CACHE_NAME = 'vanguard-td-${cacheVersion}';
+const PRECACHE_FILES = ${JSON.stringify(files)};
+const APP_SHELL = new URL('index.html', self.registration.scope).toString();
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_FILES.map((file) => new URL(file, self.registration.scope).toString())))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('vanguard-td-') && key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request).catch(() => caches.match(APP_SHELL).then((response) => response || Response.error()))
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.match(request, { ignoreSearch: true, ignoreVary: true }))
+      .then((cached) => cached || fetch(request).then((response) => {
+        if (response.ok && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      }))
+  );
+});
+`;
+      fs.writeFileSync(path.join(distDir, 'sw.js'), serviceWorker.trimStart());
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
@@ -27,6 +102,7 @@ export default defineConfig(() => {
           }
         },
       },
+      offlineServiceWorkerPlugin(),
     ],
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.

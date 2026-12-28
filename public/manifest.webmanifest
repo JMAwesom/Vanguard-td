@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Vanguard TD",
+  "short_name": "Vanguard TD",
+  "description": "A 3D military tower defense game.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "icons": [
+    {
+      "src": "./vanguard-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
