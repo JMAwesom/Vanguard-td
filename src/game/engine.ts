@@ -6405,6 +6405,7 @@ export class VanguardEngine {
   }
 
   private animateEnvironment(dt: number) {
+    this.builtMap.animateAmbient(dt);
     const t = performance.now() * 0.001;
     // Scroll river water texture smoothly with gentle cross-current sway
     this.textures.water.offset.x += dt * 0.09;
