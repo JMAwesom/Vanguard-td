@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CliffZone, MapDefinition, Vec2 } from './types';
 import { ProceduralTextures } from './textures';
+import { decorateMap } from './mapDecor';
 
 export interface MissingCaveRig {
   group: THREE.Group;
@@ -38,6 +39,7 @@ export interface BuiltMap {
   missingCave?: MissingCaveRig;
   detourShip?: DetourShipRig;
   baseHpAnchor: THREE.Vector3;
+  animateAmbient: (dt: number) => void;
   getPointAtDistance: (d: number, outPos: THREE.Vector3, outDir?: THREE.Vector3) => void;
   getPointAtDistanceLane: (lane: number, d: number, outPos: THREE.Vector3, outDir?: THREE.Vector3) => void;
   getDistanceToRoad: (x: number, z: number) => number;
@@ -494,14 +496,16 @@ export function buildMap(
   const isDesert = def.id === 'desert_outpost' || def.id === 'desert_insurgent_base';
   // Main extended terrain plane (no floating box void)
   const groundTex =
-    isDesert
+    isDesert || def.id === 'the_detour'
       ? textures.sand
-      : def.id === 'military_base'
-      ? textures.concrete
-      : textures.grass;
+      : def.id === 'river_crossing'
+      ? textures.grass
+      : textures.concrete;
 
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
+    // Tint the shared textures so the hot planet and scrapyard don't look like lawns or clean aprons.
+    color: def.id === 'the_detour' ? 0x9a4a34 : def.id === 'scrapyard_yard' ? 0x9c8a72 : 0xffffff,
     roughness: 0.94,
     metalness: 0.02,
   });
@@ -1368,7 +1372,10 @@ export function buildMap(
     // Outer tactical apron slab under playable area
     const pad = new THREE.Mesh(
       new THREE.PlaneGeometry(60, 44),
-      new THREE.MeshStandardMaterial({ color: 0x535c61, roughness: 0.92 })
+      new THREE.MeshStandardMaterial({
+        color: def.id === 'the_detour' ? 0x6e3526 : def.id === 'scrapyard_yard' ? 0x6b5a46 : 0x535c61,
+        roughness: 0.92,
+      })
     );
     pad.rotation.x = -Math.PI / 2;
     pad.position.y = -0.008;
@@ -1652,7 +1659,15 @@ export function buildMap(
     }
   };
 
+  const animateAmbient = decorateMap({
+    def,
+    group,
+    roadDistance: getDistanceToRoad,
+    riverDistance: getDistanceToRiver,
+  });
+
   return {
+    animateAmbient,
     definition: def,
     group,
     pathPoints: def.waypoints,
@@ -1677,7 +1692,7 @@ export function buildMap(
     setCliffHighlightsVisible,
     dispose: () => {
       group.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
+        if ((obj as THREE.Mesh).isMesh || (obj as THREE.Points).isPoints) {
           const m = obj as THREE.Mesh;
           m.geometry?.dispose();
           if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());

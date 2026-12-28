@@ -107,8 +107,12 @@ import {
   MARKSMAN_TOP_UPGRADES,
   getMarksmanStats,
   getNightmareChapterWaves,
+  TOWER_SYNERGIES,
+  TowerSynergy,
 } from './types';
 import { createProceduralTextures, ProceduralTextures } from './textures';
+import { DeploymentFx } from './deployFx';
+import { applyTowerMotion } from './towerMotion';
 import { buildMap, BuiltMap } from './maps';
 import { buildThroneRoomScene, ThroneRoomScene } from './throneScene';
 import { buildForgeFactoryScene, ForgeFactoryScene } from './forgeScene';
@@ -809,6 +813,7 @@ export class VanguardEngine {
   // Entities
   private nextId = 1;
   private towers: TowerEntity[] = [];
+  private deployFx = new DeploymentFx();
   private sentries: SentryEntity[] = [];
   private repairDrones: RepairDroneEntity[] = [];
   private thermiteCharges: ThermiteChargeEntity[] = [];
@@ -4777,6 +4782,7 @@ export class VanguardEngine {
     if (type === 'drone_operator') {
       this.syncOperatorDrones(entity);
     }
+    this.deployFx.start(this.scene, group, type, x, placeY, z);
     this.audio.playPlace();
     this.spawnBurstParticles(
       x,
@@ -6136,6 +6142,8 @@ export class VanguardEngine {
   }
 
   private stepSimulation(rawDt: number, skipVisuals: boolean) {
+    // Arrival effects run even while paused so a new tower never sits half-built.
+    this.deployFx.update(rawDt);
     if (this.saviorCutsceneActive) {
       this.updateSaviorCutscene(rawDt);
       this.updateBeamsAndParticles(rawDt);
@@ -6399,6 +6407,7 @@ export class VanguardEngine {
   }
 
   private animateEnvironment(dt: number) {
+    this.builtMap.animateAmbient(dt);
     const t = performance.now() * 0.001;
     // Scroll river water texture smoothly with gentle cross-current sway
     this.textures.water.offset.x += dt * 0.09;
@@ -6988,6 +6997,14 @@ export class VanguardEngine {
         }
       }
 
+      // Complementary tower synergies (e.g. Engineer + Supply Truck in range)
+      if (t.cooldown > 0) {
+        const synergyBonus = this.getSynergyBonus(t.type, t.x, t.z, 'fireRate');
+        if (synergyBonus > 0) {
+          t.cooldown = Math.max(0, t.cooldown - dt * synergyBonus);
+        }
+      }
+
       // Ground towers & spawners are submerged & offline once Wave 18 floods the sector (Supply Trucks float as dry land decks!)
       if (this.isTowerSubmerged(t)) {
         if (t.sniperRig) t.sniperRig.muzzleFlash.visible = false;
@@ -7049,6 +7066,17 @@ export class VanguardEngine {
       } else if (t.type === 'pmc_base' && t.pmcBaseRig) {
         this.updatePMCBaseTower(t, t.pmcBaseRig, dt);
       }
+    }
+    this.updateTowerMotion(dt);
+  }
+
+  private updateTowerMotion(dt: number) {
+    for (const t of this.towers) {
+      // Arrival effects own the transform until they finish.
+      if (t.hp <= 0 || this.deployFx.isDeploying(t.group)) continue;
+      const rig =
+        t.rangerRig ?? t.sniperRig ?? t.engineerRig ?? t.gunslingerRig ?? t.assassinRig ?? t.jtacRig;
+      applyTowerMotion(t, rig?.headPivot, this.simTime, dt);
     }
   }
 
@@ -10482,6 +10510,19 @@ export class VanguardEngine {
     }
   }
 
+  private hasSynergyPartner(syn: TowerSynergy, x: number, z: number): boolean {
+    return this.towers.some((p) => p.type === syn.partner && p.hp > 0 && Math.hypot(x - p.x, z - p.z) <= syn.radius);
+  }
+
+  /** Best bonus for `stat` from a complementary partner tower within range of (x, z). */
+  private getSynergyBonus(type: TowerType, x: number, z: number, stat: TowerSynergy['stat']): number {
+    let best = 0;
+    for (const syn of TOWER_SYNERGIES[type] ?? []) {
+      if (syn.stat === stat && syn.bonus > best && this.hasSynergyPartner(syn, x, z)) best = syn.bonus;
+    }
+    return best;
+  }
+
   private getReloadSpeedMultiplier(x: number, z: number): number {
     let bestBonus = 0;
     for (const eng of this.towers) {
@@ -10518,7 +10559,8 @@ export class VanguardEngine {
     const empRangeMult = this.getEffectiveModifiers()?.empInterference ? 0.8 : 1;
     const masteryRangeMult = towerType ? getMasteryRangeMult(this.profile, towerType) : 1;
     const harvesterRangeMult = towerType !== 'harvester' ? this.getHarvesterAura(x, z).rangeMult : 1;
-    return { hidden, rangeMult: (1 + bestRangeBonus) * empRangeMult * masteryRangeMult * harvesterRangeMult };
+    const synergyRangeMult = towerType ? 1 + this.getSynergyBonus(towerType, x, z, 'range') : 1;
+    return { hidden, rangeMult: (1 + bestRangeBonus) * empRangeMult * masteryRangeMult * harvesterRangeMult * synergyRangeMult };
   }
 
   private removeEngineerAssets(ownerId: number) {
@@ -13342,6 +13384,7 @@ export class VanguardEngine {
   }
 
   private clearEntities() {
+    this.deployFx.clear();
     for (const t of this.towers) {
       this.disposeLeviathanBeams(t);
       this.scene.remove(t.group);
@@ -14119,6 +14162,10 @@ export class VanguardEngine {
     const mTier = getMasteryTier(this.profile, t.type);
     const mDef = TOWER_MASTERY_DEFS[t.type];
     const apexFields = {
+      synergies: (TOWER_SYNERGIES[t.type] ?? []).map((syn) => ({
+        label: `${TOWER_CONFIGS[syn.partner].name}: +${Math.round(syn.bonus * 100)}% ${syn.stat === 'range' ? 'range' : 'fire rate'}`,
+        active: this.hasSynergyPartner(syn, t.x, t.z),
+      })),
       isTier6,
       tier6Unlocked,
       apexLimitReached,

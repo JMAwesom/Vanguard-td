@@ -200,6 +200,7 @@ export interface UpgradeInfo {
 }
 
 export interface TowerSnapshot {
+  synergies?: { label: string; active: boolean }[];
   id: number;
   type: TowerType;
   name: string;
@@ -398,7 +399,36 @@ export interface Ac130Snapshot {
 /**
  * One-path towers use a single linear 5-tier upgrade path instead of 2 branching paths.
  */
-export const ONE_PATH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>(['cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'marksman']);
+export interface TowerSynergy {
+  partner: TowerType;
+  stat: 'fireRate' | 'range';
+  /** Bonus as a fraction, granted while the partner is alive and within radius. */
+  bonus: number;
+  /** World-unit radius within which the partner must sit. */
+  radius: number;
+}
+
+/**
+ * Complementary tower pairs, keyed by the tower that receives the buff.
+ * Fire-rate bonuses only apply to towers that shoot (ones that use a cooldown).
+ */
+export const TOWER_SYNERGIES: Partial<Record<TowerType, TowerSynergy[]>> = {
+  // Field repairs and ammo resupply
+  engineer: [{ partner: 'supply_truck', stat: 'fireRate', bonus: 0.12, radius: 10.5 }],
+  supply_truck: [{ partner: 'engineer', stat: 'fireRate', bonus: 0.12, radius: 10.5 }],
+  // Crossfire
+  ranger: [{ partner: 'gunslinger', stat: 'fireRate', bonus: 0.08, radius: 9 }],
+  gunslinger: [{ partner: 'ranger', stat: 'fireRate', bonus: 0.08, radius: 9 }],
+  // Drone spotter feeds targets
+  recon_sniper: [{ partner: 'drone_operator', stat: 'range', bonus: 0.1, radius: 12 }],
+  aa_gunner: [{ partner: 'drone_operator', stat: 'fireRate', bonus: 0.1, radius: 11 }],
+  // Forward observer calls in fire
+  mortar: [{ partner: 'jtac', stat: 'range', bonus: 0.1, radius: 12 }],
+  // Harbor support crew
+  gunboat: [{ partner: 'first_responders', stat: 'fireRate', bonus: 0.1, radius: 12 }],
+};
+
+export const ONE_PATH_TOWERS: ReadonlySet<TowerType> =new Set<TowerType>(['cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'marksman']);
 
 export function isOnePathTower(type: TowerType): boolean {
   return ONE_PATH_TOWERS.has(type);
