@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { R6Rig } from './models';
 import type { TowerType } from './types';
 
 /**
@@ -25,29 +26,41 @@ export interface MotionSubject {
   id: number;
   type: TowerType;
   group: THREE.Group;
+  motionTorsoY?: number;
   recoil: number;
   cooldown: number;
   aimState: 'idle' | 'aiming' | 'ready';
   motionKick?: number;
-  motionScanning?: boolean;
 }
 
-export function applyTowerMotion(t: MotionSubject, head: THREE.Object3D | undefined, time: number, dt: number): void {
+export function applyTowerMotion(
+  t: MotionSubject,
+  rig: Pick<R6Rig, 'headPivot' | 'torsoPivot'> | undefined,
+  time: number,
+  dt: number
+): void {
   // Recoil is set instantly by the weapon; follow it so the kick eases in and settles.
   const kick = THREE.MathUtils.damp(t.motionKick ?? 0, t.recoil, 28, dt);
   t.motionKick = kick;
 
   const squash = kick * (KICK[t.type] ?? 0);
-  const breathe = CREWED.has(t.type) ? Math.sin(time * 2.1 + t.id * 1.7) * 0.014 : 0;
-  t.group.scale.set(1 + squash * 0.5 - breathe * 0.4, 1 - squash + breathe, 1 + squash * 0.5 - breathe * 0.4);
+  const breathe = CREWED.has(t.type) ? Math.sin(time * 2.1 + t.id * 1.7) * 0.012 : 0;
+  const groupBreathe = rig ? 0 : breathe;
+  t.group.scale.set(
+    1 + squash * 0.5 - groupBreathe * 0.4,
+    1 - squash + groupBreathe,
+    1 + squash * 0.5 - groupBreathe * 0.4
+  );
 
-  if (!head) return;
+  if (!rig) return;
   const idle = t.aimState === 'idle' && t.recoil === 0 && t.cooldown <= 0;
-  if (idle) {
-    head.rotation.y = Math.sin(time * 0.7 + t.id * 2.3) * 0.45;
-    t.motionScanning = true;
-  } else if (t.motionScanning) {
-    head.rotation.y = 0;
-    t.motionScanning = false;
-  }
+  t.motionTorsoY ??= rig.torsoPivot.position.y;
+  rig.torsoPivot.position.y = THREE.MathUtils.damp(
+    rig.torsoPivot.position.y,
+    t.motionTorsoY + (idle ? breathe : 0),
+    7,
+    dt
+  );
+  const scanYaw = idle ? Math.sin(time * 0.7 + t.id * 2.3) * 0.45 : 0;
+  rig.headPivot.rotation.y = THREE.MathUtils.damp(rig.headPivot.rotation.y, scanYaw, idle ? 3.5 : 8, dt);
 }
