@@ -113,6 +113,19 @@ import {
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import { DeploymentFx } from './deployFx';
 import { applyTowerMotion } from './towerMotion';
+import {
+  applyCobaltSwapPose,
+  applyEnemyLocomotion,
+  applyReloadPose,
+  DeathFxManager,
+  DeathKind,
+  EffectsQuality,
+  loadEffectsQuality,
+  ParticlePool,
+  saveEffectsQuality,
+  triggerHitFlinch,
+  UpgradeFxManager,
+} from './combatAnim';
 import { buildMap, BuiltMap } from './maps';
 import { buildThroneRoomScene, ThroneRoomScene } from './throneScene';
 import { buildForgeFactoryScene, ForgeFactoryScene } from './forgeScene';
@@ -181,9 +194,11 @@ import {
   FirstRespondersRig,
   createFirstRespondersModel,
   createMarksmanModel,
+  applyLowDetailVisibility,
   disposeObject3D,
 } from './models';
 import { GameAudio, MusicTrack } from './audio';
+import { getEventTrack } from './events';
 import {
   ACHIEVEMENTS,
   CHALLENGES,
@@ -315,6 +330,10 @@ interface TowerEntity {
   droneSwarmCooldown?: number;
   vtolCooldown?: number;
   cobaltSwapTimer?: number;
+  cobaltPendingMode?: 'minigun' | 'railgun';
+  cobaltSwapSwapped?: boolean;
+  cobaltSwapFlash?: number;
+  upgradePop?: number;
   supplyTruckRig?: SupplyTruckRig;
   supplyDeckMesh?: THREE.Group;
   gunboatRig?: GunboatRig;
@@ -517,6 +536,11 @@ interface EnemyEntity {
   sonicBoomSlowDur?: number;
   sonicOwnerId?: number;
   isTraitor?: boolean;
+  hitFlinch?: number;
+  lastYaw?: number;
+  bankRoll?: number;
+  entranceAge?: number;
+  skipDeathAnim?: boolean;
 }
 
 interface UnitEntity {
@@ -570,6 +594,8 @@ interface UnitEntity {
   betrayalCheckTimer?: number;
   betrayalRolled?: boolean;
   hitProxy: THREE.Mesh;
+  hitFlinch?: number;
+  skipDeathAnim?: boolean;
 }
 
 interface ProjectileEntity {
@@ -814,7 +840,11 @@ export class VanguardEngine {
   // Entities
   private nextId = 1;
   private towers: TowerEntity[] = [];
+  private effectsQuality: EffectsQuality = 'high';
   private deployFx = new DeploymentFx();
+  private deathFx = new DeathFxManager();
+  private upgradeFx = new UpgradeFxManager();
+  private particlePool!: ParticlePool;
   private sentries: SentryEntity[] = [];
   private repairDrones: RepairDroneEntity[] = [];
   private thermiteCharges: ThermiteChargeEntity[] = [];
@@ -1030,6 +1060,7 @@ export class VanguardEngine {
     this.onSnapshot = onSnapshot;
     this.onProfileChange = onProfileChange;
     this.isSoftwareGl = detectSoftwareGl();
+    this.effectsQuality = loadEffectsQuality(this.isSoftwareGl);
 
     // Rotate rocket geometry so +Z is nose
     this.rocketGeo.rotateX(Math.PI / 2);
@@ -1043,7 +1074,7 @@ export class VanguardEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.effectsQuality === 'high';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.domElement.style.touchAction = 'none';
@@ -1060,6 +1091,7 @@ export class VanguardEngine {
     this.overlayCtx = this.overlayCanvas.getContext('2d')!;
 
     this.scene = new THREE.Scene();
+    this.particlePool = new ParticlePool(this.scene, this.particleGeo, 260);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
@@ -1074,7 +1106,7 @@ export class VanguardEngine {
 
     const sun = new THREE.DirectionalLight(0xfff1d6, 1.85);
     sun.position.set(28, 46, 26);
-    sun.castShadow = !this.isSoftwareGl;
+    sun.castShadow = !this.isSoftwareGl && this.effectsQuality === 'high';
     sun.shadow.mapSize.width = 2048;
     sun.shadow.mapSize.height = 2048;
     sun.shadow.camera.near = 10;
@@ -2405,6 +2437,8 @@ export class VanguardEngine {
         this.addFloatingText(shipPos.x, 6.2, shipPos.z, 'NO O₂! -6 HULL', '#38bdf8', 1.15);
         if (this.baseHp <= 0) {
           this.phase = 'defeat';
+          this.audio.playDefeatStinger();
+          this.syncMusicTrack();
           this.emitSnapshot(true);
           return;
         }
@@ -2421,6 +2455,8 @@ export class VanguardEngine {
         this.addFloatingText(shipPos.x, 6.8, shipPos.z, 'OVERHEAT! -5 HULL', '#fb923c', 1.15);
         if (this.baseHp <= 0) {
           this.phase = 'defeat';
+          this.audio.playDefeatStinger();
+          this.syncMusicTrack();
           this.emitSnapshot(true);
           return;
         }
@@ -3835,14 +3871,93 @@ export class VanguardEngine {
     this.emitSnapshot(true);
   }
 
-  private getDesiredMusicTrack(): MusicTrack | null {
-    if (this.phase === 'title' || this.phase === 'victory' || this.phase === 'defeat') return 'command';
+  public setMusicVolume(vol: number) {
+    this.audio.setMusicVolume(vol);
+    this.emitSnapshot(true);
+  }
+
+  public setSfxVolume(vol: number) {
+    this.audio.setSfxVolume(vol);
+    this.emitSnapshot(true);
+  }
+
+  public previewMusicTrack(track: MusicTrack) {
+    this.audio.previewTrack(track);
+    this.emitSnapshot(true);
+  }
+
+  public stopMusicPreview() {
+    this.audio.stopPreview();
+    this.syncMusicTrack();
+    this.emitSnapshot(true);
+  }
+
+  public playUiClick() {
+    this.audio.playUiClick();
+  }
+
+  public playUiLatch() {
+    this.audio.playUiLatch();
+  }
+
+  public playUiStamp() {
+    this.audio.playUiStamp();
+  }
+
+  public setEffectsQuality(q: EffectsQuality) {
+    this.effectsQuality = q;
+    saveEffectsQuality(q);
+    const allowShadows = !this.isSoftwareGl && q === 'high';
+    this.renderer.shadowMap.enabled = allowShadows;
+    if (this.sunLight) this.sunLight.castShadow = allowShadows;
+    this.syncLowDetailVisibility();
+    this.emitSnapshot(true);
+  }
+
+  private syncLowDetailVisibility() {
+    const hideDetails = this.effectsQuality === 'low';
+    for (const tw of this.towers) applyLowDetailVisibility(tw.group, hideDetails);
+    for (const en of this.enemies) applyLowDetailVisibility(en.rig.rootPivot, hideDetails);
+    for (const un of this.units) applyLowDetailVisibility(un.rig.rootPivot, hideDetails);
+  }
+
+  public toggleEffectsQuality() {
+    this.setEffectsQuality(this.effectsQuality === 'high' ? 'low' : 'high');
+  }
+
+  private getMusicLayer(): 'lobby' | 'build' | 'combat' | 'boss' {
+    if (this.phase === 'title' || this.phase === 'victory' || this.phase === 'defeat') return 'lobby';
     if (this.enemies.some((e) => e.hp > 0 && ENEMY_STATS[e.type].isBoss)) return 'boss';
-    return 'combat';
+    if (this.waveActive || this.enemies.length > 0 || this.spawnQueue.length > 0) return 'combat';
+    return 'build';
+  }
+
+  private getDesiredMusicTrack(): MusicTrack | null {
+    if (this.phase === 'victory' || this.phase === 'defeat') return null;
+    if (this.phase === 'title') return 'command';
+    const activeBoss = this.enemies.find((e) => e.hp > 0 && ENEMY_STATS[e.type].isBoss);
+    if (activeBoss) {
+      if (activeBoss.type === 'harbor_leviathan' || activeBoss.type === 'mire_leviathan') {
+        return 'boss_leviathan';
+      }
+      if (activeBoss.type === 'globex_overlord') {
+        return 'boss_overlord';
+      }
+      return 'boss_warlord';
+    }
+    if (this.activeNightmareChapter) return getEventTrack('nightmare_campaign');
+    if (this.isDetour) return getEventTrack('the_detour');
+    if (this.isProjectMire) return getEventTrack('project_mire');
+    if (this.isHarborLeviathan) return getEventTrack('harbor_leviathan');
+    if (this.voidCaveActivated) return getEventTrack('void_cave');
+    return `map_${this.mapId}` as MusicTrack;
   }
 
   private syncMusicTrack() {
-    this.audio.setMusicTrack(this.getDesiredMusicTrack());
+    const track = this.getDesiredMusicTrack();
+    this.audio.setMusicTrack(track);
+    const layer = this.getMusicLayer();
+    this.audio.setCombatIntensity(layer === 'combat' || layer === 'boss');
   }
 
   public toggleAutoWave() {
@@ -4771,6 +4886,7 @@ export class VanguardEngine {
       shadowMesh.rotation.y = -group.rotation.y;
     }
 
+    if (this.effectsQuality === 'low') applyLowDetailVisibility(group, true);
     this.scene.add(group);
     this.towers.push(entity);
     if (this.isProjectMire) {
@@ -4783,7 +4899,7 @@ export class VanguardEngine {
     if (type === 'drone_operator') {
       this.syncOperatorDrones(entity);
     }
-    this.deployFx.start(this.scene, group, type, x, placeY, z);
+    this.deployFx.start(this.scene, group, type, x, placeY, z, this.effectsQuality);
     this.audio.playPlace();
     this.spawnBurstParticles(
       x,
@@ -5183,6 +5299,12 @@ export class VanguardEngine {
       halo.userData.isApexHalo = true;
       t.group.add(halo);
     }
+
+    if (this.effectsQuality === 'low') applyLowDetailVisibility(t.group, true);
+    // Visual gear-change settle pulse & expanding ground ring (bigger for Tier 5 / Tier 6 Apex)
+    t.upgradePop = 1.0;
+    const isMajorUpgrade = !!t.tier6 || t.topTier >= 5 || t.bottomTier >= 5;
+    this.upgradeFx.trigger(this.scene, t.x, t.y, t.z, isMajorUpgrade, this.effectsQuality);
   }
 
   private findNearestRoadPoint(x: number, z: number): { x: number; z: number } {
@@ -5323,6 +5445,7 @@ export class VanguardEngine {
     const modSpeedMult = (mods?.enemySpeedMult ?? 1) * (st.flying ? mods?.flyingSpeedMult ?? 1 : 1);
     const voidCaveHpMult = this.voidCaveActivated ? 3 : 1;
     const maxHp = Math.round(st.hp * hpMult * modHpMult * voidCaveHpMult);
+    if (this.effectsQuality === 'low') applyLowDetailVisibility(rig.rootPivot, true);
     this.enemies.push({
       id: this.nextId++,
       type,
@@ -5360,6 +5483,7 @@ export class VanguardEngine {
       stunTimer: 0,
       slowTimer: 0,
       slowMult: 1.0,
+      entranceAge: st.isBoss ? 0 : 2,
     });
   }
 
@@ -5419,6 +5543,7 @@ export class VanguardEngine {
 
     const mHpMult = getMasteryUnitHpMult(this.profile, owner.type);
     const totalHp = Math.round((st.hp + hpBonus) * mHpMult);
+    if (this.effectsQuality === 'low') applyLowDetailVisibility(rig.rootPivot, true);
     this.units.push({
       id: unitId,
       ownerId: owner.id,
@@ -5597,6 +5722,10 @@ export class VanguardEngine {
     const dmgForCash = Math.min(actual, hpBefore);
     e.hp -= actual;
     e.flashTimer = 0.08;
+    if (!isBurn) {
+      const isSignificant = actual >= Math.max(25, e.maxHp * 0.04) || kind === 'sniper' || kind === 'rail' || kind === 'rocket' || kind === 'airstrike';
+      triggerHitFlinch(e, st.isBoss ? 0.45 : isSignificant ? 0.85 : 0.35);
+    }
     // Reworked Match Economy: 1 damage dealt = 1 coin (capped at enemy's remaining HP). No-cash enemies award $0!
     if (!st.noCash && st.reward > 0 && dmgForCash > 0) {
       this.cash += dmgForCash;
@@ -5733,6 +5862,7 @@ export class VanguardEngine {
     const actual = Math.max(1, Math.round(dmg));
     u.hp -= actual;
     u.flashTimer = 0.1;
+    triggerHitFlinch(u, u.rig.isTank ? 0.35 : 0.75);
     this.addFloatingText(
       u.x + (Math.random() - 0.5) * 0.4,
       2.2,
@@ -5870,6 +6000,7 @@ export class VanguardEngine {
 
     const maxHp = Math.max(st.hp, Math.round(u.maxHp));
     const currentHp = Math.max(60, Math.round(u.hp));
+    if (this.effectsQuality === 'low') applyLowDetailVisibility(rig.rootPivot, true);
     this.enemies.push({
       id: this.nextId++,
       type: 'traitor_unit',
@@ -5911,6 +6042,7 @@ export class VanguardEngine {
     this.spawnBurstParticles(u.x, 1.5, u.z, 0xe11d48, 12, 4.2);
     this.addFloatingText(u.x, 3.6, u.z, 'TRAITOR!', '#fb7185', 1.25);
     this.audio.playWaveStart();
+    u.skipDeathAnim = true;
     u.hp = 0;
   }
 
@@ -6100,25 +6232,7 @@ export class VanguardEngine {
   }
 
   private spawnBurstParticles(x: number, y: number, z: number, color: number, count: number, speed: number) {
-    if (this.particles.length > 260) return;
-    const mat = this.getParticleMat(color);
-    for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(this.particleGeo, mat);
-      mesh.position.set(x, y, z);
-      this.scene.add(mesh);
-      const ang = Math.random() * Math.PI * 2;
-      const spd = (0.35 + Math.random() * 0.75) * speed;
-      this.particles.push({
-        mesh,
-        vx: Math.cos(ang) * spd,
-        vy: 1.5 + Math.random() * 3.8,
-        vz: Math.sin(ang) * spd,
-        life: 0,
-        maxLife: 0.28 + Math.random() * 0.32,
-        startScale: 0.65 + Math.random() * 0.55,
-        endScale: 0.05,
-      });
-    }
+    this.particlePool.spawnBurst(x, y, z, color, count, speed, this.effectsQuality);
   }
 
   private addFloatingText(x: number, y: number, z: number, text: string, color: string, scale = 1.0) {
@@ -6198,6 +6312,8 @@ export class VanguardEngine {
         this.updateAc130(rawDt, dt);
         this.updateVtol(dt);
         this.cleanupDeadEntities();
+        this.deathFx.update(dt, this.effectsQuality);
+        this.upgradeFx.update(dt);
         this.updateBeamsAndParticles(dt);
       }
       if (!skipVisuals) this.updateUnitHoverRing();
@@ -7096,7 +7212,7 @@ export class VanguardEngine {
         t.jtacRig ??
         t.droneOpRig ??
         t.marksmanRig;
-      applyTowerMotion(t, rig, this.simTime, dt);
+      applyTowerMotion(t, rig, this.simTime, dt, this.effectsQuality === 'low');
     }
   }
 
@@ -7436,14 +7552,11 @@ export class VanguardEngine {
       obj.rotation.z = THREE.MathUtils.lerp(obj.rotation.z, tz, alpha);
     };
 
-    // One-handed pistol reload animation
+    // Smoothly blended 4-stage one-handed pistol reload animation
     if (t.reloading) {
       t.reloadTimer -= dt * this.getReloadSpeedMultiplier(t.x, t.z);
       const prog = 1 - Math.max(0, t.reloadTimer / Math.max(0.1, st.reloadTime));
-      const bob = Math.sin(prog * Math.PI) * 0.28;
-      rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.38, 0, 0);
-      rig.weaponPivot.rotation.set(Math.PI / 2 + 0.28, 0, 0);
-      rig.leftArmPivot.rotation.set(-1.12 + bob, 0, 0.85);
+      applyReloadPose(rig, 'pistol', prog, 1 - Math.exp(-12 * dt));
       if (t.reloadTimer <= 0) {
         t.reloading = false;
         t.ammo = st.maxAmmo;
@@ -8781,10 +8894,7 @@ export class VanguardEngine {
     if (t.reloading) {
       t.reloadTimer -= dt * this.getReloadSpeedMultiplier(t.x, t.z);
       const prog = 1 - Math.max(0, t.reloadTimer / Math.max(0.1, st.reloadTime));
-      const bob = Math.sin(prog * Math.PI) * 0.25;
-      rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.34, -0.06, 0);
-      rig.leftArmPivot.rotation.set(-Math.PI / 2 + 0.42 + bob, 0.46, -0.14);
-      rig.weaponPivot.rotation.set(Math.PI / 2 + 0.16, 0, 0);
+      applyReloadPose(rig, 'heavy', prog, 1 - Math.exp(-12 * dt));
       if (t.reloadTimer <= 0) {
         t.reloading = false;
         t.ammo = st.maxAmmo;
@@ -8823,39 +8933,82 @@ export class VanguardEngine {
     const isCobM3 = getMasteryTier(this.profile, 'cobalt_9') >= 3;
     if ((t.cobaltSwapTimer ?? 0) > 0) {
       t.cobaltSwapTimer = Math.max(0, (t.cobaltSwapTimer ?? 0) - dt);
-      rig.torsoPivot.rotation.z = Math.sin((t.cobaltSwapTimer ?? 0) * 10) * 0.14;
+      const swapProg = 1 - t.cobaltSwapTimer / 1.8;
+      applyCobaltSwapPose(rig, swapProg, 1 - Math.exp(-12 * dt));
+      // Swap visible weapon model while stowed away from sight (~midpoint)
+      if (!t.cobaltSwapSwapped && swapProg >= 0.48 && t.cobaltPendingMode) {
+        t.cobaltSwapSwapped = true;
+        t.cobaltMode = t.cobaltPendingMode;
+        rig.minigunModeGroup.visible = t.cobaltMode === 'minigun';
+        rig.railModeGroup.visible = t.cobaltMode === 'railgun';
+        this.audio.playReloadLock();
+        this.spawnBurstParticles(
+          t.x,
+          t.y + 2.0,
+          t.z,
+          t.cobaltMode === 'railgun' ? 0x38bdf8 : 0x60a5fa,
+          6,
+          2.6
+        );
+      }
+      if (t.cobaltSwapTimer <= 0) {
+        if (t.cobaltPendingMode) {
+          t.cobaltMode = t.cobaltPendingMode;
+          rig.minigunModeGroup.visible = t.cobaltMode === 'minigun';
+          rig.railModeGroup.visible = t.cobaltMode === 'railgun';
+        }
+        t.cobaltPendingMode = undefined;
+        t.cobaltSwapSwapped = false;
+      }
       return;
     }
     rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(rig.torsoPivot.rotation.z, 0, 1 - Math.exp(-12 * dt));
 
     if (t.cobaltMode !== desiredMode) {
-      t.cobaltMode = desiredMode;
-      rig.minigunModeGroup.visible = desiredMode === 'minigun';
-      rig.railModeGroup.visible = desiredMode === 'railgun';
       if (!isCobM3) {
-        // Non-Mastery 3 weapon switching animation delay (~1.8s)
+        // Non-Mastery 3 weapon swap: lower -> stow -> swap hidden model -> draw -> lock-in (1.8s)
+        t.cobaltPendingMode = desiredMode;
+        t.cobaltSwapSwapped = false;
         t.cobaltSwapTimer = 1.8;
-        this.addFloatingText(t.x, t.y + 3.4, t.z, desiredMode === 'railgun' ? 'SWAPPING: RAILGUN...' : 'SWAPPING: MINIGUN...', '#38bdf8', 0.88);
+        this.addFloatingText(
+          t.x,
+          t.y + 3.4,
+          t.z,
+          desiredMode === 'railgun' ? 'SWAPPING: RAILGUN...' : 'SWAPPING: MINIGUN...',
+          '#38bdf8',
+          0.88
+        );
+        return;
+      } else {
+        // Mastery 3 (Instant Swap): zero firing delay, brief snap + flash
+        t.cobaltMode = desiredMode;
+        rig.minigunModeGroup.visible = desiredMode === 'minigun';
+        rig.railModeGroup.visible = desiredMode === 'railgun';
+        t.cobaltSwapFlash = 0.16;
+        this.spawnBurstParticles(
+          t.x,
+          t.y + 2.2,
+          t.z,
+          desiredMode === 'railgun' ? 0x38bdf8 : 0x60a5fa,
+          5,
+          2.8
+        );
       }
-      this.spawnBurstParticles(
-        t.x,
-        t.y + 2.2,
-        t.z,
-        desiredMode === 'railgun' ? 0x38bdf8 : 0x60a5fa,
-        5,
-        2.5
-      );
-      if (!isCobM3) return;
     }
+
+    if ((t.cobaltSwapFlash ?? 0) > 0) {
+      t.cobaltSwapFlash = Math.max(0, (t.cobaltSwapFlash ?? 0) - dt);
+    }
+    const swapSnap = (t.cobaltSwapFlash ?? 0) > 0 ? (t.cobaltSwapFlash ?? 0) / 0.16 : 0;
 
     if (desiredMode === 'minigun') {
       rig.rotaryBarrel.rotation.z += dt * 22;
     }
 
     const a = 1 - Math.exp(-16 * dt);
-    lerpRot(rig.rightArmPivot, -Math.PI / 2 + 0.1 + t.recoil * 0.24, -0.06, 0, a);
-    lerpRot(rig.leftArmPivot, -Math.PI / 2 + 0.16 + t.recoil * 0.18, 0.44, -0.14, a);
-    lerpRot(rig.weaponPivot, Math.PI / 2 - 0.1 - t.recoil * 0.18, 0, 0, a);
+    lerpRot(rig.rightArmPivot, -Math.PI / 2 + 0.1 + t.recoil * 0.24 - swapSnap * 0.18, -0.06, 0, a);
+    lerpRot(rig.leftArmPivot, -Math.PI / 2 + 0.16 + t.recoil * 0.18 - swapSnap * 0.14, 0.44, -0.14, a);
+    lerpRot(rig.weaponPivot, Math.PI / 2 - 0.1 - t.recoil * 0.18 + swapSnap * 0.12, 0, 0, a);
 
     t.cooldown -= dt;
     if (t.cooldown <= 0) {
@@ -9411,22 +9564,11 @@ export class VanguardEngine {
       rig.rootPivot.rotation.y = t.angleY;
     }
 
-    // Reload Animation
+    // Smoothly blended 4-stage reload animation (eliminates single-frame arm/weapon snap)
     if (t.reloading) {
       t.reloadTimer -= dt * this.getReloadSpeedMultiplier(t.x, t.z);
       const prog = 1 - Math.max(0, t.reloadTimer / Math.max(0.1, reloadDur));
-      const bob = Math.sin(prog * Math.PI) * 0.28;
-      if (isSniper) {
-        // Kneeling sniper reload: keep arms clear of knees & cliff surface
-        rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.24, 0, -0.22);
-        rig.weaponPivot.rotation.set(Math.PI / 2 + 0.22, 0, -0.22);
-        rig.leftArmPivot.rotation.set(-1.38 + bob, 0, 0.52);
-      } else {
-        // One-handed pistol reload
-        rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.38, 0, 0);
-        rig.weaponPivot.rotation.set(Math.PI / 2 + 0.28, 0, 0);
-        rig.leftArmPivot.rotation.set(-1.12 + bob, 0, 0.85);
-      }
+      applyReloadPose(rig, isSniper ? 'two_handed' : 'pistol', prog, 1 - Math.exp(-12 * dt), isSniper);
       if (t.reloadTimer <= 0) {
         t.reloading = false;
         t.ammo = st.maxAmmo;
@@ -10801,21 +10943,12 @@ export class VanguardEngine {
 
     if (t.reloading) {
       t.reloadTimer -= dt * this.getReloadSpeedMultiplier(t.x, t.z);
-      const prog = 1 - Math.max(0, t.reloadTimer / st.reloadTime);
-      const bob = Math.sin(prog * Math.PI) * 0.25;
-      if (st.isSmg) {
-        rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.42, 0, -0.22);
-        rig.weaponPivot.rotation.set(Math.PI / 2 + 0.36, 0, -0.28);
-        rig.leftArmPivot.rotation.set(-1.32 + bob, 0, 0.52);
-      } else {
-        // One-handed pistol reload with left arm reaching across chest
-        rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.48, 0, 0);
-        rig.weaponPivot.rotation.set(Math.PI / 2 - 0.12, 0, -0.24);
-        rig.leftArmPivot.rotation.set(-1.26 + bob, 0, 0.86);
-      }
+      const prog = 1 - Math.max(0, t.reloadTimer / Math.max(0.1, st.reloadTime));
+      applyReloadPose(rig, st.isSmg ? 'two_handed' : 'pistol', prog, 1 - Math.exp(-12 * dt));
       if (t.reloadTimer <= 0) {
         t.reloading = false;
         t.ammo = st.maxAmmo;
+        this.audio.playReloadLock();
       }
       return;
     }
@@ -11195,16 +11328,22 @@ export class VanguardEngine {
     const rangeMult = 1 + getMasteryRangeBonusPct(this.profile, 'marksman') / 100;
     this.pulseMuzzleFlash(rig.muzzleFlash, t.flashTimer, 0.09, st.weaponMode === 'nuclear' ? 1.8 : 1.3);
 
-    const a = 1 - Math.exp(-10 * dt);
-    rig.weaponPivot.rotation.x = THREE.MathUtils.lerp(rig.weaponPivot.rotation.x, Math.PI / 2 - 0.08 - t.recoil * 0.18, a);
-    rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(rig.rightArmPivot.rotation.x, -1.2 + t.recoil * 0.1, a);
-    rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(rig.leftArmPivot.rotation.x, -1.05 + t.recoil * 0.08, a);
+    const a = 1 - Math.exp(-9.5 * dt);
+    const lerpRot = (obj: THREE.Object3D, tx: number, ty: number, tz: number, alpha = a) => {
+      obj.rotation.x = THREE.MathUtils.lerp(obj.rotation.x, tx, alpha);
+      obj.rotation.y = THREE.MathUtils.lerp(obj.rotation.y, ty, alpha);
+      obj.rotation.z = THREE.MathUtils.lerp(obj.rotation.z, tz, alpha);
+    };
 
+    // Smoothly blended 4-stage marksman rifle reload
     if (t.reloading) {
       t.reloadTimer -= dt * this.getReloadSpeedMultiplier(t.x, t.z);
+      const prog = 1 - Math.max(0, t.reloadTimer / Math.max(0.1, st.reloadTime));
+      applyReloadPose(rig, 'two_handed', prog, 1 - Math.exp(-12 * dt));
       if (t.reloadTimer <= 0) {
         t.reloading = false;
         t.ammo = st.maxAmmo;
+        this.audio.playReloadLock();
       }
       return;
     }
@@ -11214,11 +11353,50 @@ export class VanguardEngine {
     const effRange = st.range * rangeMult * aura.rangeMult * capAura.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
     const target = this.findTarget(t.x, t.z, effRange, t.priority, effHidden, st.flyingDetection);
-    if (!target) return;
+    if (!target) {
+      if (t.aimState !== 'idle') {
+        t.noTargetTimer += dt;
+        if (t.noTargetTimer >= 1.0) {
+          t.aimState = 'idle';
+          t.aimTimer = 0;
+        }
+      }
+      if (t.aimState === 'idle') {
+        // Low-ready trigger-discipline pose (~38° downward, both hands on weapon)
+        lerpRot(rig.rightArmPivot, -Math.PI / 2 + 0.68, 0, -0.22);
+        lerpRot(rig.leftArmPivot, -Math.PI / 2 + 0.78, 0, 0.62);
+        lerpRot(rig.weaponPivot, Math.PI / 2 - 0.14, 0, 0.22);
+      } else {
+        lerpRot(rig.rightArmPivot, -Math.PI / 2 + 0.14 + t.recoil * 0.24, 0, -0.22);
+        lerpRot(rig.leftArmPivot, -Math.PI / 2 + 0.24 + t.recoil * 0.22, 0, 0.62);
+        lerpRot(rig.weaponPivot, Math.PI / 2 - 0.14 - t.recoil * 0.34, 0, 0.22);
+      }
+      return;
+    }
+
+    t.noTargetTimer = 0;
+    if (t.aimState === 'idle') {
+      t.aimState = 'aiming';
+      t.aimTimer = 0.5;
+    } else if (t.aimState === 'aiming') {
+      t.aimTimer -= dt;
+      if (t.aimTimer <= 0) {
+        t.aimState = 'ready';
+        t.aimTimer = 0;
+      }
+    }
 
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
     t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * dt));
     rig.rootPivot.rotation.y = t.angleY;
+
+    // Raise smoothly from low-ready during aim-up, then track sharp recoil kick & recovery
+    const aimAlpha = t.aimState === 'aiming' ? 1 - Math.exp(-8.5 * dt) : 1 - Math.exp(-20 * dt);
+    lerpRot(rig.rightArmPivot, -Math.PI / 2 + 0.14 + t.recoil * 0.26, 0, -0.22, aimAlpha);
+    lerpRot(rig.leftArmPivot, -Math.PI / 2 + 0.24 + t.recoil * 0.22, 0, 0.62, aimAlpha);
+    lerpRot(rig.weaponPivot, Math.PI / 2 - 0.14 - t.recoil * 0.36, 0, 0.22, aimAlpha);
+
+    if (t.aimState !== 'ready') return;
 
     t.cooldown -= dt;
     if (t.cooldown > 0) return;
@@ -11532,17 +11710,15 @@ export class VanguardEngine {
       obj.rotation.z = THREE.MathUtils.lerp(obj.rotation.z, tz, alpha);
     };
 
-    // Two-handed reload animation (both arms synced to tilted weapon!)
+    // Smoothly blended 4-stage two-handed rifle reload
     if (t.reloading) {
       t.reloadTimer -= dt * this.getReloadSpeedMultiplier(t.x, t.z);
-      const prog = 1 - Math.max(0, t.reloadTimer / st.reloadTime);
-      const bob = Math.sin(prog * Math.PI) * 0.25;
-      rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.42, 0, -0.22);
-      rig.weaponPivot.rotation.set(Math.PI / 2 + 0.36, 0, -0.28);
-      rig.leftArmPivot.rotation.set(-1.32 + bob, 0, 0.52);
+      const prog = 1 - Math.max(0, t.reloadTimer / Math.max(0.1, st.reloadTime));
+      applyReloadPose(rig, 'two_handed', prog, 1 - Math.exp(-12 * dt));
       if (t.reloadTimer <= 0) {
         t.reloading = false;
         t.ammo = st.maxAmmo;
+        this.audio.playReloadLock();
       }
       return;
     }
@@ -12111,6 +12287,7 @@ export class VanguardEngine {
       if (u.swarmLife !== undefined) {
         u.swarmLife -= dt;
         if (u.swarmLife <= 0) {
+          u.skipDeathAnim = true;
           u.hp = 0;
           continue;
         }
@@ -12132,6 +12309,7 @@ export class VanguardEngine {
         if (u.retreating) {
           u.dist += u.speed * 1.08 * dt;
           if (u.dist >= this.builtMap.totalLength - 1.0) {
+            u.skipDeathAnim = true;
             u.hp = 0;
             continue;
           }
@@ -12262,6 +12440,7 @@ export class VanguardEngine {
       if (u.retreating) {
         u.dist += u.speed * 1.08 * dt;
         if (u.dist >= this.builtMap.totalLength - 1.0) {
+          u.skipDeathAnim = true;
           u.hp = 0;
           continue;
         }
@@ -12509,15 +12688,16 @@ export class VanguardEngine {
             lerpRot(u.rig.weaponPivot, Math.PI / 2 - 0.14, 0, 0.22);
           }
         } else {
-          const bob = Math.sin(prog * Math.PI) * 0.28;
+          const rAlpha = 1 - Math.exp(-12 * dt);
           if (u.rig.weaponKind === 'two_handed') {
-            u.rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.42, 0, -0.22);
-            u.rig.weaponPivot.rotation.set(Math.PI / 2 + 0.36, 0, -0.26);
-            u.rig.leftArmPivot.rotation.set(-1.3 + bob, 0, 0.5);
+            applyReloadPose(u.rig, 'two_handed', prog, rAlpha);
+          } else if (u.rig.hasShield) {
+            u.rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(u.rig.rightArmPivot.rotation.x, -Math.PI / 2 + 0.36, rAlpha);
+            u.rig.weaponPivot.rotation.x = THREE.MathUtils.lerp(u.rig.weaponPivot.rotation.x, Math.PI / 2 + 0.28, rAlpha);
+            u.rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(u.rig.leftArmPivot.rotation.x, -0.68, rAlpha);
+            u.rig.leftArmPivot.rotation.z = THREE.MathUtils.lerp(u.rig.leftArmPivot.rotation.z, 0.34, rAlpha);
           } else {
-            u.rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.36, 0, 0);
-            u.rig.weaponPivot.rotation.set(Math.PI / 2 + 0.28, 0, 0);
-            u.rig.leftArmPivot.rotation.set(u.rig.hasShield ? -0.68 : -1.12 + bob, 0, u.rig.hasShield ? 0.34 : 0.82);
+            applyReloadPose(u.rig, 'pistol', prog, rAlpha);
           }
         }
         if (u.laserLine) u.laserLine.visible = false;
@@ -12641,11 +12821,14 @@ export class VanguardEngine {
           }
         }
 
+        // Decay non-accumulating hit flinch and blend into torso pitch
+        const uFlinch = THREE.MathUtils.damp(u.hitFlinch ?? 0, 0, 14, dt);
+        u.hitFlinch = uFlinch < 0.005 ? 0 : uFlinch;
         // Stopped in firing stance — smoothly settle leg swing & torso sway back to 0
         const settle = 1 - Math.exp(-14 * dt);
         u.rig.leftLegPivot.rotation.x *= 0.78;
         u.rig.rightLegPivot.rotation.x *= 0.78;
-        u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, -u.recoil * 0.04, settle);
+        u.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.x, -u.recoil * 0.04 - uFlinch * 0.2, settle);
         u.rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.y, 0, settle);
         u.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(u.rig.torsoPivot.rotation.z, 0, settle);
         u.rig.torsoPivot.position.y = THREE.MathUtils.lerp(u.rig.torsoPivot.position.y, 1.25, settle);
@@ -12975,9 +13158,12 @@ export class VanguardEngine {
       if (e.dist >= laneLen) {
         this.baseHp = Math.max(0, this.baseHp - e.baseDamage);
         this.addFloatingText(e.x, 3.6, e.z, `-${e.baseDamage} HQ`, '#ef4444', 1.2);
+        e.skipDeathAnim = true;
         e.hp = 0;
         if (this.baseHp <= 0) {
           this.phase = 'defeat';
+          this.audio.playDefeatStinger();
+          this.syncMusicTrack();
           if (!this.isSandbox) this.persistProfile();
           this.emitSnapshot(true);
         }
@@ -12995,25 +13181,10 @@ export class VanguardEngine {
       const moveYaw = Math.atan2(_vecB.x, _vecB.z);
       e.rig.rootPivot.rotation.y = lerpAngle(e.rig.rootPivot.rotation.y, moveYaw, 1 - Math.exp(-10 * dt));
 
-      // Walking / wheel / rotor animations
-      if (e.rig.wheels) {
-        for (const w of e.rig.wheels) w.rotation.x += dt * e.speed * 2.2;
-      } else if (e.rig.rotors) {
-        for (const r of e.rig.rotors) r.rotation.y += dt * 18;
-        const baseY =
-          e.type === 'emp_drone' ? 3.85 : e.type === 'vulture_gunship' ? 3.75 : e.type === 'pmc_gunship' ? 3.7 : 3.6;
-        e.rig.torsoPivot.position.y = baseY + Math.sin(this.simTime * 3.5 + e.id) * 0.16;
-      } else {
-        e.walkPhase += dt * e.speed * 4.2;
-        const swing = Math.sin(e.walkPhase) * 0.62;
-        e.rig.leftLegPivot.rotation.x = swing;
-        e.rig.rightLegPivot.rotation.x = -swing;
-        e.rig.leftArmPivot.rotation.x = -swing * 0.65;
-        // Left-and-right body sway + vertical step bob synced to stride
-        e.rig.torsoPivot.rotation.z = Math.sin(e.walkPhase) * 0.095;
-        e.rig.torsoPivot.rotation.y = Math.sin(e.walkPhase) * 0.11;
-        e.rig.torsoPivot.position.y = 1.25 + Math.abs(Math.sin(e.walkPhase)) * 0.075;
-      }
+      // Distinct gaits, vehicle suspension shake, aircraft pitch/banking, hit flinch & boss entrance settle (zero allocations)
+      _vecC.set(e.x, e.y, e.z);
+      const isDistant = this.camera.position.distanceToSquared(_vecC) > (this.effectsQuality === 'low' ? 900 : 1600);
+      applyEnemyLocomotion(e, e.speed * speedMult, moveYaw, this.simTime, dt, isDistant, this.effectsQuality, !!st.isBoss);
 
       // EMP Drone periodic disruption pulse against nearby Ranger & Gunboat towers
       if (st.empPulse && st.empRadius && st.empCooldown && st.empStunDuration) {
@@ -13081,6 +13252,8 @@ export class VanguardEngine {
           this.camShake = Math.max(this.camShake, e.type === 'mire_leviathan' ? 0.36 : 0.14);
           if (this.baseHp <= 0) {
             this.phase = 'defeat';
+            this.audio.playDefeatStinger();
+            this.syncMusicTrack();
             this.emitSnapshot(true);
             return;
           }
@@ -13339,6 +13512,7 @@ export class VanguardEngine {
       }
     }
 
+    this.particlePool.update(dt);
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life += dt;
@@ -13374,20 +13548,21 @@ export class VanguardEngine {
           disposeObject3D(e.bountyCrosshair);
           e.bountyCrosshair = undefined;
         }
-        this.scene.remove(e.rig.rootPivot);
-        this.scene.remove(e.shadowMesh);
-        disposeObject3D(e.rig.rootPivot);
-        (e.shadowMesh.material as THREE.Material).dispose();
+        if (e.skipDeathAnim) {
+          this.scene.remove(e.rig.rootPivot);
+          this.scene.remove(e.shadowMesh);
+          disposeObject3D(e.rig.rootPivot);
+          (e.shadowMesh.material as THREE.Material).dispose();
+        } else {
+          const kind: DeathKind = e.rig.rotors ? 'aircraft' : e.rig.wheels ? 'vehicle' : 'soldier';
+          this.deathFx.spawn(this.scene, e.rig.rootPivot, e.shadowMesh, kind, this.effectsQuality);
+        }
         this.enemies.splice(i, 1);
       }
     }
     for (let i = this.units.length - 1; i >= 0; i--) {
       const u = this.units[i];
       if (u.hp <= 0) {
-        this.scene.remove(u.rig.rootPivot);
-        this.scene.remove(u.shadowMesh);
-        disposeObject3D(u.rig.rootPivot);
-        (u.shadowMesh.material as THREE.Material).dispose();
         const hpIdx = this.unitHitProxies.indexOf(u.hitProxy);
         if (hpIdx !== -1) this.unitHitProxies.splice(hpIdx, 1);
         if (this.hoveredUnitId === u.id) {
@@ -13399,6 +13574,15 @@ export class VanguardEngine {
           u.laserLine.geometry.dispose();
           (u.laserLine.material as THREE.Material).dispose();
         }
+        if (u.skipDeathAnim) {
+          this.scene.remove(u.rig.rootPivot);
+          this.scene.remove(u.shadowMesh);
+          disposeObject3D(u.rig.rootPivot);
+          (u.shadowMesh.material as THREE.Material).dispose();
+        } else {
+          const kind: DeathKind = u.rig.isTank || u.rig.wheels ? 'vehicle' : u.rig.rotors ? 'aircraft' : 'soldier';
+          this.deathFx.spawn(this.scene, u.rig.rootPivot, u.shadowMesh, kind, this.effectsQuality);
+        }
         this.units.splice(i, 1);
       }
     }
@@ -13406,6 +13590,9 @@ export class VanguardEngine {
 
   private clearEntities() {
     this.deployFx.clear();
+    this.deathFx.clear();
+    this.upgradeFx.clear();
+    this.particlePool.clear();
     for (const t of this.towers) {
       this.disposeLeviathanBeams(t);
       this.scene.remove(t.group);
@@ -15673,7 +15860,12 @@ export class VanguardEngine {
       paused: this.paused,
       muted: this.audio.muted,
       musicMuted: this.audio.musicMuted,
-      musicTrack: this.getDesiredMusicTrack(),
+      musicTrack: this.audio.getActiveTrack(),
+      musicVolume: this.audio.musicVolume,
+      sfxVolume: this.audio.sfxVolume,
+      musicPreviewTrack: this.audio.getPreviewTrack(),
+      musicLayer: this.getMusicLayer(),
+      effectsQuality: this.effectsQuality,
       counts: {
         ranger: this.towers.filter((t) => t.type === 'ranger').length,
         gunboat: this.towers.filter((t) => t.type === 'gunboat').length,
@@ -15841,6 +16033,9 @@ export class VanguardEngine {
       (this.floodMesh.material as THREE.Material).dispose();
       this.floodMesh = null;
     }
+    this.deathFx.clear();
+    this.upgradeFx.dispose();
+    this.particlePool.dispose();
     this.textures.dispose();
     this.bulletGeo.dispose();
     this.rocketGeo.dispose();

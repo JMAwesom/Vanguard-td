@@ -57,6 +57,14 @@ import {
   Zap,
 } from 'lucide-react';
 import { TowerCompareModal } from './components/TowerCompareModal';
+import {
+  AudioRadioModal,
+  DogTagCard,
+  EventBanner,
+  RadioWaveBanner,
+  StampedReportBadge,
+} from './components/MilitaryUI';
+import { GameEventDef } from './game/events';
 import { VanguardEngine } from './game/engine';
 import {
   DEFAULT_KEYBINDS,
@@ -210,6 +218,16 @@ export default function App() {
   const lastMatIdRef = useRef<number>(0);
   const [fabNotice, setFabNotice] = useState<string>('');
   const [selectedFab, setSelectedFab] = useState<'cobalt_9' | 'headhunter'>('cobalt_9');
+  const [showAudioModal, setShowAudioModal] = useState(false);
+  const [eventIdx, setEventIdx] = useState(0);
+  const [hpFlash, setHpFlash] = useState(false);
+  const lastHpRef = useRef<number>(999999);
+  const [displayCash, setDisplayCash] = useState<number>(0);
+  const [cashPop, setCashPop] = useState(false);
+  const cashAnimRef = useRef<number | null>(null);
+  const displayCashRef = useRef<number>(0);
+  const [waveRadio, setWaveRadio] = useState<{ id: number; message: string; isBoss: boolean } | null>(null);
+  const lastWaveRadioRef = useRef<number>(0);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -280,6 +298,103 @@ export default function App() {
       return () => window.clearTimeout(timer);
     }
   }, [snap?.phase, snap?.lastMaterialDrop?.id]);
+
+  // Base HP hit flash
+  useEffect(() => {
+    if (!snap || snap.phase !== 'playing') {
+      lastHpRef.current = snap?.baseHp ?? 999999;
+      setHpFlash(false);
+      return;
+    }
+    if (snap.baseHp < lastHpRef.current) {
+      setHpFlash(true);
+      const t = window.setTimeout(() => setHpFlash(false), 480);
+      lastHpRef.current = snap.baseHp;
+      return () => window.clearTimeout(t);
+    }
+    lastHpRef.current = snap.baseHp;
+  }, [snap?.phase, snap?.baseHp]);
+
+  // Animated cash tick-up when earned
+  useEffect(() => {
+    if (!snap) return;
+    if (snap.phase !== 'playing') {
+      displayCashRef.current = snap.cash;
+      setDisplayCash(snap.cash);
+      return;
+    }
+    const startVal = displayCashRef.current;
+    const targetVal = snap.cash;
+    if (targetVal === startVal) return;
+    if (targetVal > startVal) {
+      setCashPop(true);
+      const popTimer = window.setTimeout(() => setCashPop(false), 300);
+      const startTime = performance.now();
+      const duration = Math.min(360, Math.max(160, (targetVal - startVal) * 1.4));
+      const tick = (now: number) => {
+        const p = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - p, 2);
+        const cur = Math.round(startVal + (targetVal - startVal) * eased);
+        displayCashRef.current = cur;
+        setDisplayCash(cur);
+        if (p < 1) {
+          cashAnimRef.current = requestAnimationFrame(tick);
+        }
+      };
+      if (cashAnimRef.current) cancelAnimationFrame(cashAnimRef.current);
+      cashAnimRef.current = requestAnimationFrame(tick);
+      return () => {
+        window.clearTimeout(popTimer);
+        if (cashAnimRef.current) cancelAnimationFrame(cashAnimRef.current);
+      };
+    }
+    displayCashRef.current = targetVal;
+    setDisplayCash(targetVal);
+  }, [snap?.phase, snap?.cash]);
+
+  // Radio wave warning banner on new wave or boss wave
+  useEffect(() => {
+    if (!snap || snap.phase !== 'playing') {
+      lastWaveRadioRef.current = 0;
+      setWaveRadio(null);
+      return;
+    }
+    if (snap.wave > 0 && snap.wave !== lastWaveRadioRef.current) {
+      lastWaveRadioRef.current = snap.wave;
+      const isBoss = snap.musicLayer === 'boss' || /boss|warlord|leviathan|overlord/i.test(snap.waveNote || '');
+      const msg = snap.waveNote
+        ? `WAVE ${snap.wave} — ${snap.waveNote}`
+        : `WAVE ${snap.wave} INBOUND`;
+      const id = Date.now();
+      setWaveRadio({ id, message: msg, isBoss });
+      const t = window.setTimeout(() => {
+        setWaveRadio((cur) => (cur && cur.id === id ? null : cur));
+      }, isBoss ? 4800 : 3400);
+      return () => window.clearTimeout(t);
+    }
+  }, [snap?.phase, snap?.wave, snap?.waveNote, snap?.musicLayer]);
+
+  const handleSelectEvent = (ev: GameEventDef) => {
+    engineRef.current?.playUiLatch();
+    setLobbyTab('deploy');
+    setDeploySubTab('events');
+    setLobbyPanelOpen(true);
+    if (ev.action === 'detour') {
+      setTitleMap('the_detour');
+    } else if (ev.action === 'harbor') {
+      setTitleMap('harbor');
+    }
+  };
+
+  const openLobbyTab = (tab: LobbyTab) => {
+    engineRef.current?.playUiClick();
+    if (lobbyPanelOpen && lobbyTab === tab) {
+      setLobbyPanelOpen(false);
+    } else {
+      setLobbyTab(tab);
+      setLobbyPanelOpen(true);
+    }
+  };
 
   useEffect(() => {
     if (!rebindingTarget) return;
@@ -380,383 +495,348 @@ export default function App() {
   };
 
   const towerIcon = (type: TowerType) => {
-    if (type === 'ranger') return <Crosshair className="w-4 h-4 text-amber-400" />;
-    if (type === 'recon_sniper') return <Target className="w-4 h-4 text-cyan-300" />;
+    if (type === 'ranger') return <Crosshair className="w-4 h-4 text-[#f0ad42]" />;
+    if (type === 'recon_sniper') return <Target className="w-4 h-4 text-[#c2ac7c]" />;
     if (type === 'engineer') return <Wrench className="w-4 h-4 text-yellow-400" />;
     if (type === 'mortar') return <Bomb className="w-4 h-4 text-orange-400" />;
-    if (type === 'aa_gunner') return <Radar className="w-4 h-4 text-sky-300" />;
-    if (type === 'pmc_base') return <Building2 className="w-4 h-4 text-rose-400" />;
+    if (type === 'aa_gunner') return <Radar className="w-4 h-4 text-[#b6c9b4]" />;
+    if (type === 'pmc_base') return <Building2 className="w-4 h-4 text-[#d96963]" />;
     if (type === 'gunslinger') return <Sparkles className="w-4 h-4 text-orange-300" />;
-    if (type === 'assassin') return <EyeOff className="w-4 h-4 text-violet-300" />;
-    if (type === 'supply_truck') return <Truck className="w-4 h-4 text-emerald-300" />;
-    if (type === 'jtac') return <Radio className="w-4 h-4 text-cyan-300" />;
-    if (type === 'drone_operator') return <Cpu className="w-4 h-4 text-sky-300" />;
+    if (type === 'assassin') return <EyeOff className="w-4 h-4 text-[#d4be94]" />;
+    if (type === 'supply_truck') return <Truck className="w-4 h-4 text-[#9ec278]" />;
+    if (type === 'jtac') return <Radio className="w-4 h-4 text-[#c2ac7c]" />;
+    if (type === 'drone_operator') return <Cpu className="w-4 h-4 text-[#b6c9b4]" />;
     if (type === 'cobalt_9') return <Zap className="w-4 h-4 text-blue-400" />;
-    if (type === 'headhunter') return <Swords className="w-4 h-4 text-cyan-400" />;
-    if (type === 'leviathan') return <Waves className="w-4 h-4 text-sky-300" />;
-    if (type === 'scrapyard') return <Wrench className="w-4 h-4 text-amber-300" />;
-    if (type === 'strike_team') return <Shield className="w-4 h-4 text-rose-400" />;
-    if (type === 'void_miner') return <Zap className="w-4 h-4 text-fuchsia-400" />;
-    if (type === 'arbalist') return <Bomb className="w-4 h-4 text-amber-400" />;
+    if (type === 'headhunter') return <Swords className="w-4 h-4 text-[#c2ac7c]" />;
+    if (type === 'leviathan') return <Waves className="w-4 h-4 text-[#b6c9b4]" />;
+    if (type === 'scrapyard') return <Wrench className="w-4 h-4 text-[#f0ad42]" />;
+    if (type === 'strike_team') return <Shield className="w-4 h-4 text-[#d96963]" />;
+    if (type === 'void_miner') return <Zap className="w-4 h-4 text-[#d4be94]" />;
+    if (type === 'arbalist') return <Bomb className="w-4 h-4 text-[#f0ad42]" />;
     if (type === 'meltdown') return <Flame className="w-4 h-4 text-orange-400" />;
-    if (type === 'harvester') return <Cpu className="w-4 h-4 text-sky-400" />;
-    if (type === 'contractor') return <Shield className="w-4 h-4 text-indigo-300" />;
+    if (type === 'harvester') return <Cpu className="w-4 h-4 text-[#b6c9b4]" />;
+    if (type === 'contractor') return <Shield className="w-4 h-4 text-[#d4be94]" />;
     if (type === 'sonic_soldier') return <Waves className="w-4 h-4 text-yellow-300" />;
-    if (type === 'first_responders') return <ShieldCheck className="w-4 h-4 text-cyan-300" />;
+    if (type === 'first_responders') return <ShieldCheck className="w-4 h-4 text-[#c2ac7c]" />;
     if (type === 'marksman') return <Target className="w-4 h-4 text-lime-400" />;
-    if (type === 'gunboat') return <Anchor className="w-4 h-4 text-sky-400" />;
-    return <Shield className="w-4 h-4 text-emerald-400" />;
+    if (type === 'gunboat') return <Anchor className="w-4 h-4 text-[#b6c9b4]" />;
+    return <Shield className="w-4 h-4 text-[#9ec278]" />;
   };
 
   const sel = snap?.selectedTower ?? null;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0d1117] text-slate-100 select-none">
+    <div className="relative w-screen h-screen overflow-hidden bg-[#141812] text-[#ede7d5] select-none">
       {/* Dedicated isolated WebGL canvas mount */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
-      {/* Lobby / Title Overlay — Always same background & Sci-Fi Chrome HUD */}
+      {/* Lobby / Title Overlay — Forward Operating Base (FOB) Command Screen */}
       {snap && snap.phase === 'title' && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-4 md:p-6 bg-[#06090e]/32 pointer-events-auto overflow-hidden">
-          {/* Persistent Top-Center Beveled Metallic YOUR STATISTICS Bar */}
-          <>
-              <div className="fixed top-2.5 left-1/2 -translate-x-1/2 z-30 w-[min(460px,82vw)] pointer-events-auto">
-                <div className="rounded-md border-2 border-[#d4e2ec] bg-gradient-to-b from-[#1a222b]/95 via-[#0f151c]/96 to-[#0a0f14]/97 px-4 pt-1.5 pb-2 shadow-[0_0_24px_rgba(34,229,255,0.28)]">
-                  <div className="text-center text-[11px] font-bold tracking-[0.22em] text-[#22e5ff] uppercase mb-1 drop-shadow-[0_0_8px_rgba(34,229,255,0.65)]">
-                    Your Statistics
-                  </div>
-                  <div className="relative h-4 w-full rounded-full border border-[#7fa8b8]/70 bg-[#05090e] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#0891b2] via-[#22e5ff] to-[#67e8f9] transition-all duration-300"
-                      style={{ width: `${Math.max(4, Math.min(100, levelInfo.progress * 100))}%` }}
-                    />
-                    <div className="absolute inset-0 flex items-center justify-center font-mono text-[10px] font-bold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] tabular-nums">
-                      {levelInfo.currentXp} / {levelInfo.nextLevelXp}
-                    </div>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-[10px] font-mono font-semibold tracking-wider text-slate-200 tabular-nums px-1">
-                    <span>LEVEL: <strong className="text-white">{levelInfo.level}</strong></span>
-                    <span>WINS: <strong className="text-white">{profile.stats.victories}</strong></span>
-                    <span>MONEY: <strong className="text-[#fde047]">${profile.credits.toLocaleString()}</strong></span>
-                  </div>
+        <div className="pointer-events-auto absolute inset-0 z-20 flex flex-col items-center justify-center overflow-hidden bg-[#0e120c]/26 p-3 md:p-5">
+          {/* Top-Left: Game Masthead, Fictional Unit Crest & Waving Pennant */}
+          <div className="pointer-events-auto fixed left-3 top-3 z-30 flex items-start gap-2.5">
+            <div className="fob-panel-olive flex items-center gap-3 px-3.5 py-2">
+              {/* Fictional 47th Tactical Defense pennant */}
+              <div className="flex flex-col items-center">
+                <div className="h-9 w-0.5 bg-[#9a8458]" />
+                <div className="fob-flag-wave -mt-9 ml-0.5 h-5 w-7 border border-[#f0ad42]/70 bg-[#3d4732] flex items-center justify-center" style={{ clipPath: 'polygon(0 0, 100% 25%, 82% 50%, 100% 75%, 0 100%)' }}>
+                  <span className="h-1.5 w-1.5 bg-[#f0ad42]" />
                 </div>
               </div>
-
-              {/* Top-Right Compact Tactical Chips (matches reference Priority Funding / Unlimited Power) */}
-              <div className="fixed top-2.5 right-3 z-30 flex items-center gap-1.5 pointer-events-auto">
-                <button
-                  onClick={() => engineRef.current?.toggleMusicMute()}
-                  className={`px-2.5 py-1.5 rounded border text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors ${
-                    snap.musicMuted
-                      ? 'border-slate-500/70 bg-[#0b1016]/90 text-slate-400'
-                      : 'border-[#c8d8e4]/80 bg-[#0b141a]/92 text-[#22e5ff] shadow-[0_0_10px_rgba(34,229,255,0.2)]'
-                  }`}
-                  title={snap.musicMuted ? 'Unmute Soundtrack' : 'Mute Soundtrack'}
-                >
-                  {snap.musicMuted ? <Music2 className="w-3.5 h-3.5" /> : <Music className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  onClick={() => setTitleSandbox((v) => !v)}
-                  className={`hidden sm:inline-flex items-center px-2.5 py-1 rounded border text-[10px] font-bold leading-tight text-center cursor-pointer transition-colors ${
-                    titleSandbox
-                      ? 'border-lime-400/90 bg-[#14230e]/92 text-lime-300 shadow-[0_0_10px_rgba(163,230,53,0.25)]'
-                      : 'border-[#c8d8e4]/70 bg-[#0b1016]/90 text-slate-200 hover:border-[#22e5ff]'
-                  }`}
-                >
-                  {titleSandbox ? 'Sandbox ON' : 'Sandbox'}
-                </button>
+              <div>
+                <h1 className="font-stencil text-2xl leading-none font-extrabold tracking-[0.12em] text-[#ede7d5] sm:text-3xl">
+                  VANGUARD TD
+                </h1>
+                <div className="mt-0.5 flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-[#c2ac7c]">
+                  <span>47TH TACTICAL DEFENSE</span>
+                  <span className="hidden text-[#9a927d] sm:inline">· FOB HQ</span>
+                </div>
               </div>
+            </div>
+          </div>
 
-              {/* Left Floating Glowing Cyan Icon Rail */}
-              <nav className="fixed left-3 top-1/2 -translate-y-1/2 z-30 hidden md:flex flex-col items-center gap-3 pointer-events-auto">
-                {([
-                  { id: 'shop', label: 'SHOP', icon: <ShoppingBag className="w-7 h-7" /> },
-                  { id: 'loadout', label: 'INVENTORY', icon: <Layers className="w-7 h-7" /> },
-                  { id: 'profile', label: 'BADGES', icon: <Trophy className="w-7 h-7" />, badge: claimableCount > 0 ? claimableCount : undefined },
-                ] as { id: LobbyTab; label: string; icon: React.ReactNode; badge?: number }[]).map((item) => {
-                  const active = lobbyPanelOpen && lobbyTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        if (lobbyPanelOpen && lobbyTab === item.id) {
-                          setLobbyPanelOpen(false);
-                        } else {
-                          setLobbyTab(item.id);
-                          setLobbyPanelOpen(true);
-                        }
-                      }}
-                      className={`group relative flex flex-col items-center cursor-pointer transition-transform hover:scale-110 ${
-                        active ? 'text-white scale-105' : 'text-[#22e5ff]'
-                      }`}
-                    >
-                      <span className={`p-1 drop-shadow-[0_0_10px_rgba(34,229,255,0.75)] ${active ? 'drop-shadow-[0_0_14px_rgba(255,255,255,0.85)]' : ''}`}>
-                        {item.icon}
-                      </span>
-                      <span className="text-[10px] font-extrabold tracking-widest uppercase drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] -mt-0.5">
-                        {item.label}
-                      </span>
-                      {item.badge !== undefined && (
-                        <span className="absolute -top-0.5 right-0 w-4 h-4 rounded-full bg-amber-400 text-slate-950 font-mono text-[9px] font-bold flex items-center justify-center">
-                          {item.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-                <button
-                  onClick={() => {
-                    setCodexTab(titleDiff);
-                    setShowCodex(true);
-                  }}
-                  className="flex flex-col items-center text-[#22e5ff] cursor-pointer transition-transform hover:scale-110"
-                >
-                  <span className="p-1 drop-shadow-[0_0_10px_rgba(34,229,255,0.75)]">
-                    <BookOpen className="w-7 h-7" />
-                  </span>
-                  <span className="text-[10px] font-extrabold tracking-widest uppercase drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] -mt-0.5">
-                    CODEX
-                  </span>
-                </button>
-              </nav>
+          {/* Top-Right: Dog Tag Profile Card & Audio/Sandbox Controls */}
+          <div className="pointer-events-auto fixed right-3 top-3 z-30 flex flex-col items-end gap-2">
+            <DogTagCard
+              level={levelInfo.level}
+              xp={levelInfo.currentXp}
+              xpToNext={levelInfo.nextLevelXp}
+              credits={profile.credits}
+              wins={profile.stats.victories}
+              onOpenSettings={() => {
+                engineRef.current?.playUiClick();
+                setShowAudioModal(true);
+              }}
+            />
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => {
+                  engineRef.current?.playUiClick();
+                  engineRef.current?.toggleMusicMute();
+                }}
+                className={`flex min-h-[38px] items-center gap-1.5 px-2.5 font-mono text-[10px] font-bold uppercase ${
+                  snap.musicMuted ? 'fob-btn-steel text-[#9a927d]' : 'fob-btn-steel border-[#c2ac7c] text-[#f0ad42]'
+                }`}
+                title={snap.musicMuted ? 'Unmute Music' : 'Mute Music'}
+              >
+                {snap.musicMuted ? <Music2 className="h-3.5 w-3.5" /> : <Music className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{snap.musicMuted ? 'MUSIC OFF' : 'MUSIC ON'}</span>
+              </button>
+              <button
+                onClick={() => {
+                  engineRef.current?.playUiLatch();
+                  setTitleSandbox((v) => !v);
+                }}
+                className={`min-h-[38px] px-2.5 font-mono text-[10px] font-bold uppercase ${
+                  titleSandbox
+                    ? 'border border-[#9bb56c] bg-[#2a3820] text-[#cfe4a3]'
+                    : 'fob-btn-steel text-[#c9c0a8]'
+                }`}
+              >
+                {titleSandbox ? 'SANDBOX ON' : 'SANDBOX'}
+              </button>
+            </div>
+          </div>
 
-              {/* Right Floating Glowing Cyan Icon Rail */}
-              <nav className="fixed right-3 top-1/2 -translate-y-1/2 z-30 hidden md:flex flex-col items-center gap-3 pointer-events-auto">
-                {([
-                  { id: 'deploy', label: 'DEPLOY', icon: <Play className="w-7 h-7" /> },
-                  { id: 'mastery', label: 'MASTERY', icon: <Star className="w-7 h-7" /> },
-                  { id: 'fabrication', label: 'FORGE', icon: <Flame className="w-7 h-7" /> },
-                ] as { id: LobbyTab; label: string; icon: React.ReactNode }[]).map((item) => {
-                  const active = lobbyPanelOpen && lobbyTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        if (lobbyPanelOpen && lobbyTab === item.id) {
-                          setLobbyPanelOpen(false);
-                        } else {
-                          setLobbyTab(item.id);
-                          setLobbyPanelOpen(true);
-                        }
-                      }}
-                      className={`flex flex-col items-center cursor-pointer transition-transform hover:scale-110 ${
-                        active ? 'text-white scale-105' : 'text-[#22e5ff]'
-                      }`}
-                    >
-                      <span className={`p-1 drop-shadow-[0_0_10px_rgba(34,229,255,0.75)] ${active ? 'drop-shadow-[0_0_14px_rgba(255,255,255,0.85)]' : ''}`}>
-                        {item.icon}
-                      </span>
-                      <span className="text-[10px] font-extrabold tracking-widest uppercase drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] -mt-0.5">
-                        {item.label}
-                      </span>
-                    </button>
-                  );
-                })}
-                <button
-                  onClick={() => setShowCompare(true)}
-                  className="flex flex-col items-center text-[#22e5ff] cursor-pointer transition-transform hover:scale-110"
-                >
-                  <span className="p-1 drop-shadow-[0_0_10px_rgba(34,229,255,0.75)]">
-                    <BarChart3 className="w-7 h-7" />
-                  </span>
-                  <span className="text-[10px] font-extrabold tracking-widest uppercase drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] -mt-0.5">
-                    COMPARE
-                  </span>
-                </button>
-              </nav>
+          {/* Left Column (desktop): Active Operation Event Banner */}
+          {!lobbyPanelOpen && (
+            <div className="pointer-events-auto fixed bottom-24 left-3 z-25 hidden md:block">
+              <EventBanner
+                index={eventIdx}
+                onPrev={() => {
+                  engineRef.current?.playUiClick();
+                  setEventIdx((i) => i - 1);
+                }}
+                onNext={() => {
+                  engineRef.current?.playUiClick();
+                  setEventIdx((i) => i + 1);
+                }}
+                onSelectEvent={handleSelectEvent}
+              />
+            </div>
+          )}
 
-              {/* Bottom-Right Beveled Metallic "YOUR TOWERS" Dock with Circular Cyan Slots */}
-              <div className="fixed bottom-3 right-3 z-30 hidden sm:block pointer-events-auto">
-                <button
-                  onClick={() => {
-                    if (lobbyPanelOpen && lobbyTab === 'loadout') {
-                      setLobbyPanelOpen(false);
-                    } else {
-                      setLobbyTab('loadout');
-                      setLobbyPanelOpen(true);
-                    }
-                  }}
-                  className="block text-left rounded-lg border-2 border-[#d4e2ec] bg-gradient-to-b from-[#172029]/95 to-[#090d12]/97 px-3 pt-1.5 pb-2 shadow-[0_0_24px_rgba(0,0,0,0.65)] hover:border-[#22e5ff] transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center justify-between gap-6 text-[9px] font-mono font-bold tracking-[0.14em] text-slate-200 uppercase mb-1.5">
-                    <span>Your Towers</span>
-                    <span>Towers Equipped: {profile.equippedTowers.length}/{MAX_EQUIPPED_TOWERS}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {Array.from({ length: MAX_EQUIPPED_TOWERS }).map((_, idx) => {
-                      const tType = profile.equippedTowers[idx];
-                      const cfg = tType ? TOWER_CONFIGS[tType] : null;
-                      return (
-                        <div key={idx} className="flex flex-col items-center">
-                          <div
-                            className={`w-11 h-11 rounded-full border-2 flex flex-col items-center justify-center relative ${
-                              cfg
-                                ? 'border-[#22e5ff] bg-[#061821] shadow-[0_0_12px_rgba(34,229,255,0.4)]'
-                                : 'border-slate-600/70 bg-[#0b1015]'
-                            }`}
-                          >
-                            {cfg ? (
-                              <>
-                                <div className="scale-90">{towerIcon(tType)}</div>
-                                <span className="font-mono text-[8px] font-bold text-white leading-none mt-0.5 tabular-nums">
-                                  {cfg.cost}
-                                </span>
-                              </>
-                            ) : (
-                              <Plus className="w-3.5 h-3.5 text-slate-600" />
-                            )}
-                          </div>
-                          <span className="font-mono text-[8px] font-bold text-rose-400 leading-none mt-0.5 tabular-nums">
-                            {cfg ? cfg.limit : '—'}
-                          </span>
+          {/* Bottom-Right (desktop): Equipped Squad Slots */}
+          {!lobbyPanelOpen && (
+            <div className="pointer-events-auto fixed bottom-24 right-3 z-25 hidden sm:block">
+              <button
+                onClick={() => openLobbyTab('loadout')}
+                className="fob-panel block px-3 py-2 text-left transition hover:border-[#c2ac7c]"
+              >
+                <div className="mb-1.5 flex items-center justify-between gap-6 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[#c2ac7c]">
+                  <span>EQUIPPED SQUAD</span>
+                  <span>
+                    {profile.equippedTowers.length}/{MAX_EQUIPPED_TOWERS}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {Array.from({ length: MAX_EQUIPPED_TOWERS }).map((_, idx) => {
+                    const tType = profile.equippedTowers[idx];
+                    const cfg = tType ? TOWER_CONFIGS[tType] : null;
+                    return (
+                      <div key={idx} className="flex flex-col items-center">
+                        <div
+                          className={`relative flex h-11 w-11 flex-col items-center justify-center border ${
+                            cfg ? 'border-[#9a8458] bg-[#2a3125]' : 'border-[#40493e] bg-[#161a15]'
+                          }`}
+                        >
+                          {cfg ? (
+                            <>
+                              <div className="scale-90">{towerIcon(tType)}</div>
+                              <span className="mt-0.5 font-mono text-[8px] leading-none font-bold tabular-nums text-[#f0ad42]">
+                                ${cfg.cost}
+                              </span>
+                            </>
+                          ) : (
+                            <Plus className="h-3.5 w-3.5 text-[#5b655c]" />
+                          )}
                         </div>
-                      );
-                    })}
-                  </div>
-                </button>
-              </div>
-              {/* Mobile Lobby Bottom Navigation Dock (replaces side rails below md) */}
-              <nav className="fixed bottom-2 left-2 right-2 z-30 flex md:hidden items-center gap-1.5 px-2 py-1.5 overflow-x-auto touch-pan-x bg-[#090f17]/96 border border-cyan-500/45 rounded-xl shadow-[0_0_24px_rgba(0,0,0,0.75)] pointer-events-auto">
-                {([
-                  { id: 'deploy', label: 'DEPLOY', icon: <Play className="w-5 h-5" /> },
-                  { id: 'shop', label: 'SHOP', icon: <ShoppingBag className="w-5 h-5" /> },
-                  { id: 'loadout', label: 'INVENTORY', icon: <Layers className="w-5 h-5" /> },
-                  { id: 'mastery', label: 'MASTERY', icon: <Star className="w-5 h-5" /> },
-                  { id: 'fabrication', label: 'FORGE', icon: <Flame className="w-5 h-5" /> },
-                  { id: 'profile', label: 'BADGES', icon: <Trophy className="w-5 h-5" />, badge: claimableCount > 0 ? claimableCount : undefined },
-                ] as { id: LobbyTab; label: string; icon: React.ReactNode; badge?: number }[]).map((item) => {
-                  const active = lobbyPanelOpen && lobbyTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        if (lobbyPanelOpen && lobbyTab === item.id) {
-                          setLobbyPanelOpen(false);
-                        } else {
-                          setLobbyTab(item.id);
-                          setLobbyPanelOpen(true);
-                        }
-                      }}
-                      className={`relative shrink-0 min-w-[60px] flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg transition-colors cursor-pointer ${
-                        active ? 'bg-cyan-500/20 text-white' : 'text-[#22e5ff]'
-                      }`}
-                    >
-                      {item.icon}
-                      <span className="text-[9px] font-extrabold tracking-wider uppercase leading-none whitespace-nowrap">
-                        {item.label}
-                      </span>
-                      {item.badge !== undefined && (
-                        <span className="absolute top-0 right-1 w-4 h-4 rounded-full bg-amber-400 text-slate-950 font-mono text-[9px] font-bold flex items-center justify-center">
-                          {item.badge}
+                        <span className="mt-0.5 font-mono text-[8px] leading-none tabular-nums text-[#c9c0a8]">
+                          {cfg ? `LIM ${cfg.limit}` : '—'}
                         </span>
-                      )}
-                    </button>
-                  );
-                })}
-                <button
-                  onClick={() => {
+                      </div>
+                    );
+                  })}
+                </div>
+              </button>
+            </div>
+          )}
+
+          {/* Compact mobile event card above bottom dock */}
+          {!lobbyPanelOpen && (
+            <div className="pointer-events-auto fixed bottom-[132px] left-2 right-2 z-25 flex justify-center md:hidden">
+              <EventBanner
+                index={eventIdx}
+                onPrev={() => {
+                  engineRef.current?.playUiClick();
+                  setEventIdx((i) => i - 1);
+                }}
+                onNext={() => {
+                  engineRef.current?.playUiClick();
+                  setEventIdx((i) => i + 1);
+                }}
+                onSelectEvent={handleSelectEvent}
+              />
+            </div>
+          )}
+
+          {/* Main Lobby Command Bar: 7 muted-accent buttons + ONE prominent Amber DEPLOY button */}
+          <nav className="pointer-events-auto fixed bottom-2 left-2 right-2 z-30 flex flex-col items-center gap-2 md:bottom-3 md:flex-row md:justify-center">
+            {/* Primary Action: Large Amber DEPLOY */}
+            <button
+              onClick={() => openLobbyTab('deploy')}
+              className="fob-btn-amber flex min-h-[52px] w-full max-w-[360px] items-center justify-center gap-2.5 px-7 text-xl tracking-[0.14em] md:order-2 md:min-h-[56px] md:w-auto md:min-w-[210px]"
+            >
+              <Play className="h-5 w-5 fill-current" />
+              DEPLOY
+            </button>
+
+            {/* Left / Secondary Nav Strip (scrollable on mobile, ≥44px targets) */}
+            <div className="fob-panel flex w-full max-w-full items-center gap-1 overflow-x-auto p-1 touch-pan-x md:order-1 md:w-auto">
+              {([
+                { id: 'shop', label: 'SHOP', accent: '#c2ac7c', icon: <ShoppingBag className="h-4 w-4" />, onClick: () => openLobbyTab('shop'), active: lobbyPanelOpen && lobbyTab === 'shop' },
+                { id: 'loadout', label: 'INVENTORY', accent: '#7fa163', icon: <Layers className="h-4 w-4" />, onClick: () => openLobbyTab('loadout'), active: lobbyPanelOpen && lobbyTab === 'loadout' },
+                { id: 'profile', label: 'BADGES', accent: '#b88c4a', icon: <Trophy className="h-4 w-4" />, badge: claimableCount > 0 ? claimableCount : undefined, onClick: () => openLobbyTab('profile'), active: lobbyPanelOpen && lobbyTab === 'profile' },
+                {
+                  id: 'codex',
+                  label: 'CODEX',
+                  accent: '#6f8f99',
+                  icon: <BookOpen className="h-4 w-4" />,
+                  onClick: () => {
+                    engineRef.current?.playUiClick();
                     setCodexTab(titleDiff);
                     setShowCodex(true);
-                  }}
-                  className="shrink-0 min-w-[60px] flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[#22e5ff] cursor-pointer"
-                >
-                  <BookOpen className="w-5 h-5" />
-                  <span className="text-[9px] font-extrabold tracking-wider uppercase leading-none whitespace-nowrap">
-                    CODEX
-                  </span>
-                </button>
+                  },
+                  active: showCodex,
+                },
+                { id: 'mastery', label: 'MASTERY', accent: '#9d7b54', icon: <Star className="h-4 w-4" />, onClick: () => openLobbyTab('mastery'), active: lobbyPanelOpen && lobbyTab === 'mastery' },
+                { id: 'fabrication', label: 'FORGE', accent: '#b05a3c', icon: <Flame className="h-4 w-4" />, onClick: () => openLobbyTab('fabrication'), active: lobbyPanelOpen && lobbyTab === 'fabrication' },
+                {
+                  id: 'compare',
+                  label: 'COMPARE',
+                  accent: '#8d966c',
+                  icon: <BarChart3 className="h-4 w-4" />,
+                  onClick: () => {
+                    engineRef.current?.playUiClick();
+                    setShowCompare(true);
+                  },
+                  active: showCompare,
+                },
+              ] as { id: string; label: string; accent: string; icon: React.ReactNode; badge?: number; onClick: () => void; active: boolean }[]).map((item) => (
                 <button
-                  onClick={() => setShowCompare(true)}
-                  className="shrink-0 min-w-[60px] flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[#22e5ff] cursor-pointer"
+                  key={item.id}
+                  onClick={item.onClick}
+                  className={`relative flex min-h-[44px] min-w-[74px] shrink-0 flex-col items-center justify-center gap-0.5 border px-2.5 py-1 transition cursor-pointer ${
+                    item.active
+                      ? 'border-[#f0ad42] bg-[#363222] text-[#ede7d5]'
+                      : 'border-[#3d463e] bg-[#212621] text-[#d5ccb4] hover:border-[#9a8458] hover:bg-[#2a312b]'
+                  }`}
                 >
-                  <BarChart3 className="w-5 h-5" />
-                  <span className="text-[9px] font-extrabold tracking-wider uppercase leading-none whitespace-nowrap">
-                    COMPARE
+                  <span
+                    className="absolute inset-x-0 top-0 h-[3px]"
+                    style={{ backgroundColor: item.accent }}
+                  />
+                  <span style={{ color: item.active ? '#f0ad42' : item.accent }}>{item.icon}</span>
+                  <span className="font-stencil text-[10px] leading-none font-bold tracking-[0.1em] whitespace-nowrap">
+                    {item.label}
                   </span>
+                  {item.badge !== undefined && (
+                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center bg-[#d99026] px-1 font-mono text-[9px] font-bold text-[#14140f]">
+                      {item.badge}
+                    </span>
+                  )}
                 </button>
-              </nav>
-            </>
+              ))}
+            </div>
+          </nav>
 
-          {/* Unified File-Folder Chrome Modal Deck — opens ONLY when a side icon is clicked */}
+          {/* Unified FOB Steel Dossier Deck — opens when a nav button is clicked */}
           {lobbyPanelOpen && (
-            <div className="lobby-tab-enter relative z-25 w-full max-w-4xl max-h-[calc(100vh-148px)] mt-14 mb-16 md:max-h-[72vh] md:mb-20 flex flex-col pointer-events-auto">
-              {/* File-Folder Raised Metallic Header Tab + Non-overlapping Cyan Close Button */}
+            <div className="lobby-tab-enter relative z-25 mb-24 mt-20 flex max-h-[calc(100vh-170px)] w-full max-w-4xl flex-col pointer-events-auto md:mb-20 md:mt-14 md:max-h-[73vh]">
+              {/* Stencilled Folder Header Tab */}
               <div className="flex items-end justify-between">
                 <div
-                  className="px-6 py-1.5 bg-gradient-to-b from-[#eef3f7] to-[#cbd5e1] text-[#0b1117] font-extrabold text-sm md:text-base tracking-wider uppercase rounded-tl-lg border-t-2 border-l-2 border-[#e2e8f0] select-none"
-                  style={{ clipPath: 'polygon(0 0, calc(100% - 18px) 0, 100% 100%, 0 100%)' }}
+                  className="font-stencil select-none border-l border-t border-[#9a8458] bg-[#3d4732] px-5 py-1.5 text-sm font-extrabold tracking-[0.14em] text-[#ede7d5] md:text-base"
+                  style={{ clipPath: 'polygon(0 0, calc(100% - 16px) 0, 100% 100%, 0 100%)' }}
                 >
                   {lobbyTab === 'deploy'
-                    ? 'DEPLOY'
+                    ? 'OPERATIONS'
                     : lobbyTab === 'loadout'
-                    ? 'INVENTORY'
+                    ? 'LOADOUT / INVENTORY'
                     : lobbyTab === 'shop'
-                    ? 'SHOP'
+                    ? 'ARMORY / SHOP'
                     : lobbyTab === 'mastery'
-                    ? 'MASTERY'
+                    ? 'MASTERY & CONTRACTS'
                     : lobbyTab === 'fabrication'
-                    ? 'FABRICATION'
-                    : 'PROFILE'}
+                    ? 'PROTOTYPE FORGE'
+                    : 'SERVICE RECORD'}
                 </div>
               </div>
 
-              {/* Chrome-Bordered Dark Glass Deck Body with dedicated top close bar */}
-              <div className="relative flex flex-col w-full max-h-[65vh] bg-gradient-to-b from-[#111820]/96 via-[#0a0f14]/97 to-[#06090c]/98 border-2 border-[#d4e2ec] rounded-b-xl rounded-tr-xl shadow-[0_14px_48px_rgba(0,0,0,0.78),0_0_24px_rgba(34,229,255,0.16)] overflow-hidden">
-                <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-1.5 border-b border-slate-700/60 bg-[#0d131a]/90">
-                  <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#22e5ff]/85">
+              {/* Matte Painted Steel Body */}
+              <div className="fob-panel relative flex max-h-[65vh] w-full flex-col overflow-hidden">
+                <div className="fob-hazard-muted h-1 w-full shrink-0" />
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#4c564e] bg-[#1a1f19] px-4 py-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#c2ac7c]">
                     {lobbyTab === 'fabrication'
-                      ? 'Prototype Forge Blueprints'
+                      ? 'PROTOTYPE FORGE BLUEPRINTS'
                       : lobbyTab === 'deploy'
                       ? deploySubTab === 'challenges'
-                        ? `${profile.completedChallenges.length} / ${CHALLENGES.length} Challenges Cleared`
+                        ? `${profile.completedChallenges.length} / ${CHALLENGES.length} CHALLENGES CLEARED`
                         : deploySubTab === 'events'
-                        ? 'Limited Operations & Events'
-                        : 'Select Sector & Operation'
+                        ? 'LIMITED OPERATIONS & EVENTS'
+                        : 'SELECT SECTOR & BRIEFING'
                       : lobbyTab === 'loadout'
-                      ? `Equipped Towers · ${profile.equippedTowers.length}/${MAX_EQUIPPED_TOWERS}`
+                      ? `EQUIPPED SQUAD · ${profile.equippedTowers.length}/${MAX_EQUIPPED_TOWERS}`
                       : lobbyTab === 'shop'
-                      ? `Credits: $${profile.credits.toLocaleString()}`
+                      ? `FUNDS: $${profile.credits.toLocaleString()}`
                       : lobbyTab === 'mastery'
                       ? masterySubTab === 'contracts'
-                        ? `Frontier Bounty Contracts · ${STRIKE_TEAM_CONTRACTS_REQUIRED} Required`
-                        : 'Tower Mastery Progression'
-                      : `Commander Profile · Lv.${levelInfo.level}`}
+                        ? `FRONTIER BOUNTY CONTRACTS · ${STRIKE_TEAM_CONTRACTS_REQUIRED} REQUIRED`
+                        : 'TOWER MASTERY PROGRESSION'
+                      : `COMMANDER PROFILE · LV.${levelInfo.level}`}
                   </span>
                   <button
-                    onClick={() => setLobbyPanelOpen(false)}
-                    className="p-0.5 rounded hover:bg-cyan-500/15 text-[#22e5ff] hover:text-white transition-colors cursor-pointer shrink-0"
+                    onClick={() => {
+                      engineRef.current?.playUiLatch();
+                      setLobbyPanelOpen(false);
+                    }}
+                    className="fob-btn-steel flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center text-[#ede7d5]"
                     title="Close Panel"
                     aria-label="Close Panel"
                   >
-                    <X className="w-5 h-5 stroke-[3]" />
+                    <X className="h-4 w-4 stroke-[2.5]" />
                   </button>
                 </div>
 
                 {/* Merged Sub-Tab Switcher for Deploy (Operations / Challenges / Events) */}
                 {lobbyTab === 'deploy' && (
-                  <div className="shrink-0 flex items-center gap-1.5 px-4 py-2 border-b border-slate-700/50 bg-[#0b1017]/95 overflow-x-auto">
+                  <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[#3e473f] bg-[#181c16] px-4 py-2">
                     {([
-                      { id: 'operations', label: 'Operations', icon: <Play className="w-3.5 h-3.5" /> },
+                      { id: 'operations', label: 'Operations', icon: <Play className="h-3.5 w-3.5" /> },
                       {
                         id: 'challenges',
                         label: `Challenges (${profile.completedChallenges.length}/${CHALLENGES.length})`,
-                        icon: <Crown className="w-3.5 h-3.5" />,
+                        icon: <Crown className="h-3.5 w-3.5" />,
                       },
-                      { id: 'events', label: 'Special Events', icon: <Droplets className="w-3.5 h-3.5" /> },
+                      { id: 'events', label: 'Special Events', icon: <Droplets className="h-3.5 w-3.5" /> },
                     ] as { id: DeploySubTab; label: string; icon: React.ReactNode }[]).map((sub) => {
                       const active = deploySubTab === sub.id;
                       return (
                         <button
                           key={sub.id}
-                          onClick={() => setDeploySubTab(sub.id)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          onClick={() => {
+                            engineRef.current?.playUiClick();
+                            setDeploySubTab(sub.id);
+                          }}
+                          className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3 font-stencil text-xs font-bold cursor-pointer ${
                             active
                               ? sub.id === 'challenges'
-                                ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                ? 'border border-[#f0ad42] bg-[#3b301b] text-[#f0ad42]'
                                 : sub.id === 'events'
-                                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                                : 'bg-cyan-500/20 border-[#22e5ff] text-white'
-                              : 'bg-[#121922] border-slate-700/70 text-slate-400 hover:text-slate-100 hover:border-slate-500'
+                                ? 'border border-[#9bb56c] bg-[#28331e] text-[#cfe4a3]'
+                                : 'border border-[#c2ac7c] bg-[#343c2c] text-[#ede7d5]'
+                              : 'fob-btn-steel text-[#c9c0a8]'
                           }`}
                         >
                           {sub.icon}
@@ -769,7 +849,7 @@ export default function App() {
 
                 {/* Merged Sub-Tab Switcher for Mastery (Tower Mastery / Contracts) */}
                 {lobbyTab === 'mastery' && (
-                  <div className="shrink-0 flex items-center gap-1.5 px-4 py-2 border-b border-slate-700/50 bg-[#0b1017]/95 overflow-x-auto">
+                  <div className="shrink-0 flex items-center gap-1.5 px-4 py-2 border-b border-[#4c564e]/50 bg-[#151a14]/95 overflow-x-auto">
                     {([
                       { id: 'mastery', label: 'Tower Mastery', icon: <Star className="w-3.5 h-3.5" /> },
                       { id: 'contracts', label: 'Contracts', icon: <ScrollText className="w-3.5 h-3.5" /> },
@@ -779,12 +859,12 @@ export default function App() {
                         <button
                           key={sub.id}
                           onClick={() => setMasterySubTab(sub.id)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                             active
                               ? sub.id === 'contracts'
-                                ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                                : 'bg-cyan-500/20 border-[#22e5ff] text-white'
-                              : 'bg-[#121922] border-slate-700/70 text-slate-400 hover:text-slate-100 hover:border-slate-500'
+                                ? 'bg-[#d99026]/20 border-[#d99026] text-[#e8c682]'
+                                : 'bg-[#c2ac7c]/20 border-[#c2ac7c] text-white'
+                              : 'bg-[#1a1f19] border-[#4c564e]/70 text-[#9a927d] hover:text-[#ede7d5] hover:border-[#7d7762]'
                           }`}
                         >
                           {sub.icon}
@@ -814,10 +894,10 @@ export default function App() {
                     return (
                       <div
                         key={ch.id}
-                        className={`p-3.5 rounded-lg border flex flex-col justify-between gap-2.5 transition-colors ${
+                        className={`p-3.5 rounded-[2px] border flex flex-col justify-between gap-2.5 transition-colors ${
                           completed
-                            ? 'bg-[#1a130b]/88 border-amber-400/60'
-                            : 'bg-[#120d1a]/86 border-amber-500/20 hover:border-amber-400/50'
+                            ? 'bg-[#1a130b]/88 border-[#d99026]/60'
+                            : 'bg-[#120d1a]/86 border-[#d99026]/20 hover:border-[#d99026]/50'
                         }`}
                       >
                         <div className="space-y-2">
@@ -826,13 +906,13 @@ export default function App() {
                               <div className="text-sm font-bold text-white leading-tight truncate">
                                 {ch.name}
                               </div>
-                              <div className="text-[11px] text-slate-400 mt-0.5">
+                              <div className="text-[11px] text-[#9a927d] mt-0.5">
                                 {mapInfo.name} ·{' '}
                                 <span
                                   className={
                                     ch.difficulty === 'intermediate'
-                                      ? 'text-rose-300'
-                                      : 'text-emerald-300'
+                                      ? 'text-[#d96963]'
+                                      : 'text-[#9ec278]'
                                   }
                                 >
                                   {diffInfo.name}
@@ -841,14 +921,14 @@ export default function App() {
                             </div>
                             <span
                               className={`shrink-0 font-mono text-[11px] font-semibold tabular-nums ${
-                                completed ? 'text-amber-300' : 'text-amber-200/90'
+                                completed ? 'text-[#f0ad42]' : 'text-[#e8c682]/90'
                               }`}
                             >
                               {completed ? 'Cleared' : `+${ch.rewardCredits} CR`}
                             </span>
                           </div>
 
-                          <div className="text-[11px] text-amber-200/95 truncate">
+                          <div className="text-[11px] text-[#e8c682]/95 truncate">
                             Unlocks <strong>{TOWER_CONFIGS[ch.unlocksTower].name}</strong> T6 · {apexInfo.name}
                           </div>
 
@@ -861,18 +941,18 @@ export default function App() {
                                   key={tType}
                                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${
                                     isLocked
-                                      ? 'bg-rose-950/40 border-rose-500/45 text-rose-200'
+                                      ? 'bg-[#261413]/40 border-[#9e2a24]/45 text-[#e8b0ac]'
                                       : isEquipped
-                                      ? 'bg-emerald-950/40 border-emerald-500/50 text-emerald-200'
-                                      : 'bg-amber-950/35 border-amber-500/40 text-amber-200'
+                                      ? 'bg-[#1e2618]/40 border-[#7c9e59]/50 text-[#bfd9a0]'
+                                      : 'bg-amber-950/35 border-[#d99026]/40 text-[#e8c682]'
                                   }`}
                                 >
                                   {towerIcon(tType)}
                                   {TOWER_CONFIGS[tType].name}
                                   {isLocked ? (
-                                    <Lock className="w-2.5 h-2.5 text-rose-300" />
+                                    <Lock className="w-2.5 h-2.5 text-[#d96963]" />
                                   ) : isEquipped ? (
-                                    <Check className="w-2.5 h-2.5 text-emerald-300" />
+                                    <Check className="w-2.5 h-2.5 text-[#9ec278]" />
                                   ) : null}
                                 </span>
                               );
@@ -880,7 +960,7 @@ export default function App() {
                           </div>
 
                           {loadoutStatus.restrictedTowers.length > 0 && (
-                            <div className="text-[10px] font-mono text-rose-300 leading-snug bg-rose-950/35 border border-rose-500/35 rounded px-2 py-1">
+                            <div className="text-[10px] font-mono text-[#d96963] leading-snug bg-[#261413]/35 border border-[#9e2a24]/35 rounded px-2 py-1">
                               Restricted equipped:{' '}
                               {loadoutStatus.restrictedTowers
                                 .map((t) => TOWER_CONFIGS[t].name)
@@ -888,8 +968,8 @@ export default function App() {
                             </div>
                           )}
 
-                          <div className="text-[11px] text-rose-200/90 leading-snug">
-                            <span className="font-semibold text-rose-300">{ch.modifierName}:</span>{' '}
+                          <div className="text-[11px] text-[#e8b0ac]/90 leading-snug">
+                            <span className="font-semibold text-[#d96963]">{ch.modifierName}:</span>{' '}
                             {ch.modifierSummary}
                           </div>
                         </div>
@@ -898,7 +978,7 @@ export default function App() {
                           {canAutoEquip && (
                             <button
                               onClick={() => engineRef.current?.equipChallengeLoadout(ch.id)}
-                              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-[11px] font-semibold transition-colors cursor-pointer"
+                              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-[2px] bg-[#5f7863]/20 hover:bg-[#5f7863]/30 border border-[#6f8672]/50 text-[#b6c9b4] text-[11px] font-semibold transition-colors cursor-pointer"
                             >
                               <ShieldCheck className="w-3.5 h-3.5" />
                               Equip Required Loadout
@@ -907,12 +987,12 @@ export default function App() {
                           <button
                             onClick={() => engineRef.current?.startChallenge(ch.id)}
                             disabled={!loadoutStatus.canStart}
-                            className={`w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-semibold transition-colors ${
+                            className={`w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-[2px] text-xs font-semibold transition-colors ${
                               !loadoutStatus.canStart
-                                ? 'bg-slate-800/90 border border-slate-700 text-slate-400 cursor-not-allowed'
+                                ? 'bg-[#282f28]/90 border border-[#4c564e] text-[#9a927d] cursor-not-allowed'
                                 : completed
-                                ? 'bg-[#1c1526] hover:bg-[#271d35] border border-amber-500/45 text-amber-200 cursor-pointer'
-                                : 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                                ? 'bg-[#1c1526] hover:bg-[#271d35] border border-[#d99026]/45 text-[#e8c682] cursor-pointer'
+                                : 'bg-[#d99026] hover:bg-[#f0ad42] text-[#16140f] cursor-pointer'
                             }`}
                           >
                             {!loadoutStatus.canStart ? (
@@ -938,7 +1018,7 @@ export default function App() {
                 </div>
 
                 {/* Custom Challenge Modes (Preset Tactical Operations) */}
-                <div className="max-w-6xl mx-auto mt-5 pt-4 border-t border-amber-500/20">
+                <div className="max-w-6xl mx-auto mt-5 pt-4 border-t border-[#d99026]/20">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div>
                       <h3
@@ -947,7 +1027,7 @@ export default function App() {
                       >
                         Custom Challenge Modes
                       </h3>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
+                      <p className="text-[11px] text-[#9a927d] mt-0.5">
                         One-click tactical modifier stacks — full loadout allowed with bonus CR &amp; XP rewards
                       </p>
                     </div>
@@ -956,25 +1036,25 @@ export default function App() {
                     {CUSTOM_CHALLENGE_PRESETS.map((preset) => (
                       <div
                         key={preset.id}
-                        className="p-3.5 rounded-lg bg-[#140e1f]/90 border border-violet-500/35 hover:border-violet-400/70 flex flex-col justify-between gap-2.5 transition-all duration-150 ease-out hover:-translate-y-0.5"
+                        className="p-3.5 rounded-[2px] bg-[#140e1f]/90 border border-[#8a7654]/35 hover:border-[#8a7654]/70 flex flex-col justify-between gap-2.5 transition-all duration-150 ease-out hover:-translate-y-0.5"
                       >
                         <div className="space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-bold text-white">{preset.name}</span>
-                            <span className="font-mono text-[11px] font-bold text-emerald-300 tabular-nums">
+                            <span className="font-mono text-[11px] font-bold text-[#9ec278] tabular-nums">
                               +{preset.bonusPct}% CR/XP
                             </span>
                           </div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-[11px] text-[#9a927d]">
                             {MAP_DEFINITIONS[preset.mapId].name} · {DIFFICULTY_DEFINITIONS[preset.difficulty].name}
                           </div>
-                          <div className="text-[11px] text-violet-200/90 leading-snug">
+                          <div className="text-[11px] text-[#d4be94]/90 leading-snug">
                             {preset.subtitle}
                           </div>
                         </div>
                         <button
                           onClick={() => engineRef.current?.startCustomChallengePreset(preset.id)}
-                          className="w-full py-2 rounded-md bg-violet-500/25 hover:bg-violet-500/35 border border-violet-400/60 text-violet-100 text-xs font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer"
+                          className="w-full py-2 rounded-[2px] bg-[#7c6848]/25 hover:bg-[#7c6848]/35 border border-[#8a7654]/60 text-[#d4be94] text-xs font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer"
                         >
                           Launch Custom Mode
                         </button>
@@ -1003,15 +1083,15 @@ export default function App() {
                             setFabNotice('');
                             engineRef.current?.setForgeShowcaseTower(key);
                           }}
-                          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[2px] border text-xs font-semibold cursor-pointer transition-colors ${
                             active
                               ? isHH
-                                ? 'bg-rose-500/20 border-rose-400 text-rose-100'
-                                : 'bg-sky-500/20 border-sky-400 text-sky-100'
-                              : 'bg-[#111622]/90 border-slate-700/80 text-slate-300 hover:text-white hover:border-slate-500'
+                                ? 'bg-[#9e2a24]/20 border-[#9e2a24] text-[#f0d0ce]'
+                                : 'bg-[#5f7863]/20 border-[#6f8672] text-[#e1e8dc]'
+                              : 'bg-[#111622]/90 border-[#4c564e]/80 text-[#c9c0a8] hover:text-white hover:border-[#7d7762]'
                           }`}
                         >
-                          {isHH ? <Swords className="w-3.5 h-3.5 text-rose-400" /> : <Zap className="w-3.5 h-3.5 text-sky-400" />}
+                          {isHH ? <Swords className="w-3.5 h-3.5 text-[#d96963]" /> : <Zap className="w-3.5 h-3.5 text-[#b6c9b4]" />}
                           {r.name}
                           <span className="font-mono text-[10px] opacity-80">
                             {owned ? 'OWNED' : `${r.creditsCost.toLocaleString()} CR`}
@@ -1035,8 +1115,8 @@ export default function App() {
                     return (
                       <div
                         key={recipe.towerType}
-                        className={`p-4 md:p-5 rounded-xl bg-[#111622]/92 border flex flex-col justify-between gap-3.5 ${
-                          isHH ? 'border-rose-500/45' : 'border-sky-500/40'
+                        className={`p-4 md:p-5 rounded-[2px] bg-[#111622]/92 border flex flex-col justify-between gap-3.5 ${
+                          isHH ? 'border-[#9e2a24]/45' : 'border-[#6f8672]/40'
                         }`}
                       >
                         <div className="space-y-3">
@@ -1044,9 +1124,9 @@ export default function App() {
                             <div>
                               <div className="flex items-center gap-2">
                                 {isHH ? (
-                                  <Swords className="w-5 h-5 text-rose-400" />
+                                  <Swords className="w-5 h-5 text-[#d96963]" />
                                 ) : (
-                                  <Zap className="w-5 h-5 text-sky-400" />
+                                  <Zap className="w-5 h-5 text-[#b6c9b4]" />
                                 )}
                                 <h3
                                   className="text-2xl font-bold text-white leading-none"
@@ -1057,22 +1137,22 @@ export default function App() {
                                 <span
                                   className={`px-2 py-0.5 rounded border font-mono text-[10px] font-semibold ${
                                     isHH
-                                      ? 'bg-rose-500/15 border-rose-400/45 text-rose-200'
-                                      : 'bg-sky-500/15 border-sky-400/45 text-sky-200'
+                                      ? 'bg-[#9e2a24]/15 border-[#9e2a24]/45 text-[#e8b0ac]'
+                                      : 'bg-[#5f7863]/15 border-[#6f8672]/45 text-[#b6c9b4]'
                                   }`}
                                 >
                                   {owned ? 'FABRICATED' : 'PROTOTYPE'}
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-300 mt-1.5 leading-snug max-w-2xl">
+                              <p className="text-xs text-[#c9c0a8] mt-1.5 leading-snug max-w-2xl">
                                 {recipe.tagline}
                               </p>
                             </div>
                             <div className="text-right shrink-0 font-mono text-xs tabular-nums">
-                              <div className={hasCredits || owned ? 'text-amber-300 font-bold' : 'text-rose-400 font-bold'}>
+                              <div className={hasCredits || owned ? 'text-[#f0ad42] font-bold' : 'text-[#d96963] font-bold'}>
                                 {recipe.creditsCost.toLocaleString()} CR
                               </div>
-                              <div className="text-[10px] text-slate-400 mt-0.5">
+                              <div className="text-[10px] text-[#9a927d] mt-0.5">
                                 {isHH ? '1-Path · 5 Tiers · Melee · Land · Lim 4' : '1-Path · 5 Tiers · Land & Cliff · Lim 4'}
                               </div>
                             </div>
@@ -1086,29 +1166,29 @@ export default function App() {
                               return (
                                 <div
                                   key={matId}
-                                  className={`p-2.5 rounded-lg border ${
+                                  className={`p-2.5 rounded-[2px] border ${
                                     ok
-                                      ? 'bg-emerald-950/30 border-emerald-500/45'
-                                      : 'bg-[#0b0e15]/90 border-slate-700/80'
+                                      ? 'bg-[#1e2618]/30 border-[#7c9e59]/45'
+                                      : 'bg-[#0b0e15]/90 border-[#4c564e]/80'
                                   }`}
                                 >
                                   <div className="flex items-center justify-between gap-2 text-xs font-semibold">
                                     <span
                                       className={
                                         info.color === 'emerald'
-                                          ? 'text-emerald-300'
+                                          ? 'text-[#9ec278]'
                                           : info.color === 'sky'
-                                          ? 'text-sky-300'
-                                          : 'text-amber-300'
+                                          ? 'text-[#b6c9b4]'
+                                          : 'text-[#f0ad42]'
                                       }
                                     >
                                       {info.name}
                                     </span>
-                                    <span className={`font-mono tabular-nums ${ok ? 'text-emerald-300' : 'text-slate-300'}`}>
+                                    <span className={`font-mono tabular-nums ${ok ? 'text-[#9ec278]' : 'text-[#c9c0a8]'}`}>
                                       {have} / {needed}
                                     </span>
                                   </div>
-                                  <div className="text-[10px] text-slate-300/90 mt-1 leading-snug">
+                                  <div className="text-[10px] text-[#c9c0a8]/90 mt-1 leading-snug">
                                     {info.source}
                                   </div>
                                 </div>
@@ -1116,7 +1196,7 @@ export default function App() {
                             })}
                           </div>
 
-                          <div className="text-[11px] font-mono text-slate-400">
+                          <div className="text-[11px] font-mono text-[#9a927d]">
                             {recipe.tier6Note}
                           </div>
                         </div>
@@ -1126,7 +1206,7 @@ export default function App() {
                             {owned ? (
                               <button
                                 onClick={() => setLobbyTab('loadout')}
-                                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/60 text-emerald-200 text-xs font-bold cursor-pointer transition-colors"
+                                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[2px] bg-[#5f7d43]/20 hover:bg-[#5f7d43]/30 border border-[#7c9e59]/60 text-[#bfd9a0] text-xs font-bold cursor-pointer transition-colors"
                               >
                                 <Check className="w-4 h-4" />
                                 Owned — Equip in Loadout
@@ -1142,10 +1222,10 @@ export default function App() {
                                     setFabNotice('Missing required materials or credits.');
                                   }
                                 }}
-                                className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-xs font-bold transition-colors ${
+                                className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[2px] text-xs font-bold transition-colors ${
                                   canCraft
-                                    ? 'bg-sky-500 hover:bg-sky-400 text-slate-950 cursor-pointer'
-                                    : 'bg-[#171d2a] border border-slate-700 text-slate-500 cursor-not-allowed'
+                                    ? 'bg-[#5f7863] hover:bg-[#7f9680] text-[#16140f] cursor-pointer'
+                                    : 'bg-[#171d2a] border border-[#4c564e] text-[#7d7868] cursor-not-allowed'
                                 }`}
                               >
                                 <Flame className="w-4 h-4" />
@@ -1153,7 +1233,7 @@ export default function App() {
                               </button>
                             )}
                             {fabNotice && (
-                              <span className="text-xs font-mono text-sky-300">{fabNotice}</span>
+                              <span className="text-xs font-mono text-[#b6c9b4]">{fabNotice}</span>
                             )}
                           </div>
                         </div>
@@ -1178,7 +1258,7 @@ export default function App() {
                       <>
                         {/* Choose Which Contract Tower to Unlock */}
                         <div className="space-y-1.5">
-                          <div className="text-[11px] font-mono uppercase tracking-wider text-amber-300/90">
+                          <div className="text-[11px] font-mono uppercase tracking-wider text-[#f0ad42]/90">
                             Choose Tower to Unlock via Contract
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1191,10 +1271,10 @@ export default function App() {
                                 <button
                                   key={`unlock-pick-${tType}`}
                                   onClick={() => engineRef.current?.selectContractTower(tType)}
-                                  className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border text-left cursor-pointer transition-colors ${
+                                  className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-[2px] border text-left cursor-pointer transition-colors ${
                                     isSelected
-                                      ? 'bg-amber-500/20 border-amber-400 text-white'
-                                      : 'bg-[#1b120b]/92 border-amber-500/25 text-slate-300 hover:border-amber-400/60'
+                                      ? 'bg-[#d99026]/20 border-[#d99026] text-white'
+                                      : 'bg-[#1b120b]/92 border-[#d99026]/25 text-[#c9c0a8] hover:border-[#d99026]/60'
                                   }`}
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
@@ -1203,15 +1283,15 @@ export default function App() {
                                       <div className="font-bold text-xs text-white truncate">
                                         {TOWER_CONFIGS[tType].name.toUpperCase()}
                                       </div>
-                                      <div className="text-[10px] font-mono text-amber-200/80">
+                                      <div className="text-[10px] font-mono text-[#e8c682]/80">
                                         1-PATH · {isOwned ? 'UNLOCKED ✓' : `${cDone}/${STRIKE_TEAM_CONTRACTS_REQUIRED} Contracts`}
                                       </div>
                                     </div>
                                   </div>
                                   {isOwned ? (
-                                    <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                                    <Check className="w-4 h-4 text-[#9ec278] shrink-0" />
                                   ) : (
-                                    <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                    <Lock className="w-3.5 h-3.5 text-[#f0ad42] shrink-0" />
                                   )}
                                 </button>
                               );
@@ -1220,9 +1300,9 @@ export default function App() {
                         </div>
 
                         {/* Active Target Tower Unlock Progress Banner */}
-                        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg bg-[#1d120a]/95 border border-amber-500/40">
+                        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-[2px] bg-[#1d120a]/95 border border-[#d99026]/40">
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-400/40">
+                            <div className="p-2 rounded-[2px] bg-[#9e2a24]/15 border border-[#9e2a24]/40">
                               {towerIcon(activeTarget)}
                             </div>
                             <div>
@@ -1230,11 +1310,11 @@ export default function App() {
                                 <span className="font-bold text-sm text-white">
                                   {TOWER_CONFIGS[activeTarget].name.toUpperCase()}
                                 </span>
-                                <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/45 text-rose-200 font-mono text-[10px] font-semibold">
+                                <span className="px-2 py-0.5 rounded bg-[#9e2a24]/20 border border-[#9e2a24]/45 text-[#e8b0ac] font-mono text-[10px] font-semibold">
                                   ACTIVE CONTRACT · 1-PATH
                                 </span>
                                 {unlocked && (
-                                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-mono text-[10px] font-semibold">
+                                  <span className="px-2 py-0.5 rounded bg-[#5f7d43]/20 border border-[#7c9e59]/50 text-[#9ec278] font-mono text-[10px] font-semibold">
                                     UNLOCKED ✓
                                   </span>
                                 )}
@@ -1246,14 +1326,14 @@ export default function App() {
                           </div>
                           <div className="w-48 shrink-0">
                             <div className="flex items-center justify-between text-[11px] font-mono mb-1">
-                              <span className="text-slate-300">Unlock Progress</span>
-                              <span className={unlocked ? 'text-emerald-300 font-bold' : 'text-amber-300 font-bold'}>
+                              <span className="text-[#c9c0a8]">Unlock Progress</span>
+                              <span className={unlocked ? 'text-[#9ec278] font-bold' : 'text-[#f0ad42] font-bold'}>
                                 {claimedCount} / {STRIKE_TEAM_CONTRACTS_REQUIRED}
                               </span>
                             </div>
-                            <div className="w-full h-2 bg-black/60 rounded overflow-hidden border border-amber-500/25">
+                            <div className="w-full h-2 bg-black/60 rounded overflow-hidden border border-[#d99026]/25">
                               <div
-                                className={`h-full transition-all duration-300 ${unlocked ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                                className={`h-full transition-all duration-300 ${unlocked ? 'bg-emerald-400' : 'bg-[#f0ad42]'}`}
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
@@ -1270,47 +1350,47 @@ export default function App() {
                             return (
                               <div
                                 key={c.id}
-                                className={`p-3.5 rounded-lg border flex flex-col justify-between gap-2.5 ${
+                                className={`p-3.5 rounded-[2px] border flex flex-col justify-between gap-2.5 ${
                                   claimed
-                                    ? 'bg-[#131814]/90 border-emerald-500/35'
+                                    ? 'bg-[#131814]/90 border-[#7c9e59]/35'
                                     : done
-                                    ? 'bg-[#26180c]/95 border-amber-400/75 shadow-lg'
-                                    : 'bg-[#1b120b]/92 border-amber-500/20'
+                                    ? 'bg-[#26180c]/95 border-[#d99026]/75 shadow-lg'
+                                    : 'bg-[#1b120b]/92 border-[#d99026]/20'
                                 }`}
                               >
                                 <div className="space-y-1">
                                   <div className="flex items-start justify-between gap-2">
                                     <div>
                                       <div className="font-bold text-sm text-amber-50 leading-tight">{c.title}</div>
-                                      <div className="text-[10px] font-mono text-amber-400/85 uppercase tracking-wider">
+                                      <div className="text-[10px] font-mono text-[#f0ad42]/85 uppercase tracking-wider">
                                         Posted by {c.issuer}
                                       </div>
                                     </div>
-                                    <span className="font-mono text-xs font-bold text-emerald-300 shrink-0">
+                                    <span className="font-mono text-xs font-bold text-[#9ec278] shrink-0">
                                       +{c.rewardCredits} CR
                                     </span>
                                   </div>
-                                  <p className="text-[11px] text-slate-300 leading-snug">{c.description}</p>
+                                  <p className="text-[11px] text-[#c9c0a8] leading-snug">{c.description}</p>
                                 </div>
 
                                 <div className="space-y-2">
                                   <div>
-                                    <div className="flex justify-between text-[10px] font-mono text-slate-400 mb-1 tabular-nums">
+                                    <div className="flex justify-between text-[10px] font-mono text-[#9a927d] mb-1 tabular-nums">
                                       <span>Progress</span>
-                                      <span className={done ? 'text-amber-300 font-semibold' : 'text-slate-300'}>
+                                      <span className={done ? 'text-[#f0ad42] font-semibold' : 'text-[#c9c0a8]'}>
                                         {val.toLocaleString()} / {c.goal.toLocaleString()}
                                       </span>
                                     </div>
                                     <div className="w-full h-1.5 bg-black/50 rounded overflow-hidden">
                                       <div
-                                        className={`h-full transition-all duration-200 ${claimed ? 'bg-emerald-400' : done ? 'bg-amber-400' : 'bg-amber-600/80'}`}
+                                        className={`h-full transition-all duration-200 ${claimed ? 'bg-emerald-400' : done ? 'bg-[#f0ad42]' : 'bg-amber-600/80'}`}
                                         style={{ width: `${cPct}%` }}
                                       />
                                     </div>
                                   </div>
 
                                   {claimed ? (
-                                    <div className="w-full py-1.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-mono font-semibold text-center inline-flex items-center justify-center gap-1">
+                                    <div className="w-full py-1.5 rounded bg-[#5f7d43]/15 border border-[#7c9e59]/35 text-[#9ec278] text-[11px] font-mono font-semibold text-center inline-flex items-center justify-center gap-1">
                                       <Check className="w-3.5 h-3.5" />
                                       Bounty Claimed
                                     </div>
@@ -1320,8 +1400,8 @@ export default function App() {
                                       onClick={() => engineRef.current?.claimContract(c.id, activeTarget)}
                                       className={`w-full py-1.5 rounded text-[11px] font-semibold transition-colors ${
                                         done
-                                          ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                                          : 'bg-black/35 border border-slate-700/70 text-slate-500 cursor-not-allowed'
+                                          ? 'bg-[#d99026] hover:bg-[#f0ad42] text-[#16140f] cursor-pointer'
+                                          : 'bg-black/35 border border-[#4c564e]/70 text-[#7d7868] cursor-not-allowed'
                                       }`}
                                     >
                                       {done ? 'Claim Bounty' : 'In Progress'}
@@ -1339,7 +1419,7 @@ export default function App() {
                   )}
 
                   {/* Compact Mobile Tab Strip (desktop uses the floating cyan side rails) */}
-                  <header className="flex md:hidden flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-700/70 mb-4">
+                  <header className="flex md:hidden flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#4c564e]/70 mb-4">
                   <nav className="flex flex-wrap items-center gap-1">
                     {([
                       { id: 'deploy', label: 'Deploy', icon: <Play className="w-3.5 h-3.5" /> },
@@ -1356,19 +1436,19 @@ export default function App() {
                         onClick={() => setLobbyTab(tab.id)}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
                           active
-                            ? 'text-amber-300 border-amber-400'
-                            : 'text-slate-400 border-transparent hover:text-slate-100'
+                            ? 'text-[#f0ad42] border-[#d99026]'
+                            : 'text-[#9a927d] border-transparent hover:text-[#ede7d5]'
                         }`}
                       >
                         {tab.icon}
                         {tab.label}
                         {tab.id === 'loadout' && (
-                          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                          <span className="font-mono text-[11px] text-[#9a927d] tabular-nums">
                             {profile.equippedTowers.length}/{MAX_EQUIPPED_TOWERS}
                           </span>
                         )}
                         {tab.id === 'profile' && claimableCount > 0 && (
-                          <span className="font-mono text-[11px] text-amber-300 font-bold tabular-nums">
+                          <span className="font-mono text-[11px] text-[#f0ad42] font-bold tabular-nums">
                             ({claimableCount})
                           </span>
                         )}
@@ -1380,14 +1460,19 @@ export default function App() {
 
               {/* TAB: DEPLOY -> OPERATIONS (2-column layout with Loadout & Shop access) */}
               {lobbyTab === 'deploy' && deploySubTab === 'operations' && (
-                <div key="deploy" className="lobby-tab-enter grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                  {/* Left: Map, Mode, Lore, Modifiers */}
-                  <div className="lg:col-span-8 space-y-5">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-300 mb-2.5">
-                        Sector Map
+                <div key="deploy" className="lobby-tab-enter grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                  {/* Left: Topographic Sector Map, Mode, Briefing, Modifiers */}
+                  <div className="lg:col-span-8 space-y-4">
+                    <div className="fob-topo border border-[#536146] p-3">
+                      <div className="mb-2.5 flex items-center justify-between">
+                        <span className="font-stencil text-xs font-bold tracking-[0.14em] text-[#c2ac7c]">
+                          TOPOGRAPHIC SECTOR MAP
+                        </span>
+                        <span className="font-mono text-[9px] uppercase tracking-widest text-[#9a927d]">
+                          GRID 47-ALPHA
+                        </span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {MAP_LIST.map((id) => {
                           const m = MAP_DEFINITIONS[id];
                           const active = titleMap === id;
@@ -1395,27 +1480,30 @@ export default function App() {
                           return (
                             <button
                               key={id}
-                              onClick={() => handleSelectTitleMap(id)}
-                              className={`text-left p-3.5 rounded-lg border transition-colors cursor-pointer ${
+                              onClick={() => {
+                                engineRef.current?.playUiClick();
+                                handleSelectTitleMap(id);
+                              }}
+                              className={`text-left p-3 border transition-colors cursor-pointer ${
                                 active
-                                  ? 'bg-amber-500/14 border-amber-400 text-white'
-                                  : 'bg-[#171f2b] border-slate-700/80 text-slate-300 hover:border-slate-500'
+                                  ? 'bg-[#36301f] border-[#f0ad42] text-[#ede7d5]'
+                                  : 'bg-[#1c2219]/92 border-[#48543f] text-[#d5ccb4] hover:border-[#c2ac7c]'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1.5 mb-0.5">
                                 <span className="font-semibold text-sm text-white">{m.name}</span>
                                 {id === 'scrapyard_yard' && (
-                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 font-mono text-[9px] font-semibold">
+                                  <span className="px-1.5 py-0.5 rounded bg-[#d99026]/20 border border-[#d99026]/50 text-[#e8c682] font-mono text-[9px] font-semibold">
                                     2-LANE · TIGHT
                                   </span>
                                 )}
                                 {id === 'harbor' && (
-                                  <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 font-mono text-[9px] font-semibold">
+                                  <span className="px-1.5 py-0.5 rounded bg-[#5f7863]/20 border border-[#6f8672]/50 text-[#b6c9b4] font-mono text-[9px] font-semibold">
                                     HARBOR
                                   </span>
                                 )}
                               </div>
-                              <div className="text-xs text-slate-400">
+                              <div className="text-xs text-[#9a927d]">
                                 {id === 'scrapyard_yard'
                                   ? `Elite+ unlocks SCRAPYARD · ${cliffCount} cliffs`
                                   : id === 'desert_insurgent_base'
@@ -1429,7 +1517,7 @@ export default function App() {
                     </div>
 
                     <div>
-                      <div className="text-xs font-semibold text-slate-300 mb-2.5">
+                      <div className="text-xs font-semibold text-[#c9c0a8] mb-2.5">
                         Operation Mode &amp; Enemy Faction
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
@@ -1440,18 +1528,18 @@ export default function App() {
                             id === 'expert'
                               ? 'bg-red-600/22 border-red-500 text-white'
                               : id === 'elite'
-                              ? 'bg-violet-500/20 border-violet-400 text-white'
+                              ? 'bg-[#7c6848]/20 border-[#8a7654] text-white'
                               : id === 'intermediate'
-                              ? 'bg-rose-500/16 border-rose-400 text-white'
-                              : 'bg-amber-500/16 border-amber-400 text-white';
+                              ? 'bg-[#9e2a24]/16 border-[#9e2a24] text-white'
+                              : 'bg-[#d99026]/16 border-[#d99026] text-white';
                           const tagCls =
                             id === 'expert'
                               ? 'text-red-300'
                               : id === 'elite'
-                              ? 'text-violet-300'
+                              ? 'text-[#d4be94]'
                               : id === 'intermediate'
-                              ? 'text-rose-300'
-                              : 'text-amber-300';
+                              ? 'text-[#d96963]'
+                              : 'text-[#f0ad42]';
                           return (
                             <button
                               key={id}
@@ -1459,40 +1547,40 @@ export default function App() {
                                 setTitleSandbox(false);
                                 handleSelectTitleDiff(id);
                               }}
-                              className={`text-left p-2.5 rounded-lg border transition-colors cursor-pointer ${
+                              className={`text-left p-2.5 rounded-[2px] border transition-colors cursor-pointer ${
                                 active
                                   ? activeCls
-                                  : 'bg-[#171f2b] border-slate-700/80 text-slate-300 hover:border-slate-500'
+                                  : 'bg-[#222822] border-[#4c564e]/80 text-[#c9c0a8] hover:border-[#7d7762]'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1 mb-0.5">
                                 <span className="font-semibold text-xs text-white truncate">{d.name}</span>
                                 <span className={`text-[11px] font-mono tabular-nums ${tagCls}`}>{d.maxWaves}w</span>
                               </div>
-                              <div className="text-[11px] text-slate-400 truncate">{d.faction}</div>
+                              <div className="text-[11px] text-[#9a927d] truncate">{d.faction}</div>
                             </button>
                           );
                         })}
 
                         <button
                           onClick={() => setTitleSandbox(true)}
-                          className={`text-left p-2.5 rounded-lg border transition-colors cursor-pointer ${
+                          className={`text-left p-2.5 rounded-[2px] border transition-colors cursor-pointer ${
                             titleSandbox
-                              ? 'bg-cyan-500/16 border-cyan-400 text-white'
-                              : 'bg-[#171f2b] border-slate-700/80 text-slate-300 hover:border-slate-500'
+                              ? 'bg-[#c2ac7c]/16 border-[#9a8458] text-white'
+                              : 'bg-[#222822] border-[#4c564e]/80 text-[#c9c0a8] hover:border-[#7d7762]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1 mb-0.5">
                             <span className="font-semibold text-xs text-white truncate">Sandbox</span>
-                            <span className="text-[11px] font-mono text-cyan-300">All</span>
+                            <span className="text-[11px] font-mono text-[#c2ac7c]">All</span>
                           </div>
-                          <div className="text-[11px] text-slate-400 truncate">$99,999 · Test</div>
+                          <div className="text-[11px] text-[#9a927d] truncate">$99,999 · Test</div>
                         </button>
                       </div>
 
                       {titleSandbox ? (
-                        <div className="mt-3 p-3 rounded-lg bg-[#0c1118] border border-cyan-500/35 flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs text-cyan-200">Sandbox Test Roster</span>
+                        <div className="mt-3 p-3 rounded-[2px] bg-[#161a15] border border-[#9a8458]/35 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs text-[#c2ac7c]">Sandbox Test Roster</span>
                           <div className="flex flex-wrap items-center gap-1.5">
                             {DIFFICULTY_LIST.map((id) => {
                               const d = DIFFICULTY_DEFINITIONS[id];
@@ -1503,8 +1591,8 @@ export default function App() {
                                   onClick={() => handleSelectTitleDiff(id)}
                                   className={`px-2.5 py-1 rounded border text-[11px] font-medium cursor-pointer transition-colors ${
                                     active
-                                      ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100'
-                                      : 'bg-[#171f2b] border-slate-700 text-slate-400 hover:text-slate-100'
+                                      ? 'bg-[#c2ac7c]/20 border-[#9a8458] text-[#ede7d5]'
+                                      : 'bg-[#222822] border-[#4c564e] text-[#9a927d] hover:text-[#ede7d5]'
                                   }`}
                                 >
                                   {id === 'easy'
@@ -1521,10 +1609,10 @@ export default function App() {
                           </div>
                         </div>
                       ) : (
-                        <div className="mt-3 p-3 rounded-lg bg-[#0c1118] border border-slate-800 text-xs text-slate-300 leading-relaxed">
+                        <div className="mt-3 p-3 rounded-[2px] bg-[#161a15] border border-[#343b35] text-xs text-[#c9c0a8] leading-relaxed">
                           <p className="italic">&ldquo;{titleDiffDef.lore}&rdquo;</p>
                           {(titleDiff === 'elite' || titleDiff === 'expert') && (
-                            <div className="mt-2 text-[11px] font-mono text-slate-400">
+                            <div className="mt-2 text-[11px] font-mono text-[#9a927d]">
                               {titleDiff === 'elite'
                                 ? 'Tower death enabled · Morale critical · Repair drones & Supply Trucks recommended'
                                 : 'Hyper-aggressive tower targeting · Highest Credit rewards · Supply Truck essential'}
@@ -1541,12 +1629,12 @@ export default function App() {
                       const activeModIds = snap.activeModifiers ?? [];
                       const bonusPct = getModifierBonusPct(activeModIds);
                       return (
-                        <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
+                        <div className="pt-3 border-t border-[#343b35]/80 space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-slate-300">
+                            <span className="text-xs font-semibold text-[#c9c0a8]">
                               Difficulty Modifiers (Custom Stack)
                             </span>
-                            <span className={`text-xs font-mono tabular-nums ${bonusPct > 0 ? 'text-emerald-300 font-semibold' : 'text-slate-500'}`}>
+                            <span className={`text-xs font-mono tabular-nums ${bonusPct > 0 ? 'text-[#9ec278] font-semibold' : 'text-[#7d7868]'}`}>
                               {bonusPct > 0 ? `+${bonusPct}% CR & XP active` : 'Stack modifiers for bonus CR & XP'}
                             </span>
                           </div>
@@ -1555,35 +1643,35 @@ export default function App() {
                               const active = activeModIds.includes(mod.id);
                               const activeCls =
                                 mod.accent === 'rose'
-                                  ? 'bg-rose-500/20 border-rose-400 text-rose-100'
+                                  ? 'bg-[#9e2a24]/20 border-[#9e2a24] text-[#f0d0ce]'
                                   : mod.accent === 'sky'
-                                  ? 'bg-sky-500/20 border-sky-400 text-sky-100'
+                                  ? 'bg-[#5f7863]/20 border-[#6f8672] text-[#e1e8dc]'
                                   : mod.accent === 'violet'
-                                  ? 'bg-violet-500/20 border-violet-400 text-violet-100'
-                                  : 'bg-amber-500/20 border-amber-400 text-amber-100';
+                                  ? 'bg-[#7c6848]/20 border-[#8a7654] text-[#d4be94]'
+                                  : 'bg-[#d99026]/20 border-[#d99026] text-amber-100';
                               return (
                                 <button
                                   key={mod.id}
                                   onClick={() => engineRef.current?.toggleNormalModifier(mod.id)}
                                   title={mod.description}
-                                  className={`px-2.5 py-2 rounded-md border text-left transition-all duration-150 ease-out active:scale-[0.97] cursor-pointer ${
+                                  className={`px-2.5 py-2 rounded-[2px] border text-left transition-all duration-150 ease-out active:scale-[0.97] cursor-pointer ${
                                     active
                                       ? `${activeCls} -translate-y-0.5`
-                                      : 'bg-[#121822] border-slate-800 text-slate-300 hover:border-slate-600'
+                                      : 'bg-[#121822] border-[#343b35] text-[#c9c0a8] hover:border-[#5d685f]'
                                   }`}
                                 >
                                   <div className="flex items-center justify-between gap-1">
                                     <span className="text-[11px] font-bold truncate">{mod.name}</span>
-                                    <span className="text-[9px] font-mono text-emerald-300 shrink-0">+{mod.bonusPct}%</span>
+                                    <span className="text-[9px] font-mono text-[#9ec278] shrink-0">+{mod.bonusPct}%</span>
                                   </div>
-                                  <div className="text-[10px] font-mono text-slate-400 mt-0.5">{mod.shortTag}</div>
+                                  <div className="text-[10px] font-mono text-[#9a927d] mt-0.5">{mod.shortTag}</div>
                                 </button>
                               );
                             })}
                           </div>
                           {unlockedChallenges.length > 0 && (
                             <div className="pt-1">
-                              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-1.5">
+                              <div className="text-[10px] font-mono uppercase tracking-wider text-[#7d7868] mb-1.5">
                                 Trial Modifiers (+15% each)
                               </div>
                               <div className="flex flex-wrap gap-1.5">
@@ -1593,10 +1681,10 @@ export default function App() {
                                     <button
                                       key={ch.id}
                                       onClick={() => engineRef.current?.toggleNormalModifier(ch.id)}
-                                      className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-all duration-150 active:scale-[0.97] cursor-pointer ${
+                                      className={`px-2.5 py-1 rounded-[2px] border text-[11px] font-medium transition-all duration-150 active:scale-[0.97] cursor-pointer ${
                                         active
-                                          ? 'bg-amber-500/20 border-amber-400 text-amber-100'
-                                          : 'bg-[#171f2b] border-slate-700 text-slate-300 hover:border-slate-500'
+                                          ? 'bg-[#d99026]/20 border-[#d99026] text-amber-100'
+                                          : 'bg-[#222822] border-[#4c564e] text-[#c9c0a8] hover:border-[#7d7762]'
                                       }`}
                                       title={ch.modifierSummary}
                                     >
@@ -1613,11 +1701,11 @@ export default function App() {
                   </div>
 
                   {/* Right: Active Loadout Preview + Quick Armory Actions + Launch CTA */}
-                  <div className="lg:col-span-4 flex flex-col justify-between gap-4 lg:border-l lg:border-slate-800/80 lg:pl-6">
+                  <div className="lg:col-span-4 flex flex-col justify-between gap-4 lg:border-l lg:border-[#343b35]/80 lg:pl-6">
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-300">Active Loadout</span>
-                        <span className="text-xs font-mono text-slate-400 tabular-nums">
+                        <span className="text-xs font-semibold text-[#c9c0a8]">Active Loadout</span>
+                        <span className="text-xs font-mono text-[#9a927d] tabular-nums">
                           {profile.equippedTowers.length} / {MAX_EQUIPPED_TOWERS}
                         </span>
                       </div>
@@ -1630,7 +1718,7 @@ export default function App() {
                               <button
                                 key={`dep-empty-${slotIdx}`}
                                 onClick={() => setLobbyTab('loadout')}
-                                className="w-full px-3 py-2 rounded-md border border-dashed border-slate-700/80 bg-[#0c1118]/70 hover:border-amber-400/50 text-left flex items-center justify-between text-xs text-slate-500 hover:text-slate-300 transition-colors cursor-pointer"
+                                className="w-full px-3 py-2 rounded-[2px] border border-dashed border-[#4c564e]/80 bg-[#161a15]/70 hover:border-[#d99026]/50 text-left flex items-center justify-between text-xs text-[#7d7868] hover:text-[#c9c0a8] transition-colors cursor-pointer"
                               >
                                 <span>Slot {slotIdx + 1} · Empty</span>
                                 <span className="text-[11px]">Assign</span>
@@ -1641,13 +1729,13 @@ export default function App() {
                           return (
                             <div
                               key={`dep-${tType}`}
-                              className="w-full px-3 py-2 rounded-md bg-[#171f2b] border border-slate-700/80 flex items-center justify-between gap-2 text-xs"
+                              className="w-full px-3 py-2 rounded-[2px] bg-[#222822] border border-[#4c564e]/80 flex items-center justify-between gap-2 text-xs"
                             >
                               <span className="inline-flex items-center gap-2 font-semibold text-white min-w-0">
                                 {towerIcon(tType)}
                                 <span className="truncate">{cfg.name}</span>
                               </span>
-                              <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                              <span className="font-mono text-[11px] text-[#9a927d] shrink-0">
                                 ${cfg.cost} · [{formatKeyCode(activeKeybinds.towers[tType])}]
                               </span>
                             </div>
@@ -1658,29 +1746,29 @@ export default function App() {
                       <div className="grid grid-cols-2 gap-2 pt-1">
                         <button
                           onClick={() => setLobbyTab('loadout')}
-                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#171f2b] hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[2px] bg-[#222822] hover:bg-[#374037] border border-[#4c564e] text-xs font-semibold text-[#dfd8c4] transition-colors cursor-pointer whitespace-nowrap"
                         >
-                          <Layers className="w-3.5 h-3.5 text-amber-400" />
+                          <Layers className="w-3.5 h-3.5 text-[#f0ad42]" />
                           Edit Loadout
                         </button>
                         <button
                           onClick={() => setLobbyTab('shop')}
-                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#171f2b] hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[2px] bg-[#222822] hover:bg-[#374037] border border-[#4c564e] text-xs font-semibold text-[#dfd8c4] transition-colors cursor-pointer whitespace-nowrap"
                         >
-                          <ShoppingBag className="w-3.5 h-3.5 text-emerald-400" />
+                          <ShoppingBag className="w-3.5 h-3.5 text-[#9ec278]" />
                           Tower Shop
                         </button>
                       </div>
                     </div>
 
-                    <div className="space-y-2.5 pt-4 border-t border-slate-800/80">
-                      <div className="text-xs text-slate-400 tabular-nums">
+                    <div className="space-y-2.5 pt-4 border-t border-[#343b35]/80">
+                      <div className="text-xs text-[#9a927d] tabular-nums">
                         {titleSandbox
                           ? `Sandbox · ${titleDiff === 'expert' ? 'Globex' : titleDiff === 'elite' ? 'Elite' : titleDiff === 'intermediate' ? 'PMC' : 'Insurgents'} ${titleDiffDef.maxWaves}w · Equipped Loadout`
                           : `${titleDiffDef.maxWaves} Waves · ${titleDiffDef.name} · Start $${titleDiffDef.startCash}`}
                       </div>
                       {profile.equippedTowers.length === 0 && (
-                        <div className="text-xs text-rose-400">
+                        <div className="text-xs text-[#d96963]">
                           Equip at least 1 tower in Loadout to start.
                         </div>
                       )}
@@ -1691,12 +1779,12 @@ export default function App() {
                           setShowCodex(false);
                           engineRef.current?.startGame(titleMap, titleDiff, titleSandbox);
                         }}
-                        className={`w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg font-bold text-sm transition-colors whitespace-nowrap ${
+                        className={`w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] font-bold text-sm transition-colors whitespace-nowrap ${
                           profile.equippedTowers.length === 0
-                            ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                            ? 'bg-[#282f28] text-[#7d7868] cursor-not-allowed'
                             : titleSandbox
-                            ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 cursor-pointer'
-                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                            ? 'bg-[#c2ac7c] hover:bg-cyan-300 text-[#16140f] cursor-pointer'
+                            : 'bg-[#d99026] hover:bg-[#f0ad42] text-[#16140f] cursor-pointer'
                         }`}
                       >
                         <Play className="w-4 h-4 fill-current" />
@@ -1714,23 +1802,23 @@ export default function App() {
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                       <div>
                         <h2 className="text-base font-bold text-white">Active Battle Loadout</h2>
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-[#9a927d]">
                           Select up to {MAX_EQUIPPED_TOWERS} owned towers to bring into standard matches.
                         </p>
                       </div>
                       <div className="flex items-center gap-3 text-xs">
                         <span
                           className={`font-mono font-bold tabular-nums ${
-                            profile.equippedTowers.length === 0 ? 'text-rose-400' : 'text-amber-300'
+                            profile.equippedTowers.length === 0 ? 'text-[#d96963]' : 'text-[#f0ad42]'
                           }`}
                         >
                           {profile.equippedTowers.length} / {MAX_EQUIPPED_TOWERS} Equipped
                         </span>
                         <button
                           onClick={() => setLobbyTab('shop')}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#171f2b] hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#222822] hover:bg-[#374037] border border-[#4c564e] text-[#dfd8c4] font-semibold cursor-pointer whitespace-nowrap"
                         >
-                          <ShoppingBag className="w-3.5 h-3.5 text-amber-400" />
+                          <ShoppingBag className="w-3.5 h-3.5 text-[#f0ad42]" />
                           Open Shop
                         </button>
                       </div>
@@ -1743,10 +1831,10 @@ export default function App() {
                           return (
                             <div
                               key={`loadout-empty-${slotIdx}`}
-                              className="p-3 rounded-lg border border-dashed border-slate-700 bg-[#0c1118] flex flex-col justify-center items-center min-h-[78px] text-center"
+                              className="p-3 rounded-[2px] border border-dashed border-[#4c564e] bg-[#161a15] flex flex-col justify-center items-center min-h-[78px] text-center"
                             >
-                              <span className="text-[11px] font-mono text-slate-500">Slot {slotIdx + 1}</span>
-                              <span className="text-xs text-slate-500 mt-0.5">Empty</span>
+                              <span className="text-[11px] font-mono text-[#7d7868]">Slot {slotIdx + 1}</span>
+                              <span className="text-xs text-[#7d7868] mt-0.5">Empty</span>
                             </div>
                           );
                         }
@@ -1756,17 +1844,17 @@ export default function App() {
                             key={`loadout-${tType}`}
                             onClick={() => handleEquipToggle(tType)}
                             title={`Click to unequip ${cfg.name}`}
-                            className="group p-3 rounded-lg border border-amber-400/65 bg-amber-500/12 hover:bg-rose-500/16 hover:border-rose-400/70 transition-colors text-left cursor-pointer flex flex-col justify-between min-h-[78px]"
+                            className="group p-3 rounded-[2px] border border-[#d99026]/65 bg-[#d99026]/12 hover:bg-[#9e2a24]/16 hover:border-[#9e2a24]/70 transition-colors text-left cursor-pointer flex flex-col justify-between min-h-[78px]"
                           >
-                            <div className="flex items-center justify-between gap-1 text-[11px] font-mono text-slate-400">
+                            <div className="flex items-center justify-between gap-1 text-[11px] font-mono text-[#9a927d]">
                               <span>Slot {slotIdx + 1} · [{formatKeyCode(activeKeybinds.towers[tType])}]</span>
-                              <X className="w-3.5 h-3.5 text-slate-500 group-hover:text-rose-300" />
+                              <X className="w-3.5 h-3.5 text-[#7d7868] group-hover:text-[#d96963]" />
                             </div>
                             <div className="inline-flex items-center gap-2 text-sm font-bold text-white truncate">
                               {towerIcon(tType)}
                               <span className="truncate">{cfg.name}</span>
                             </div>
-                            <div className="text-[11px] font-mono text-slate-400">
+                            <div className="text-[11px] font-mono text-[#9a927d]">
                               ${cfg.cost} · Limit {cfg.limit}
                             </div>
                           </button>
@@ -1775,11 +1863,11 @@ export default function App() {
                     </div>
 
                     {loadoutNotice && (
-                      <div className="mt-2.5 px-3 py-2 rounded-md bg-rose-500/15 border border-rose-500/50 text-rose-200 text-xs font-medium flex items-center justify-between gap-2">
+                      <div className="mt-2.5 px-3 py-2 rounded-[2px] bg-[#9e2a24]/15 border border-[#9e2a24]/50 text-[#e8b0ac] text-xs font-medium flex items-center justify-between gap-2">
                         <span>{loadoutNotice}</span>
                         <button
                           onClick={() => setLoadoutNotice('')}
-                          className="text-rose-300 hover:text-white cursor-pointer"
+                          className="text-[#d96963] hover:text-white cursor-pointer"
                           aria-label="Dismiss notice"
                         >
                           <X className="w-3.5 h-3.5" />
@@ -1788,12 +1876,12 @@ export default function App() {
                     )}
                   </div>
 
-                  <div className="pt-4 border-t border-slate-800/80">
+                  <div className="pt-4 border-t border-[#343b35]/80">
                     <div className="flex items-center justify-between mb-3">
-                      <h3 className="text-sm font-semibold text-slate-200">
+                      <h3 className="text-sm font-semibold text-[#dfd8c4]">
                         Owned Towers ({profile.unlockedTowers.length} / {TOWER_LIST.length})
                       </h3>
-                      <span className="text-xs text-slate-400">Click any tower to equip or remove</span>
+                      <span className="text-xs text-[#9a927d]">Click any tower to equip or remove</span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[45vh] overflow-y-auto pr-1">
                       {TOWER_LIST.filter((t) => profile.unlockedTowers.includes(t)).map((tType) => {
@@ -1813,10 +1901,10 @@ export default function App() {
                           <button
                             key={`owned-${tType}`}
                             onClick={() => handleEquipToggle(tType)}
-                            className={`text-left p-3.5 rounded-lg border flex flex-col gap-2 transition-colors cursor-pointer ${
+                            className={`text-left p-3.5 rounded-[2px] border flex flex-col gap-2 transition-colors cursor-pointer ${
                               equipped
-                                ? 'bg-[#1a2219] border-amber-400/65'
-                                : 'bg-[#171f2b] border-slate-700/80 hover:border-emerald-400/60'
+                                ? 'bg-[#1a2219] border-[#d99026]/65'
+                                : 'bg-[#222822] border-[#4c564e]/80 hover:border-[#7c9e59]/60'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
@@ -1824,21 +1912,21 @@ export default function App() {
                                 {towerIcon(tType)}
                                 <div className="min-w-0">
                                   <div className="font-semibold text-sm text-white truncate">{cfg.name}</div>
-                                  <div className="text-[11px] font-mono text-slate-400">
+                                  <div className="text-[11px] font-mono text-[#9a927d]">
                                     {placementLabel} · Limit {cfg.limit} · ${cfg.cost}
                                   </div>
                                 </div>
                               </div>
                               <span
                                 className={`text-[11px] font-mono font-semibold shrink-0 ${
-                                  equipped ? 'text-amber-300' : loadoutFull ? 'text-slate-500' : 'text-emerald-300'
+                                  equipped ? 'text-[#f0ad42]' : loadoutFull ? 'text-[#7d7868]' : 'text-[#9ec278]'
                                 }`}
                               >
                                 {equipped ? 'Equipped' : loadoutFull ? 'Full' : 'Equip'}
                               </span>
                             </div>
                             {shopMeta && (
-                              <p className="text-xs text-slate-400 leading-snug line-clamp-2">
+                              <p className="text-xs text-[#9a927d] leading-snug line-clamp-2">
                                 {shopMeta.tagline}
                               </p>
                             )}
@@ -1854,7 +1942,7 @@ export default function App() {
               {lobbyTab === 'shop' && (
                 <div key="shop" className="lobby-tab-enter space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-1 p-1 rounded-lg bg-[#0c1118] border border-slate-800">
+                    <div className="flex items-center gap-1 p-1 rounded-[2px] bg-[#161a15] border border-[#343b35]">
                       {([
                         { id: 'all', label: 'All Towers' },
                         { id: 'locked', label: 'Unowned' },
@@ -1863,10 +1951,10 @@ export default function App() {
                         <button
                           key={f.id}
                           onClick={() => setShopFilter(f.id)}
-                          className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-[2px] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                             shopFilter === f.id
                               ? 'bg-[#1f2937] text-white'
-                              : 'text-slate-400 hover:text-slate-200'
+                              : 'text-[#9a927d] hover:text-[#dfd8c4]'
                           }`}
                         >
                           {f.label}
@@ -1875,14 +1963,14 @@ export default function App() {
                     </div>
 
                     <div className="flex items-center gap-3 text-xs tabular-nums">
-                      <span className="font-mono text-amber-300 font-semibold">
+                      <span className="font-mono text-[#f0ad42] font-semibold">
                         Balance: {profile.credits.toLocaleString()} CR
                       </span>
                       <button
                         onClick={() => setLobbyTab('loadout')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#171f2b] hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#222822] hover:bg-[#374037] border border-[#4c564e] text-[#dfd8c4] font-semibold cursor-pointer whitespace-nowrap"
                       >
-                        <Layers className="w-3.5 h-3.5 text-amber-400" />
+                        <Layers className="w-3.5 h-3.5 text-[#f0ad42]" />
                         Loadout ({profile.equippedTowers.length}/{MAX_EQUIPPED_TOWERS})
                       </button>
                     </div>
@@ -1915,12 +2003,12 @@ export default function App() {
                       return (
                         <div
                           key={item.type}
-                          className={`p-3.5 rounded-lg border flex flex-col gap-2 ${
+                          className={`p-3.5 rounded-[2px] border flex flex-col gap-2 ${
                             equipped
-                              ? 'bg-[#1a2219] border-amber-400/65'
+                              ? 'bg-[#1a2219] border-[#d99026]/65'
                               : owned
-                              ? 'bg-[#141e27] border-emerald-500/40'
-                              : 'bg-[#171f2b] border-slate-700/80'
+                              ? 'bg-[#141e27] border-[#7c9e59]/40'
+                              : 'bg-[#222822] border-[#4c564e]/80'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
@@ -1930,7 +2018,7 @@ export default function App() {
                                 <div className="font-semibold text-sm text-white leading-tight truncate">
                                   {cfg.name}
                                 </div>
-                                <div className="text-[11px] font-mono text-slate-400">
+                                <div className="text-[11px] font-mono text-[#9a927d]">
                                   {placementLabel} · Limit {cfg.limit} · ${cfg.cost}
                                 </div>
                               </div>
@@ -1938,26 +2026,26 @@ export default function App() {
                             {owned ? (
                               <span
                                 className={`text-[11px] font-mono font-semibold shrink-0 ${
-                                  equipped ? 'text-amber-300' : 'text-emerald-400'
+                                  equipped ? 'text-[#f0ad42]' : 'text-[#9ec278]'
                                 }`}
                               >
                                 {equipped ? 'Equipped' : 'Owned'}
                               </span>
                             ) : (
-                              <span className="text-xs font-mono font-semibold text-amber-300 tabular-nums shrink-0">
+                              <span className="text-xs font-mono font-semibold text-[#f0ad42] tabular-nums shrink-0">
                                 {item.cost.toLocaleString()} CR
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-slate-300 leading-relaxed flex-1">
+                          <p className="text-xs text-[#c9c0a8] leading-relaxed flex-1">
                             {item.tagline}
                           </p>
                           {!owned && reqMasteries > 0 && (
                             <div
                               className={`text-[11px] font-mono px-2 py-1 rounded border ${
                                 meetsMasteryGate
-                                  ? 'bg-emerald-500/12 border-emerald-400/45 text-emerald-300'
-                                  : 'bg-rose-500/12 border-rose-500/45 text-rose-200'
+                                  ? 'bg-[#5f7d43]/12 border-[#7c9e59]/45 text-[#9ec278]'
+                                  : 'bg-[#9e2a24]/12 border-[#9e2a24]/45 text-[#e8b0ac]'
                               }`}
                             >
                               Mastered Towers Required: {Math.min(curMasteries, reqMasteries)} / {reqMasteries}
@@ -1966,12 +2054,12 @@ export default function App() {
                           {owned ? (
                             <button
                               onClick={() => handleEquipToggle(item.type)}
-                              className={`mt-1 w-full py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                              className={`mt-1 w-full py-1.5 rounded-[2px] text-xs font-semibold transition-colors cursor-pointer ${
                                 equipped
-                                  ? 'bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200'
+                                  ? 'bg-[#9e2a24]/15 hover:bg-[#9e2a24]/25 border border-[#9e2a24]/40 text-[#e8b0ac]'
                                   : loadoutFull
-                                  ? 'bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300'
-                                  : 'bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/60 text-emerald-200'
+                                  ? 'bg-[#282f28] hover:bg-[#374037] border border-[#5d685f] text-[#c9c0a8]'
+                                  : 'bg-[#5f7d43]/20 hover:bg-[#5f7d43]/30 border border-[#7c9e59]/60 text-[#bfd9a0]'
                               }`}
                             >
                               {equipped ? 'Unequip' : loadoutFull ? 'Loadout Full (5/5)' : 'Equip'}
@@ -1980,10 +2068,10 @@ export default function App() {
                             <button
                               onClick={() => engineRef.current?.purchaseTower(item.type)}
                               disabled={!canUnlock}
-                              className={`mt-1 w-full py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                              className={`mt-1 w-full py-1.5 rounded-[2px] text-xs font-semibold transition-colors ${
                                 canUnlock
-                                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                                  : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                                  ? 'bg-[#d99026] hover:bg-[#f0ad42] text-[#16140f] cursor-pointer'
+                                  : 'bg-[#282f28] text-[#7d7868] cursor-not-allowed'
                               }`}
                             >
                               {!meetsMasteryGate
@@ -2000,12 +2088,12 @@ export default function App() {
 
                   {/* Unobtainable Special Towers */}
                   {shopFilter !== 'owned' && UNOBTAINABLE_TOWERS.length > 0 && (
-                    <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
+                    <div className="pt-3 border-t border-[#343b35]/80 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-mono uppercase tracking-wider text-slate-400">
+                        <h3 className="text-xs font-mono uppercase tracking-wider text-[#9a927d]">
                           Special &amp; Unobtainable Towers
                         </h3>
-                        <span className="text-[11px] font-mono text-rose-300/90">
+                        <span className="text-[11px] font-mono text-[#d96963]/90">
                           Not purchasable
                         </span>
                       </div>
@@ -2024,10 +2112,10 @@ export default function App() {
                           return (
                             <div
                               key={entry.type}
-                              className={`p-3.5 rounded-lg border flex flex-col gap-2 opacity-90 ${
+                              className={`p-3.5 rounded-[2px] border flex flex-col gap-2 opacity-90 ${
                                 isAmber
-                                  ? 'bg-[#17130e] border-amber-500/35'
-                                  : 'bg-[#191014] border-rose-500/35'
+                                  ? 'bg-[#17130e] border-[#d99026]/35'
+                                  : 'bg-[#191014] border-[#9e2a24]/35'
                               }`}
                             >
                               <div className="flex items-start justify-between gap-2">
@@ -2037,7 +2125,7 @@ export default function App() {
                                     <div className="font-semibold text-sm text-white leading-tight truncate">
                                       {cfg.name}
                                     </div>
-                                    <div className="text-[11px] font-mono text-slate-400">
+                                    <div className="text-[11px] font-mono text-[#9a927d]">
                                       {placementLabel} · Limit {cfg.limit} · ${cfg.cost}
                                     </div>
                                   </div>
@@ -2045,17 +2133,17 @@ export default function App() {
                                 <span
                                   className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-semibold shrink-0 ${
                                     isAmber
-                                      ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
-                                      : 'bg-rose-500/15 border-rose-400/45 text-rose-200'
+                                      ? 'bg-[#d99026]/15 border-[#d99026]/45 text-[#e8c682]'
+                                      : 'bg-[#9e2a24]/15 border-[#9e2a24]/45 text-[#e8b0ac]'
                                   }`}
                                 >
                                   {entry.badge}
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-300 leading-relaxed flex-1">
+                              <p className="text-xs text-[#c9c0a8] leading-relaxed flex-1">
                                 {entry.tagline}
                               </p>
-                              <div className="w-full py-1.5 px-2.5 rounded-md bg-slate-900/90 border border-slate-700/80 text-center text-[11px] font-mono text-slate-300">
+                              <div className="w-full py-1.5 px-2.5 rounded-[2px] bg-[#1a1f19]/90 border border-[#4c564e]/80 text-center text-[11px] font-mono text-[#c9c0a8]">
                                 {entry.unlockRequirement}
                               </div>
                             </div>
@@ -2078,15 +2166,15 @@ export default function App() {
                     >
                       Special Events
                     </h2>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-xs text-[#9a927d] mt-1">
                       Unlisted bio-hazard operations outside the official Challenge ladder · Farm rare fabrication materials
                     </p>
                   </div>
                   <button
                     onClick={() => setLobbyTab('fabrication')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-sky-200 text-xs font-semibold cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#5f7863]/15 hover:bg-[#5f7863]/25 border border-[#6f8672]/45 text-[#b6c9b4] text-xs font-semibold cursor-pointer transition-colors"
                   >
-                    <Flame className="w-3.5 h-3.5 text-sky-400" />
+                    <Flame className="w-3.5 h-3.5 text-[#b6c9b4]" />
                     Open Fabrication Forge
                   </button>
                 </div>
@@ -2099,40 +2187,40 @@ export default function App() {
                     profile.earnedBadges?.includes(NIGHTMARE_CONQUEROR_BADGE_ID) ||
                     profile.unlockedTowers.includes('harvester');
                   return (
-                    <div className="rounded-xl bg-gradient-to-br from-[#1d0b10] via-[#140e12] to-[#0d0e13] border border-rose-500/55 p-5 md:p-6 shadow-xl space-y-4">
+                    <div className="rounded-[2px] bg-gradient-to-br from-[#2a1917] via-[#1f1916] to-[#161613] border border-[#9e2a24]/55 p-5 md:p-6 shadow-xl space-y-4">
                       <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                         <div className="space-y-1.5 max-w-2xl">
                           <div className="flex flex-wrap items-center gap-2.5">
-                            <Skull className="w-6 h-6 text-rose-400 shrink-0" />
+                            <Skull className="w-6 h-6 text-[#d96963] shrink-0" />
                             <h3
                               className="text-2xl md:text-3xl font-bold tracking-tight text-white leading-none"
                               style={{ fontFamily: 'var(--font-display)' }}
                             >
                               Nightmare Campaign
                             </h3>
-                            <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/55 text-rose-200 font-mono text-[10px] font-semibold">
+                            <span className="px-2 py-0.5 rounded bg-[#9e2a24]/20 border border-[#9e2a24]/55 text-[#e8b0ac] font-mono text-[10px] font-semibold">
                               4 CHAPTERS · SEQUENTIAL
                             </span>
-                            <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/45 text-amber-200 font-mono text-[10px] font-semibold">
+                            <span className="px-2 py-0.5 rounded bg-[#d99026]/15 border border-[#d99026]/45 text-[#e8c682] font-mono text-[10px] font-semibold">
                               UNLOCKS HARVESTER
                             </span>
                             {harvesterEarned && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 font-mono text-[10px] font-semibold">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#5f7d43]/20 border border-[#7c9e59]/60 text-[#bfd9a0] font-mono text-[10px] font-semibold">
                                 <Check className="w-3 h-3" />
                                 HARVESTER UNLOCKED
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-slate-300 leading-relaxed">
-                            Conquer all four Nightmare chapters in order — each operation stacks harsher enemy modifiers and fewer supplies. Clear Chapter IV to claim the <span className="text-amber-200 font-semibold">Harvester</span> tower and the Nightmare Conqueror badge.
+                          <p className="text-xs text-[#c9c0a8] leading-relaxed">
+                            Conquer all four Nightmare chapters in order — each operation stacks harsher enemy modifiers and fewer supplies. Clear Chapter IV to claim the <span className="text-[#e8c682] font-semibold">Harvester</span> tower and the Nightmare Conqueror badge.
                           </p>
                         </div>
-                        <div className="shrink-0 min-w-[170px] rounded-lg bg-[#0d0e13]/90 border border-rose-500/35 px-3.5 py-2.5 space-y-1.5">
+                        <div className="shrink-0 min-w-[170px] rounded-[2px] bg-[#161814]/90 border border-[#9e2a24]/35 px-3.5 py-2.5 space-y-1.5">
                           <div className="flex items-center justify-between text-[11px] font-mono">
-                            <span className="text-slate-400">Progress</span>
-                            <span className="text-rose-200 font-semibold">{clearedCount} / 4 Cleared</span>
+                            <span className="text-[#9a927d]">Progress</span>
+                            <span className="text-[#e8b0ac] font-semibold">{clearedCount} / 4 Cleared</span>
                           </div>
-                          <div className="h-2 rounded-full bg-slate-900 border border-slate-700/80 overflow-hidden">
+                          <div className="h-2 rounded-full bg-[#1a1f19] border border-[#4c564e]/80 overflow-hidden">
                             <div
                               className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-300"
                               style={{ width: `${(clearedCount / 4) * 100}%` }}
@@ -2149,17 +2237,17 @@ export default function App() {
                           return (
                             <div
                               key={`nm-ch-${ch.chapter}`}
-                              className={`rounded-lg border p-3.5 flex flex-col gap-2.5 transition-colors ${
+                              className={`rounded-[2px] border p-3.5 flex flex-col gap-2.5 transition-colors ${
                                 isCleared
-                                  ? 'bg-[#101815] border-emerald-500/45'
+                                  ? 'bg-[#101815] border-[#7c9e59]/45'
                                   : isUnlocked
-                                  ? 'bg-[#181014] border-rose-500/50'
-                                  : 'bg-[#101116] border-slate-800/90 opacity-75'
+                                  ? 'bg-[#181014] border-[#9e2a24]/50'
+                                  : 'bg-[#101116] border-[#343b35]/90 opacity-75'
                               }`}
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div>
-                                  <div className="text-[10px] font-mono uppercase tracking-wider text-rose-300/90">
+                                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#d96963]/90">
                                     Chapter {ch.roman}
                                   </div>
                                   <div className="text-sm font-bold text-white leading-tight mt-0.5">
@@ -2167,39 +2255,39 @@ export default function App() {
                                   </div>
                                 </div>
                                 {isCleared ? (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-mono text-[10px] font-semibold shrink-0">
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#5f7d43]/20 border border-[#7c9e59]/50 text-[#bfd9a0] font-mono text-[10px] font-semibold shrink-0">
                                     <Check className="w-3 h-3" />
                                     Cleared
                                   </span>
                                 ) : isUnlocked ? (
-                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-200 font-mono text-[10px] font-semibold shrink-0">
+                                  <span className="px-1.5 py-0.5 rounded bg-[#9e2a24]/20 border border-[#9e2a24]/50 text-[#e8b0ac] font-mono text-[10px] font-semibold shrink-0">
                                     Active
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-400 font-mono text-[10px] font-semibold shrink-0">
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#282f28] border border-[#4c564e] text-[#9a927d] font-mono text-[10px] font-semibold shrink-0">
                                     <Lock className="w-2.5 h-2.5" />
                                     Locked
                                   </span>
                                 )}
                               </div>
 
-                              <p className="text-[11px] text-slate-300 leading-relaxed flex-1">
+                              <p className="text-[11px] text-[#c9c0a8] leading-relaxed flex-1">
                                 {ch.subtitle}
                               </p>
 
-                              <div className="rounded bg-[#0b0d12]/90 border border-slate-800/90 px-2.5 py-1.5 space-y-1 text-[10px] font-mono">
-                                <div className="flex items-center justify-between text-slate-300">
+                              <div className="rounded bg-[#141612]/90 border border-[#343b35]/90 px-2.5 py-1.5 space-y-1 text-[10px] font-mono">
+                                <div className="flex items-center justify-between text-[#c9c0a8]">
                                   <span>{mapName}</span>
-                                  <span className="text-slate-400">{ch.waveCount} Waves</span>
+                                  <span className="text-[#9a927d]">{ch.waveCount} Waves</span>
                                 </div>
-                                <div className="text-rose-300 font-semibold">{ch.modifierName}</div>
-                                <div className="text-slate-400 leading-snug">{ch.modifierSummary}</div>
-                                <div className="flex items-center justify-between pt-0.5 border-t border-slate-800/80 text-amber-200">
+                                <div className="text-[#d96963] font-semibold">{ch.modifierName}</div>
+                                <div className="text-[#9a927d] leading-snug">{ch.modifierSummary}</div>
+                                <div className="flex items-center justify-between pt-0.5 border-t border-[#343b35]/80 text-[#e8c682]">
                                   <span>+{ch.rewardCredits.toLocaleString()} CR</span>
                                   {ch.unlocksHarvester ? (
-                                    <span className="text-amber-300 font-semibold">+ HARVESTER</span>
+                                    <span className="text-[#f0ad42] font-semibold">+ HARVESTER</span>
                                   ) : (
-                                    <span className="text-slate-500">HP {ch.baseHp} · ${ch.startCash}</span>
+                                    <span className="text-[#7d7868]">HP {ch.baseHp} · ${ch.startCash}</span>
                                   )}
                                 </div>
                               </div>
@@ -2207,12 +2295,12 @@ export default function App() {
                               <button
                                 onClick={() => engineRef.current?.startNightmareChapter(ch.chapter)}
                                 disabled={!isUnlocked}
-                                className={`w-full py-1.5 px-3 rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                                className={`w-full py-1.5 px-3 rounded-[2px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                                   !isUnlocked
-                                    ? 'bg-slate-800/90 border border-slate-700 text-slate-500 cursor-not-allowed'
+                                    ? 'bg-[#282f28]/90 border border-[#4c564e] text-[#7d7868] cursor-not-allowed'
                                     : isCleared
-                                    ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 cursor-pointer'
-                                    : 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'
+                                    ? 'bg-[#5f7d43]/20 hover:bg-[#5f7d43]/30 border border-[#7c9e59]/50 text-[#bfd9a0] cursor-pointer'
+                                    : 'bg-[#9e2a24] hover:bg-[#9e2a24] text-white cursor-pointer'
                                 }`}
                               >
                                 {!isUnlocked ? (
@@ -2236,7 +2324,7 @@ export default function App() {
                 })()}
 
                 {/* Featured Special Event: The Detour (Unlocks Meltdown) */}
-                <div className="rounded-xl bg-gradient-to-br from-[#23100b] via-[#19110e] to-[#0f1014] border border-orange-500/55 p-5 md:p-6 shadow-xl space-y-5">
+                <div className="rounded-[2px] bg-gradient-to-br from-[#23100b] via-[#19110e] to-[#0f1014] border border-orange-500/55 p-5 md:p-6 shadow-xl space-y-5">
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div className="space-y-2 max-w-2xl">
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -2250,26 +2338,26 @@ export default function App() {
                         <span className="px-2 py-0.5 rounded bg-orange-500/20 border border-orange-400/55 text-orange-200 font-mono text-[10px] font-semibold">
                           12 WAVES · HOT PLANET
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/45 text-cyan-200 font-mono text-[10px] font-semibold">
+                        <span className="px-2 py-0.5 rounded bg-[#c2ac7c]/15 border border-[#9a8458]/45 text-[#c2ac7c] font-mono text-[10px] font-semibold">
                           UNLOCKS MELTDOWN
                         </span>
                         {profile.earnedBadges?.includes(DETOUR_SURVIVOR_BADGE_ID) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 font-mono text-[10px] font-semibold">
-                            <Award className="w-3 h-3 text-emerald-300" />
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#5f7d43]/20 border border-[#7c9e59]/60 text-[#bfd9a0] font-mono text-[10px] font-semibold">
+                            <Award className="w-3 h-3 text-[#9ec278]" />
                             MELTDOWN UNLOCKED
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-slate-200 leading-relaxed">
+                      <p className="text-sm text-[#dfd8c4] leading-relaxed">
                         Crash-landed on an uncharted volcanic world with monsters charging down <strong className="text-orange-200">one giant corridor three at a time</strong>.
-                        Only your <strong className="text-amber-300">first 3 equipped towers</strong> ({profile.equippedTowers.slice(0, 3).map((t) => TOWER_CONFIGS[t].name).join(', ')}) are available. Maintain <strong className="text-cyan-300">Oxygen</strong> &amp; <strong className="text-orange-300">Thermals</strong> while repairing the shipping vessel to 100% to launch home and unlock <strong className="text-amber-300">MELTDOWN</strong>.
+                        Only your <strong className="text-[#f0ad42]">first 3 equipped towers</strong> ({profile.equippedTowers.slice(0, 3).map((t) => TOWER_CONFIGS[t].name).join(', ')}) are available. Maintain <strong className="text-[#c2ac7c]">Oxygen</strong> &amp; <strong className="text-orange-300">Thermals</strong> while repairing the shipping vessel to 100% to launch home and unlock <strong className="text-[#f0ad42]">MELTDOWN</strong>.
                       </p>
                     </div>
 
                     <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
                       <button
                         onClick={() => engineRef.current?.startTheDetour()}
-                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-orange-500 hover:bg-orange-400 text-slate-950 text-sm font-bold cursor-pointer transition-colors shadow-lg"
+                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-orange-500 hover:bg-orange-400 text-[#16140f] text-sm font-bold cursor-pointer transition-colors shadow-lg"
                       >
                         <Flame className="w-4 h-4" />
                         Launch The Detour
@@ -2281,79 +2369,79 @@ export default function App() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-                    <div className="p-3 rounded-lg bg-[#140b08]/90 border border-orange-500/25">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1">
+                    <div className="p-3 rounded-[2px] bg-[#140b08]/90 border border-orange-500/25">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#9a927d] mb-1">
                         Allowed Loadout
                       </div>
                       <div className="font-semibold text-white">First 3 Equipped</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                      <div className="text-[11px] text-[#9a927d] mt-0.5 truncate">
                         {profile.equippedTowers.slice(0, 3).map((t) => TOWER_CONFIGS[t].name).join(', ')}
                       </div>
                     </div>
-                    <div className="p-3 rounded-lg bg-[#140b08]/90 border border-cyan-500/30">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300/80 mb-1">
+                    <div className="p-3 rounded-[2px] bg-[#140b08]/90 border border-[#9a8458]/30">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#c2ac7c]/80 mb-1">
                         Survival Systems
                       </div>
-                      <div className="font-semibold text-cyan-200">Oxygen &amp; Thermals</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">Refill O₂ &amp; vent heat surges</div>
+                      <div className="font-semibold text-[#c2ac7c]">Oxygen &amp; Thermals</div>
+                      <div className="text-[11px] text-[#9a927d] mt-0.5">Refill O₂ &amp; vent heat surges</div>
                     </div>
-                    <div className="p-3 rounded-lg bg-[#140b08]/90 border border-rose-500/30">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-rose-300/80 mb-1">
+                    <div className="p-3 rounded-[2px] bg-[#140b08]/90 border border-[#9e2a24]/30">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#d96963]/80 mb-1">
                         Crash Corridor
                       </div>
-                      <div className="font-semibold text-rose-200">3 Enemies at Once</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">1 giant breach path + coolant pool</div>
+                      <div className="font-semibold text-[#e8b0ac]">3 Enemies at Once</div>
+                      <div className="text-[11px] text-[#9a927d] mt-0.5">1 giant breach path + coolant pool</div>
                     </div>
-                    <div className="p-3 rounded-lg bg-[#140b08]/90 border border-amber-500/30">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300/80 mb-1">
+                    <div className="p-3 rounded-[2px] bg-[#140b08]/90 border border-[#d99026]/30">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#f0ad42]/80 mb-1">
                         Event Reward
                       </div>
-                      <div className="font-semibold text-amber-200">MELTDOWN Tower</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">Repair ship to 100% &amp; clear boss</div>
+                      <div className="font-semibold text-[#e8c682]">MELTDOWN Tower</div>
+                      <div className="text-[11px] text-[#9a927d] mt-0.5">Repair ship to 100% &amp; clear boss</div>
                     </div>
                   </div>
                 </div>
 
                 {/* Featured Special Event: Project Mire */}
-                <div className="rounded-xl bg-gradient-to-br from-[#0c1a15] via-[#0e1513] to-[#0a1216] border border-emerald-500/50 p-5 md:p-6 shadow-xl space-y-5">
+                <div className="rounded-[2px] bg-gradient-to-br from-[#0c1a15] via-[#0e1513] to-[#0a1216] border border-[#7c9e59]/50 p-5 md:p-6 shadow-xl space-y-5">
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div className="space-y-2 max-w-2xl">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <Droplets className="w-6 h-6 text-emerald-400 shrink-0" />
+                        <Droplets className="w-6 h-6 text-[#9ec278] shrink-0" />
                         <h3
                           className="text-3xl font-bold tracking-tight text-white leading-none"
                           style={{ fontFamily: 'var(--font-display)' }}
                         >
                           Project Mire
                         </h3>
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-mono text-[10px] font-semibold">
+                        <span className="px-2 py-0.5 rounded bg-[#5f7d43]/20 border border-[#7c9e59]/50 text-[#bfd9a0] font-mono text-[10px] font-semibold">
                           25 WAVES
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/45 text-cyan-200 font-mono text-[10px] font-semibold">
+                        <span className="px-2 py-0.5 rounded bg-[#c2ac7c]/15 border border-[#9a8458]/45 text-[#c2ac7c] font-mono text-[10px] font-semibold">
                           SUBMERSION EVENT
                         </span>
                         {profile.earnedBadges?.includes(MIRE_PURIST_BADGE_ID) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-200 font-mono text-[10px] font-semibold">
-                            <Award className="w-3 h-3 text-amber-300" />
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#d99026]/20 border border-[#d99026]/60 text-[#e8c682] font-mono text-[10px] font-semibold">
+                            <Award className="w-3 h-3 text-[#f0ad42]" />
                             MIRE PURIST BADGE
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-slate-200 leading-relaxed">
+                      <p className="text-sm text-[#dfd8c4] leading-relaxed">
                         A failed containment experiment unleashed fast, high-HP radioactive swamp monsters across the canyon.
-                        Deploy <strong className="text-white">any towers in your loadout</strong> to survive the flood and collect fabrication drops from fallen bosses — check each material inside the <strong className="text-sky-300">Fabrication Forge</strong> for drop details.
+                        Deploy <strong className="text-white">any towers in your loadout</strong> to survive the flood and collect fabrication drops from fallen bosses — check each material inside the <strong className="text-[#b6c9b4]">Fabrication Forge</strong> for drop details.
                       </p>
                     </div>
 
                     <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
                       <button
                         onClick={() => engineRef.current?.startProjectMire()}
-                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold cursor-pointer transition-colors shadow-lg"
+                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-[#5f7d43] hover:bg-emerald-400 text-[#16140f] text-sm font-bold cursor-pointer transition-colors shadow-lg"
                       >
                         <Waves className="w-4 h-4" />
                         Deploy Project Mire
                       </button>
-                      <span className="text-[11px] font-mono text-emerald-300/90 text-center sm:text-right">
+                      <span className="text-[11px] font-mono text-[#9ec278]/90 text-center sm:text-right">
                         Desert Insurgent Base · High Cliff Density
                       </span>
                     </div>
@@ -2361,37 +2449,37 @@ export default function App() {
 
                   {/* Key Event Rules */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-                    <div className="p-3 rounded-lg bg-[#080f0d]/90 border border-lime-500/40">
+                    <div className="p-3 rounded-[2px] bg-[#080f0d]/90 border border-lime-500/40">
                       <div className="text-[10px] font-mono uppercase tracking-wider text-lime-300/90 mb-1">
                         Completion Reward
                       </div>
                       <div className="font-semibold text-lime-200">
                         {profile.unlockedTowers.includes('marksman') ? 'Marksman Unlocked ✓' : 'Marksman Tower'}
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">Sniper → Laser → Nuclear Sniper</div>
+                      <div className="text-[11px] text-[#9a927d] mt-0.5">Sniper → Laser → Nuclear Sniper</div>
                     </div>
-                    <div className="p-3 rounded-lg bg-[#080f0d]/90 border border-cyan-500/30">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300/80 mb-1">
+                    <div className="p-3 rounded-[2px] bg-[#080f0d]/90 border border-[#9a8458]/30">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#c2ac7c]/80 mb-1">
                         Wave 18 Hazard
                       </div>
-                      <div className="font-semibold text-cyan-200">Full Map Submersion</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">Cliff-only defenses online</div>
+                      <div className="font-semibold text-[#c2ac7c]">Full Map Submersion</div>
+                      <div className="text-[11px] text-[#9a927d] mt-0.5">Cliff-only defenses online</div>
                     </div>
-                    <div className="p-3 rounded-lg bg-[#080f0d]/90 border border-rose-500/30">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-rose-300/80 mb-1">
+                    <div className="p-3 rounded-[2px] bg-[#080f0d]/90 border border-[#9e2a24]/30">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#d96963]/80 mb-1">
                         Boss Threat
                       </div>
-                      <div className="font-semibold text-rose-200">Ranged Base Siege</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">Buy Base Shields (Lv.1–3)</div>
+                      <div className="font-semibold text-[#e8b0ac]">Ranged Base Siege</div>
+                      <div className="text-[11px] text-[#9a927d] mt-0.5">Buy Base Shields (Lv.1–3)</div>
                     </div>
-                    <div className="p-3 rounded-lg bg-[#080f0d]/90 border border-amber-500/30">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300/80 mb-1">
+                    <div className="p-3 rounded-[2px] bg-[#080f0d]/90 border border-[#d99026]/30">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#f0ad42]/80 mb-1">
                         Hidden Challenge
                       </div>
-                      <div className="font-semibold text-amber-200">
+                      <div className="font-semibold text-[#e8c682]">
                         {profile.earnedBadges?.includes(MIRE_PURIST_BADGE_ID) ? 'Mire Purist Earned ✓' : 'Classified Commendation'}
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-[#9a927d] mt-0.5">
                         {profile.earnedBadges?.includes(MIRE_PURIST_BADGE_ID)
                           ? 'Recon Sniper solo clear'
                           : 'Rumor: a lone sharpshooter leaves no trace'}
@@ -2401,7 +2489,7 @@ export default function App() {
 
                   {/* Bio-Experiment Enemy Roster */}
                   <div>
-                    <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-300/90 mb-2">
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-[#9ec278]/90 mb-2">
                       Hostile Bio-Experiment Specimens
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
@@ -2410,25 +2498,25 @@ export default function App() {
                         return (
                           <div
                             key={eId}
-                            className={`p-2.5 rounded-lg border text-xs ${
+                            className={`p-2.5 rounded-[2px] border text-xs ${
                               st.isBoss
-                                ? 'bg-rose-950/30 border-rose-500/45'
-                                : 'bg-[#080f0d]/85 border-slate-800'
+                                ? 'bg-[#261413]/30 border-[#9e2a24]/45'
+                                : 'bg-[#080f0d]/85 border-[#343b35]'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1 mb-1">
-                              <span className={`font-semibold truncate ${st.isBoss ? 'text-rose-200' : 'text-white'}`}>
+                              <span className={`font-semibold truncate ${st.isBoss ? 'text-[#e8b0ac]' : 'text-white'}`}>
                                 {st.name}
                               </span>
                               {st.isBoss && (
-                                <Skull className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                                <Skull className="w-3.5 h-3.5 text-[#d96963] shrink-0" />
                               )}
                             </div>
-                            <div className="font-mono text-[10px] text-slate-300 tabular-nums space-y-0.5">
+                            <div className="font-mono text-[10px] text-[#c9c0a8] tabular-nums space-y-0.5">
                               <div>HP {st.hp.toLocaleString()} · SPD {st.speed.toFixed(1)}</div>
-                              <div className="flex flex-wrap gap-x-2 text-emerald-300/90">
+                              <div className="flex flex-wrap gap-x-2 text-[#9ec278]/90">
                                 {st.radioactiveResist ? <span>Rad Resist</span> : null}
-                                {st.canShootBase ? <span className="text-rose-300">Base Siege</span> : null}
+                                {st.canShootBase ? <span className="text-[#d96963]">Base Siege</span> : null}
                               </div>
                             </div>
                           </div>
@@ -2438,22 +2526,22 @@ export default function App() {
                   </div>
 
                   {/* Material Drops Inventory Strip */}
-                  <div className="pt-3 border-t border-emerald-500/20 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="pt-3 border-t border-[#7c9e59]/20 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums">
-                      <span className="text-slate-400">Your Materials:</span>
-                      <span className="text-emerald-300">
+                      <span className="text-[#9a927d]">Your Materials:</span>
+                      <span className="text-[#9ec278]">
                         Mutagen: {profile.materials?.mutagen_core ?? 0}
                       </span>
-                      <span className="text-sky-300">
+                      <span className="text-[#b6c9b4]">
                         Recon Chip: {profile.materials?.recon_chip ?? 0}
                       </span>
-                      <span className="text-amber-300">
+                      <span className="text-[#f0ad42]">
                         Iron Alloy: {profile.materials?.iron_core ?? 0}
                       </span>
                     </div>
                     <button
                       onClick={() => setLobbyTab('fabrication')}
-                      className="text-[11px] font-semibold text-sky-300 hover:text-sky-200 underline underline-offset-2 cursor-pointer"
+                      className="text-[11px] font-semibold text-[#b6c9b4] hover:text-[#b6c9b4] underline underline-offset-2 cursor-pointer"
                     >
                       Inspect sources in Fabrication Forge
                     </button>
@@ -2461,45 +2549,45 @@ export default function App() {
                 </div>
 
                 {/* Featured Challenge Event: Harbor Leviathan */}
-                <div className="rounded-xl bg-gradient-to-br from-[#081524] via-[#0c1420] to-[#0a1a28] border border-sky-500/50 p-5 md:p-6 shadow-xl space-y-4">
+                <div className="rounded-[2px] bg-gradient-to-br from-[#081524] via-[#0c1420] to-[#0a1a28] border border-[#6f8672]/50 p-5 md:p-6 shadow-xl space-y-4">
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div className="space-y-2 max-w-2xl">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <Waves className="w-6 h-6 text-sky-400 shrink-0" />
+                        <Waves className="w-6 h-6 text-[#b6c9b4] shrink-0" />
                         <h3
                           className="text-3xl font-bold tracking-tight text-white leading-none"
                           style={{ fontFamily: 'var(--font-display)' }}
                         >
                           Harbor Leviathan
                         </h3>
-                        <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 font-mono text-[10px] font-semibold">
+                        <span className="px-2 py-0.5 rounded bg-[#5f7863]/20 border border-[#6f8672]/50 text-[#b6c9b4] font-mono text-[10px] font-semibold">
                           10 WAVES
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 font-mono text-[10px] font-semibold">
+                        <span className="px-2 py-0.5 rounded bg-[#d99026]/20 border border-[#d99026]/50 text-[#e8c682] font-mono text-[10px] font-semibold">
                           CHALLENGE BOSS
                         </span>
                         {profile.earnedBadges?.includes(HARBOR_LEVIATHAN_BADGE_ID) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 font-mono text-[10px] font-semibold">
-                            <Award className="w-3 h-3 text-emerald-300" />
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#5f7d43]/20 border border-[#7c9e59]/60 text-[#bfd9a0] font-mono text-[10px] font-semibold">
+                            <Award className="w-3 h-3 text-[#9ec278]" />
                             LEVIATHAN UNLOCKED
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-slate-200 leading-relaxed">
-                        Defend the shipping dock and defeat the <strong className="text-sky-300">Abyssal Leviathan</strong> dreadnought boss.
-                        Clearing this event permanently unlocks the one-path <strong className="text-amber-300">LEVIATHAN</strong> tower — switchable between{' '}
-                        <strong className="text-cyan-300">Water</strong> (freeze &amp; 2× vs fire), <strong className="text-orange-300">Fire</strong> (burn &amp; defense melt), and <strong className="text-slate-200">Metal</strong> (pure DPS) modes.
+                      <p className="text-sm text-[#dfd8c4] leading-relaxed">
+                        Defend the shipping dock and defeat the <strong className="text-[#b6c9b4]">Abyssal Leviathan</strong> dreadnought boss.
+                        Clearing this event permanently unlocks the one-path <strong className="text-[#f0ad42]">LEVIATHAN</strong> tower — switchable between{' '}
+                        <strong className="text-[#c2ac7c]">Water</strong> (freeze &amp; 2× vs fire), <strong className="text-orange-300">Fire</strong> (burn &amp; defense melt), and <strong className="text-[#dfd8c4]">Metal</strong> (pure DPS) modes.
                       </p>
                     </div>
                     <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
                       <button
                         onClick={() => engineRef.current?.startHarborLeviathan()}
-                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-sm font-bold cursor-pointer transition-colors shadow-lg"
+                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-[#5f7863] hover:bg-[#7f9680] text-[#16140f] text-sm font-bold cursor-pointer transition-colors shadow-lg"
                       >
                         <Anchor className="w-4 h-4" />
                         Deploy Harbor Leviathan
                       </button>
-                      <span className="text-[11px] font-mono text-sky-300/90 text-center sm:text-right">
+                      <span className="text-[11px] font-mono text-[#b6c9b4]/90 text-center sm:text-right">
                         Harbor Dock · +1,200 CR Clear Bonus
                       </span>
                     </div>
@@ -2507,58 +2595,58 @@ export default function App() {
                 </div>
 
                 {/* Secret Challenge: The Missing Cave (Void Miner Unlock + Savior Cutscene) */}
-                <div className="rounded-xl bg-[#160f1e] border border-fuchsia-500/45 p-4 md:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="rounded-[2px] bg-[#160f1e] border border-[#8a7654]/45 p-4 md:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Zap className="w-5 h-5 text-fuchsia-400" />
+                      <Zap className="w-5 h-5 text-[#d4be94]" />
                       <span className="text-lg font-bold text-white">Missing Cave Anomaly</span>
-                      <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200 font-mono text-[10px] font-semibold">
+                      <span className="px-2 py-0.5 rounded bg-[#7c6848]/20 border border-[#8a7654]/50 text-[#d4be94] font-mono text-[10px] font-semibold">
                         NIGHTMARE CH. I · 3× ENEMIES
                       </span>
                       {profile.earnedBadges?.includes(VOID_SAVIOR_BADGE_ID) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 font-mono text-[10px] font-semibold">
-                          <Award className="w-3 h-3 text-emerald-300" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#5f7d43]/20 border border-[#7c9e59]/60 text-[#bfd9a0] font-mono text-[10px] font-semibold">
+                          <Award className="w-3 h-3 text-[#9ec278]" />
                           VOID MINER UNLOCKED
                         </span>
                       )}
                     </div>
-                    <p className="text-sm text-slate-200 leading-relaxed max-w-2xl">
-                      Deploy to <strong className="text-amber-200">Nightmare Chapter I</strong> (Desert Outpost) and search the north-east ridge to locate the hidden <strong className="text-fuchsia-300">Missing Cave</strong>.
-                      Interact with it to make all enemies <strong className="text-rose-300">3× stronger</strong> — defeat the final boss to witness the <strong className="text-fuchsia-200">Void Miner Savior Cutscene</strong> and unlock <strong className="text-fuchsia-300">VOIDMINER</strong>.
+                    <p className="text-sm text-[#dfd8c4] leading-relaxed max-w-2xl">
+                      Deploy to <strong className="text-[#e8c682]">Nightmare Chapter I</strong> (Desert Outpost) and search the north-east ridge to locate the hidden <strong className="text-[#d4be94]">Missing Cave</strong>.
+                      Interact with it to make all enemies <strong className="text-[#d96963]">3× stronger</strong> — defeat the final boss to witness the <strong className="text-[#d4be94]">Void Miner Savior Cutscene</strong> and unlock <strong className="text-[#d4be94]">VOIDMINER</strong>.
                     </p>
                   </div>
                   <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
                     <button
                       onClick={() => engineRef.current?.startVoidCaveChallenge()}
-                      className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-fuchsia-500 hover:bg-fuchsia-400 text-slate-950 text-sm font-bold cursor-pointer transition-colors shadow-lg"
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-[#7c6848] hover:bg-[#7c6848] text-[#16140f] text-sm font-bold cursor-pointer transition-colors shadow-lg"
                     >
                       <Radar className="w-4 h-4" />
                       Hunt the Missing Cave
                     </button>
-                    <span className="text-[11px] font-mono text-fuchsia-300/90 text-center sm:text-right">
+                    <span className="text-[11px] font-mono text-[#d4be94]/90 text-center sm:text-right">
                       Nightmare Chapter I · +1,000 CR &amp; Void Savior Badge
                     </span>
                   </div>
                 </div>
 
                 {/* Scrapyard Unlock Callout */}
-                <div className="rounded-xl bg-[#18150f] border border-amber-500/40 p-4 md:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="rounded-[2px] bg-[#18150f] border border-[#d99026]/40 p-4 md:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Wrench className="w-5 h-5 text-amber-400" />
+                      <Wrench className="w-5 h-5 text-[#f0ad42]" />
                       <span className="text-lg font-bold text-white">Scrapyard Unlock Operation</span>
-                      <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 font-mono text-[10px] font-semibold">
+                      <span className="px-2 py-0.5 rounded bg-[#d99026]/20 border border-[#d99026]/50 text-[#e8c682] font-mono text-[10px] font-semibold">
                         TWO-LANE · TIGHT CLEARANCE
                       </span>
                       {profile.earnedBadges?.includes(SCRAPYARD_ELITE_BADGE_ID) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 font-mono text-[10px] font-semibold">
-                          <Award className="w-3 h-3 text-emerald-300" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#5f7d43]/20 border border-[#7c9e59]/60 text-[#bfd9a0] font-mono text-[10px] font-semibold">
+                          <Award className="w-3 h-3 text-[#9ec278]" />
                           SCRAPYARD UNLOCKED
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-300">
-                      Beat <strong className="text-violet-300">Elite</strong> (or Expert) difficulty on <strong className="text-white">Scrapyard Junction</strong> — a cramped two-lane map with little to no placement clearance — to unlock the one-path <strong className="text-amber-300">SCRAPYARD</strong> vehicle spawner tower.
+                    <p className="text-xs text-[#c9c0a8]">
+                      Beat <strong className="text-[#d4be94]">Elite</strong> (or Expert) difficulty on <strong className="text-white">Scrapyard Junction</strong> — a cramped two-lane map with little to no placement clearance — to unlock the one-path <strong className="text-[#f0ad42]">SCRAPYARD</strong> vehicle spawner tower.
                     </p>
                   </div>
                   <button
@@ -2568,7 +2656,7 @@ export default function App() {
                       setLobbyTab('deploy');
                       setDeploySubTab('operations');
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-[2px] bg-[#d99026]/20 hover:bg-[#d99026]/30 border border-[#d99026]/60 text-[#e8c682] text-xs font-semibold cursor-pointer shrink-0 transition-colors"
                   >
                     Go to Scrapyard Junction
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -2576,17 +2664,17 @@ export default function App() {
                 </div>
 
                 {/* Nightmare Campaign Callout (Unlocks Harvester) */}
-                <div className="rounded-xl bg-gradient-to-r from-[#1d0b10] via-[#150e13] to-[#0e1015] border border-rose-500/45 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="rounded-[2px] bg-gradient-to-r from-[#1d0b10] via-[#150e13] to-[#0e1015] border border-[#9e2a24]/45 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Skull className="w-4 h-4 text-rose-400 shrink-0" />
+                      <Skull className="w-4 h-4 text-[#d96963] shrink-0" />
                       <span className="text-sm font-bold text-white">Nightmare Campaign · 4 Sequential Chapters</span>
-                      <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/45 text-amber-200 font-mono text-[10px] font-semibold">
+                      <span className="px-2 py-0.5 rounded bg-[#d99026]/15 border border-[#d99026]/45 text-[#e8c682] font-mono text-[10px] font-semibold">
                         UNLOCKS HARVESTER
                       </span>
                     </div>
-                    <p className="text-xs text-slate-300">
-                      Clear Chapters I → IV in order ({(profile.completedNightmareChapters ?? []).length}/4 cleared) to unlock the <span className="text-amber-200 font-semibold">Harvester</span> tower.
+                    <p className="text-xs text-[#c9c0a8]">
+                      Clear Chapters I → IV in order ({(profile.completedNightmareChapters ?? []).length}/4 cleared) to unlock the <span className="text-[#e8c682] font-semibold">Harvester</span> tower.
                     </p>
                   </div>
                   <button
@@ -2594,7 +2682,7 @@ export default function App() {
                       setLobbyTab('deploy');
                       setDeploySubTab('events');
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[2px] bg-[#9e2a24] hover:bg-[#9e2a24] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
                   >
                     Open Nightmare Chapters
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -2610,10 +2698,10 @@ export default function App() {
                     return (
                       <div
                         key={`challenge-locked-${entry.type}`}
-                        className={`rounded-xl border p-4 flex flex-col gap-2 opacity-90 ${
+                        className={`rounded-[2px] border p-4 flex flex-col gap-2 opacity-90 ${
                           isAmber
-                            ? 'bg-[#17130e] border-amber-500/35'
-                            : 'bg-[#191014] border-rose-500/35'
+                            ? 'bg-[#17130e] border-[#d99026]/35'
+                            : 'bg-[#191014] border-[#9e2a24]/35'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -2624,17 +2712,17 @@ export default function App() {
                           <span
                             className={`px-2 py-0.5 rounded border font-mono text-[10px] font-semibold ${
                               isAmber
-                                ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
-                                : 'bg-rose-500/15 border-rose-400/45 text-rose-200'
+                                ? 'bg-[#d99026]/15 border-[#d99026]/45 text-[#e8c682]'
+                                : 'bg-[#9e2a24]/15 border-[#9e2a24]/45 text-[#e8b0ac]'
                             }`}
                           >
                             UNOBTAINABLE
                           </span>
                         </div>
-                        <div className="text-xs font-semibold text-slate-200">
+                        <div className="text-xs font-semibold text-[#dfd8c4]">
                           {entry.badge} · {entry.unlockTitle}
                         </div>
-                        <p className="text-xs text-slate-400 leading-relaxed">
+                        <p className="text-xs text-[#9a927d] leading-relaxed">
                           {entry.unlockRequirement}
                         </p>
                       </div>
@@ -2740,11 +2828,11 @@ export default function App() {
                       >
                         Tower Mastery
                       </h2>
-                      <p className="text-xs text-slate-400 mt-1">
+                      <p className="text-xs text-[#9a927d] mt-1">
                         Rank I boosts Damage · Rank II boosts Damage &amp; Range · Rank III unlocks a unique Special Passive ({liveCount}/{MASTERY_TOWER_ORDER.length} passives tuned so far)
                       </p>
                     </div>
-                    <div className="text-xs font-mono text-amber-300 tabular-nums">
+                    <div className="text-xs font-mono text-[#f0ad42] tabular-nums">
                       Credits: {profile.credits.toLocaleString()} CR
                     </div>
                   </div>
@@ -2763,10 +2851,10 @@ export default function App() {
                           <button
                             key={tType}
                             onClick={() => engineRef.current?.selectMasteryTower(tType)}
-                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] border text-left transition-colors cursor-pointer ${
                               isSel
-                                ? 'bg-amber-500/15 border-amber-400/70 text-white'
-                                : 'bg-[#0c1118] border-slate-800 hover:border-slate-700 text-slate-200'
+                                ? 'bg-[#d99026]/15 border-[#d99026]/70 text-white'
+                                : 'bg-[#161a15] border-[#343b35] hover:border-[#4c564e] text-[#dfd8c4]'
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
@@ -2774,11 +2862,11 @@ export default function App() {
                               <div className="min-w-0">
                                 <div className="text-xs font-bold truncate flex items-center gap-1.5">
                                   <span>{tCfg.name}</span>
-                                  {!owned && <Lock className="w-3 h-3 text-slate-500 shrink-0" />}
+                                  {!owned && <Lock className="w-3 h-3 text-[#7d7868] shrink-0" />}
                                 </div>
-                                <div className="text-[10px] font-mono text-slate-400">
+                                <div className="text-[10px] font-mono text-[#9a927d]">
                                   {tDef.passiveStatus === 'live' ? (
-                                    <span className="text-emerald-400">Passive Live</span>
+                                    <span className="text-[#9ec278]">Passive Live</span>
                                   ) : (
                                     <span>T1–T2 Live · T3 Next</span>
                                   )}
@@ -2787,7 +2875,7 @@ export default function App() {
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
                               {rank > 0 && tDisabled && (
-                                <span className="text-[9px] font-mono font-bold text-rose-400 mr-0.5">OFF</span>
+                                <span className="text-[9px] font-mono font-bold text-[#d96963] mr-0.5">OFF</span>
                               )}
                               {[1, 2, 3].map((s) => (
                                 <Star
@@ -2795,8 +2883,8 @@ export default function App() {
                                   className={`w-3.5 h-3.5 ${
                                     rank >= s
                                       ? tDisabled
-                                        ? 'text-slate-500 fill-slate-500/40'
-                                        : 'text-amber-400 fill-amber-400'
+                                        ? 'text-[#7d7868] fill-slate-500/40'
+                                        : 'text-[#f0ad42] fill-amber-400'
                                       : 'text-slate-700'
                                   }`}
                                 />
@@ -2809,9 +2897,9 @@ export default function App() {
 
                     {/* Right: Selected Tower Mastery Panel */}
                     <div className="lg:col-span-8 space-y-3">
-                      <div className="p-4 rounded-xl bg-[#0c1118] border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                      <div className="p-4 rounded-[2px] bg-[#161a15] border border-[#343b35] flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-3">
-                          <div className="p-2.5 rounded-lg bg-[#161e2a] border border-slate-700">
+                          <div className="p-2.5 rounded-[2px] bg-[#161e2a] border border-[#4c564e]">
                             {towerIcon(selectedM)}
                           </div>
                           <div>
@@ -2822,7 +2910,7 @@ export default function App() {
                               >
                                 {mCfg.name}
                               </h3>
-                              <span className="text-[11px] font-mono font-bold text-amber-300">
+                              <span className="text-[11px] font-mono font-bold text-[#f0ad42]">
                                 RANK {mTier}/3
                               </span>
                               {mUnlocked && mTier > 0 && (
@@ -2830,23 +2918,23 @@ export default function App() {
                                   onClick={() => engineRef.current?.toggleMasteryEnabled(selectedM)}
                                   className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold uppercase cursor-pointer transition-colors ${
                                     mDisabled
-                                      ? 'bg-rose-500/15 border-rose-400/60 text-rose-300 hover:bg-rose-500/25'
-                                      : 'bg-emerald-500/15 border-emerald-400/60 text-emerald-300 hover:bg-emerald-500/25'
+                                      ? 'bg-[#9e2a24]/15 border-[#9e2a24]/60 text-[#d96963] hover:bg-[#9e2a24]/25'
+                                      : 'bg-[#5f7d43]/15 border-[#7c9e59]/60 text-[#9ec278] hover:bg-[#5f7d43]/25'
                                   }`}
                                 >
                                   {mDisabled ? 'Disabled · Enable' : 'Enabled · Disable'}
                                 </button>
                               )}
                             </div>
-                            <div className="text-xs text-slate-400 mt-1">
+                            <div className="text-xs text-[#9a927d] mt-1">
                               {mUnlocked ? (
                                 mTier > 0 ? (
                                   mDisabled ? (
-                                    <span className="text-rose-300">
+                                    <span className="text-[#d96963]">
                                       Mastery disabled — bonuses &amp; passive turned off
                                     </span>
                                   ) : (
-                                    <span className="text-emerald-300">
+                                    <span className="text-[#9ec278]">
                                       Active: {activeParts.join(' · ')}
                                     </span>
                                   )
@@ -2861,11 +2949,11 @@ export default function App() {
                         </div>
                         <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
                           <div>
-                            <div className="text-[10px] text-slate-400 uppercase">Damage</div>
+                            <div className="text-[10px] text-[#9a927d] uppercase">Damage</div>
                             <div className="text-white font-semibold">{mDmg.toLocaleString()}</div>
                           </div>
                           <div>
-                            <div className="text-[10px] text-slate-400 uppercase">Kills</div>
+                            <div className="text-[10px] text-[#9a927d] uppercase">Kills</div>
                             <div className="text-white font-semibold">{mKills.toLocaleString()}</div>
                           </div>
                         </div>
@@ -2884,12 +2972,12 @@ export default function App() {
                           return (
                             <div
                               key={row.tier}
-                              className={`p-4 rounded-xl border ${
+                              className={`p-4 rounded-[2px] border ${
                                 unlockedRank
-                                  ? 'bg-emerald-950/20 border-emerald-500/45'
+                                  ? 'bg-[#1e2618]/20 border-[#7c9e59]/45'
                                   : isNext
-                                  ? 'bg-[#101620] border-amber-500/40'
-                                  : 'bg-[#0b1017] border-slate-800/90 opacity-85'
+                                  ? 'bg-[#101620] border-[#d99026]/40'
+                                  : 'bg-[#151a14] border-[#343b35]/90 opacity-85'
                               }`}
                             >
                               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2898,9 +2986,9 @@ export default function App() {
                                     <Star
                                       className={`w-4 h-4 shrink-0 ${
                                         unlockedRank
-                                          ? 'text-emerald-400 fill-emerald-400'
+                                          ? 'text-[#9ec278] fill-emerald-400'
                                           : isNext
-                                          ? 'text-amber-400'
+                                          ? 'text-[#f0ad42]'
                                           : 'text-slate-600'
                                       }`}
                                     />
@@ -2908,36 +2996,36 @@ export default function App() {
                                     <span
                                       className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${
                                         row.status === 'pending'
-                                          ? 'bg-slate-900 border-slate-700 text-slate-400'
+                                          ? 'bg-[#1a1f19] border-[#4c564e] text-[#9a927d]'
                                           : unlockedRank
-                                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                                          : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                          ? 'bg-[#5f7d43]/15 border-[#7c9e59]/40 text-[#9ec278]'
+                                          : 'bg-[#d99026]/15 border-[#d99026]/40 text-[#f0ad42]'
                                       }`}
                                     >
                                       {row.bonusLabel}
                                     </span>
                                   </div>
-                                  <p className="text-xs text-slate-400">{row.desc}</p>
+                                  <p className="text-xs text-[#9a927d]">{row.desc}</p>
                                 </div>
 
                                 <div className="shrink-0">
                                   {unlockedRank ? (
-                                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
+                                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[2px] bg-[#5f7d43]/15 border border-[#7c9e59]/40 text-[#9ec278] text-xs font-bold">
                                       <Check className="w-3.5 h-3.5" />
                                       UNLOCKED
                                     </span>
                                   ) : row.status === 'pending' ? (
-                                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-400 text-xs font-semibold">
+                                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[2px] bg-[#1a1f19] border border-[#4c564e] text-[#9a927d] text-xs font-semibold">
                                       Next Up
                                     </span>
                                   ) : (
                                     <button
                                       disabled={!canBuy}
                                       onClick={() => engineRef.current?.unlockMasteryTier(selectedM)}
-                                      className={`px-3.5 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                                      className={`px-3.5 py-1.5 rounded-[2px] border text-xs font-bold transition-colors ${
                                         canBuy
-                                          ? 'bg-amber-500 hover:bg-amber-400 border-amber-300 text-slate-950 cursor-pointer'
-                                          : 'bg-[#0b1016] border-slate-800 text-slate-500 cursor-not-allowed'
+                                          ? 'bg-[#d99026] hover:bg-[#f0ad42] border-amber-300 text-[#16140f] cursor-pointer'
+                                          : 'bg-[#0b1016] border-[#343b35] text-[#7d7868] cursor-not-allowed'
                                       }`}
                                     >
                                       {!mUnlocked
@@ -2956,30 +3044,30 @@ export default function App() {
                               {!unlockedRank && row.status === 'live' && (
                                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] font-mono tabular-nums">
                                   <div>
-                                    <div className="flex justify-between text-slate-400 mb-1">
+                                    <div className="flex justify-between text-[#9a927d] mb-1">
                                       <span>Damage Dealt</span>
-                                      <span className={mDmg >= row.reqDmg ? 'text-emerald-300' : 'text-slate-200'}>
+                                      <span className={mDmg >= row.reqDmg ? 'text-[#9ec278]' : 'text-[#dfd8c4]'}>
                                         {Math.min(mDmg, row.reqDmg).toLocaleString()} / {row.reqDmg.toLocaleString()}
                                       </span>
                                     </div>
-                                    <div className="h-1.5 rounded bg-slate-900 overflow-hidden">
+                                    <div className="h-1.5 rounded bg-[#1a1f19] overflow-hidden">
                                       <div
-                                        className={`h-full ${mDmg >= row.reqDmg ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                                        className={`h-full ${mDmg >= row.reqDmg ? 'bg-emerald-400' : 'bg-[#f0ad42]'}`}
                                         style={{ width: `${dmgPct}%` }}
                                       />
                                     </div>
                                   </div>
                                   {row.reqKills > 0 && (
                                     <div>
-                                      <div className="flex justify-between text-slate-400 mb-1">
+                                      <div className="flex justify-between text-[#9a927d] mb-1">
                                         <span>Eliminations</span>
-                                        <span className={mKills >= row.reqKills ? 'text-emerald-300' : 'text-slate-200'}>
+                                        <span className={mKills >= row.reqKills ? 'text-[#9ec278]' : 'text-[#dfd8c4]'}>
                                           {Math.min(mKills, row.reqKills)} / {row.reqKills}
                                         </span>
                                       </div>
-                                      <div className="h-1.5 rounded bg-slate-900 overflow-hidden">
+                                      <div className="h-1.5 rounded bg-[#1a1f19] overflow-hidden">
                                         <div
-                                          className={`h-full ${mKills >= row.reqKills ? 'bg-emerald-400' : 'bg-sky-400'}`}
+                                          className={`h-full ${mKills >= row.reqKills ? 'bg-emerald-400' : 'bg-[#7f9680]'}`}
                                           style={{ width: `${killPct}%` }}
                                         />
                                       </div>
@@ -3000,9 +3088,9 @@ export default function App() {
             {/* TAB: COMMANDER PROFILE */}
             {lobbyTab === 'profile' && (
               <div key="profile" className="lobby-tab-enter space-y-4">
-                <div className="p-4 rounded-lg bg-[#0c1118] border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="p-4 rounded-[2px] bg-[#161a15] border border-[#343b35] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex-1 min-w-0">
-                    <label className="block text-[11px] font-mono tracking-wider text-slate-400 mb-1.5">
+                    <label className="block text-[11px] font-mono tracking-wider text-[#9a927d] mb-1.5">
                       Commander Callsign
                     </label>
                     <div className="flex items-center gap-2">
@@ -3014,11 +3102,11 @@ export default function App() {
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') handleSaveName();
                         }}
-                        className="flex-1 min-w-0 px-3 py-1.5 rounded-md bg-[#171f2b] border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                        className="flex-1 min-w-0 px-3 py-1.5 rounded-[2px] bg-[#222822] border border-[#4c564e] text-sm text-white focus:outline-none focus:border-[#d99026]"
                       />
                       <button
                         onClick={handleSaveName}
-                        className="px-3.5 py-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-[2px] bg-[#d99026] hover:bg-[#f0ad42] text-[#16140f] text-xs font-semibold cursor-pointer"
                       >
                         Save
                       </button>
@@ -3027,13 +3115,13 @@ export default function App() {
                   <div className="sm:w-52 shrink-0">
                     <div className="flex items-center justify-between text-xs mb-1 tabular-nums">
                       <span className="font-semibold text-white">Level {levelInfo.level}</span>
-                      <span className="font-mono text-sky-300">
+                      <span className="font-mono text-[#b6c9b4]">
                         {levelInfo.currentXp} / {levelInfo.nextLevelXp} XP
                       </span>
                     </div>
-                    <div className="w-full h-2 bg-slate-800 rounded-sm overflow-hidden">
+                    <div className="w-full h-2 bg-[#282f28] rounded-sm overflow-hidden">
                       <div
-                        className="h-full bg-sky-400 transition-all duration-200"
+                        className="h-full bg-[#7f9680] transition-all duration-200"
                         style={{
                           width: `${Math.min(100, levelInfo.progress * 100)}%`,
                         }}
@@ -3043,48 +3131,48 @@ export default function App() {
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
-                  <div className="p-3.5 rounded-lg bg-[#171f2b] border border-slate-800">
-                    <div className="text-[11px] text-slate-400 mb-1">Games Played</div>
+                  <div className="p-3.5 rounded-[2px] bg-[#222822] border border-[#343b35]">
+                    <div className="text-[11px] text-[#9a927d] mb-1">Games Played</div>
                     <div className="text-2xl font-mono font-bold text-white">{profile.stats.gamesPlayed}</div>
                   </div>
-                  <div className="p-3.5 rounded-lg bg-[#171f2b] border border-slate-800">
-                    <div className="text-[11px] text-slate-400 mb-1">Victories</div>
-                    <div className="text-2xl font-mono font-bold text-emerald-300">{profile.stats.victories}</div>
+                  <div className="p-3.5 rounded-[2px] bg-[#222822] border border-[#343b35]">
+                    <div className="text-[11px] text-[#9a927d] mb-1">Victories</div>
+                    <div className="text-2xl font-mono font-bold text-[#9ec278]">{profile.stats.victories}</div>
                   </div>
-                  <div className="p-3.5 rounded-lg bg-[#171f2b] border border-slate-800">
-                    <div className="text-[11px] text-slate-400 mb-1">Waves Cleared</div>
-                    <div className="text-2xl font-mono font-bold text-sky-300">{profile.stats.wavesCleared}</div>
+                  <div className="p-3.5 rounded-[2px] bg-[#222822] border border-[#343b35]">
+                    <div className="text-[11px] text-[#9a927d] mb-1">Waves Cleared</div>
+                    <div className="text-2xl font-mono font-bold text-[#b6c9b4]">{profile.stats.wavesCleared}</div>
                   </div>
-                  <div className="p-3.5 rounded-lg bg-[#171f2b] border border-slate-800">
-                    <div className="text-[11px] text-slate-400 mb-1">Eliminations</div>
-                    <div className="text-2xl font-mono font-bold text-amber-300">{profile.stats.totalKills.toLocaleString()}</div>
+                  <div className="p-3.5 rounded-[2px] bg-[#222822] border border-[#343b35]">
+                    <div className="text-[11px] text-[#9a927d] mb-1">Eliminations</div>
+                    <div className="text-2xl font-mono font-bold text-[#f0ad42]">{profile.stats.totalKills.toLocaleString()}</div>
                   </div>
-                  <div className="p-3 rounded-lg bg-[#171f2b] border border-slate-800">
-                    <div className="text-[11px] text-slate-400 mb-0.5">Bosses Slain</div>
-                    <div className="text-xl font-mono font-bold text-rose-300">{profile.stats.bossKills}</div>
+                  <div className="p-3 rounded-[2px] bg-[#222822] border border-[#343b35]">
+                    <div className="text-[11px] text-[#9a927d] mb-0.5">Bosses Slain</div>
+                    <div className="text-xl font-mono font-bold text-[#d96963]">{profile.stats.bossKills}</div>
                   </div>
-                  <div className="p-3 rounded-lg bg-[#171f2b] border border-slate-800">
-                    <div className="text-[11px] text-slate-400 mb-0.5">Elite Wins</div>
-                    <div className="text-xl font-mono font-bold text-violet-300">{profile.stats.eliteVictories}</div>
+                  <div className="p-3 rounded-[2px] bg-[#222822] border border-[#343b35]">
+                    <div className="text-[11px] text-[#9a927d] mb-0.5">Elite Wins</div>
+                    <div className="text-xl font-mono font-bold text-[#d4be94]">{profile.stats.eliteVictories}</div>
                   </div>
-                  <div className="p-3 rounded-lg bg-[#171f2b] border border-slate-800">
-                    <div className="text-[11px] text-slate-400 mb-0.5">Expert Wins</div>
+                  <div className="p-3 rounded-[2px] bg-[#222822] border border-[#343b35]">
+                    <div className="text-[11px] text-[#9a927d] mb-0.5">Expert Wins</div>
                     <div className="text-xl font-mono font-bold text-red-400">{profile.stats.expertVictories}</div>
                   </div>
-                  <div className="p-3 rounded-lg bg-[#171f2b] border border-slate-800">
-                    <div className="text-[11px] text-slate-400 mb-0.5">Upgrades Built</div>
-                    <div className="text-xl font-mono font-bold text-cyan-300">{profile.stats.totalUpgrades}</div>
+                  <div className="p-3 rounded-[2px] bg-[#222822] border border-[#343b35]">
+                    <div className="text-[11px] text-[#9a927d] mb-0.5">Upgrades Built</div>
+                    <div className="text-xl font-mono font-bold text-[#c2ac7c]">{profile.stats.totalUpgrades}</div>
                   </div>
                 </div>
 
                 {/* Daily Missions (24h Reset) */}
                 <div className="pt-1">
                   <div className="flex items-center justify-between mb-2">
-                    <div className="inline-flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-sky-400/95">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-[#b6c9b4]/95">
                       <Clock className="w-3.5 h-3.5" />
                       Daily Missions
                     </div>
-                    <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                    <span className="text-[11px] font-mono text-[#9a927d] tabular-nums">
                       Resets in {formatResetCountdown(profile.dailyResetAt)}
                     </span>
                   </div>
@@ -3096,51 +3184,51 @@ export default function App() {
                       return (
                         <div
                           key={m.id}
-                          className={`p-3 rounded-lg border flex flex-col gap-1.5 ${
+                          className={`p-3 rounded-[2px] border flex flex-col gap-1.5 ${
                             m.claimed
-                              ? 'bg-[#121c22] border-emerald-500/35'
+                              ? 'bg-[#121c22] border-[#7c9e59]/35'
                               : ready
-                              ? 'bg-sky-500/12 border-sky-400/75'
-                              : 'bg-[#171f2b] border-slate-800'
+                              ? 'bg-[#5f7863]/12 border-[#6f8672]/75'
+                              : 'bg-[#222822] border-[#343b35]'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="text-xs font-semibold text-white truncate">{m.title}</div>
-                              <div className="text-[11px] text-slate-400 leading-snug">{m.description}</div>
+                              <div className="text-[11px] text-[#9a927d] leading-snug">{m.description}</div>
                             </div>
                           </div>
                           <div className="flex items-center justify-between text-[10px] font-mono tabular-nums mt-0.5">
-                            <span className={m.claimed ? 'text-emerald-400' : 'text-amber-300'}>
+                            <span className={m.claimed ? 'text-[#9ec278]' : 'text-[#f0ad42]'}>
                               +{m.rewardCredits} CR
                             </span>
-                            <span className={m.claimed ? 'text-emerald-400' : 'text-sky-300'}>
+                            <span className={m.claimed ? 'text-[#9ec278]' : 'text-[#b6c9b4]'}>
                               +{m.rewardXp} XP
                             </span>
                           </div>
                           <div className="flex items-center gap-2 mt-auto pt-0.5">
-                            <div className="flex-1 h-1.5 bg-slate-800 rounded-sm overflow-hidden">
+                            <div className="flex-1 h-1.5 bg-[#282f28] rounded-sm overflow-hidden">
                               <div
                                 className={`h-full transition-all duration-200 ${
-                                  m.claimed ? 'bg-emerald-400' : ready ? 'bg-sky-400' : 'bg-amber-400'
+                                  m.claimed ? 'bg-emerald-400' : ready ? 'bg-[#7f9680]' : 'bg-[#f0ad42]'
                                 }`}
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
                             {m.claimed ? (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] font-mono font-semibold text-emerald-400 shrink-0">
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-mono font-semibold text-[#9ec278] shrink-0">
                                 <Check className="w-3 h-3" />
                                 Done
                               </span>
                             ) : ready ? (
                               <button
                                 onClick={() => engineRef.current?.claimDailyMission(m.id)}
-                                className="px-2 py-0.5 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 text-[10px] font-semibold cursor-pointer shrink-0"
+                                className="px-2 py-0.5 rounded bg-[#7f9680] hover:bg-sky-300 text-[#16140f] text-[10px] font-semibold cursor-pointer shrink-0"
                               >
                                 Claim
                               </button>
                             ) : (
-                              <span className="text-[10px] font-mono text-slate-400 shrink-0 tabular-nums">
+                              <span className="text-[10px] font-mono text-[#9a927d] shrink-0 tabular-nums">
                                 {clamped}/{m.goal}
                               </span>
                             )}
@@ -3154,11 +3242,11 @@ export default function App() {
                 {/* Commander Achievements */}
                 <div className="pt-1">
                   <div className="flex items-center justify-between mb-2">
-                    <div className="inline-flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-amber-400/90">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-[#f0ad42]/90">
                       <Trophy className="w-3.5 h-3.5" />
                       Commander Achievements
                     </div>
-                    <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                    <span className="text-[11px] font-mono text-[#9a927d] tabular-nums">
                       {profile.claimedAchievements.length} / {ACHIEVEMENTS.length} Claimed
                     </span>
                   </div>
@@ -3172,50 +3260,50 @@ export default function App() {
                       return (
                         <div
                           key={ach.id}
-                          className={`p-3 rounded-lg border flex flex-col gap-1.5 ${
+                          className={`p-3 rounded-[2px] border flex flex-col gap-1.5 ${
                             claimed
-                              ? 'bg-[#121c22] border-emerald-500/35'
+                              ? 'bg-[#121c22] border-[#7c9e59]/35'
                               : ready
-                              ? 'bg-amber-500/10 border-amber-400/70'
-                              : 'bg-[#171f2b] border-slate-800'
+                              ? 'bg-[#d99026]/10 border-[#d99026]/70'
+                              : 'bg-[#222822] border-[#343b35]'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="text-xs font-semibold text-white truncate">{ach.title}</div>
-                              <div className="text-[11px] text-slate-400 leading-snug">{ach.description}</div>
+                              <div className="text-[11px] text-[#9a927d] leading-snug">{ach.description}</div>
                             </div>
                             <span
                               className={`text-[11px] font-mono font-semibold shrink-0 tabular-nums ${
-                                claimed ? 'text-emerald-400' : 'text-amber-300'
+                                claimed ? 'text-[#9ec278]' : 'text-[#f0ad42]'
                               }`}
                             >
                               +{ach.reward} CR
                             </span>
                           </div>
                           <div className="flex items-center gap-2 mt-auto pt-1">
-                            <div className="flex-1 h-1.5 bg-slate-800 rounded-sm overflow-hidden">
+                            <div className="flex-1 h-1.5 bg-[#282f28] rounded-sm overflow-hidden">
                               <div
                                 className={`h-full transition-all duration-200 ${
-                                  claimed ? 'bg-emerald-400' : ready ? 'bg-amber-400' : 'bg-sky-400'
+                                  claimed ? 'bg-emerald-400' : ready ? 'bg-[#f0ad42]' : 'bg-[#7f9680]'
                                 }`}
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
                             {claimed ? (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-400 shrink-0">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-[#9ec278] shrink-0">
                                 <Check className="w-3 h-3" />
                                 Claimed
                               </span>
                             ) : ready ? (
                               <button
                                 onClick={() => engineRef.current?.claimAchievement(ach.id)}
-                                className="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-semibold cursor-pointer shrink-0 tabular-nums"
+                                className="px-2 py-0.5 rounded bg-[#d99026] hover:bg-[#f0ad42] text-[#16140f] text-[10px] font-semibold cursor-pointer shrink-0 tabular-nums"
                               >
                                 Claim +{ach.reward}
                               </button>
                             ) : (
-                              <span className="text-[10px] font-mono text-slate-400 shrink-0 tabular-nums">
+                              <span className="text-[10px] font-mono text-[#9a927d] shrink-0 tabular-nums">
                                 {clamped}/{ach.goal}
                               </span>
                             )}
@@ -3227,9 +3315,9 @@ export default function App() {
                 </div>
 
                 {/* Controls Customization / Keybinds */}
-                <div className="pt-2 border-t border-slate-800/80">
+                <div className="pt-2 border-t border-[#343b35]/80">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                    <div className="inline-flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-amber-300/95">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-[#f0ad42]/95">
                       <Keyboard className="w-3.5 h-3.5" />
                       Controls &amp; Hotkeys
                     </div>
@@ -3238,7 +3326,7 @@ export default function App() {
                         setRebindingTarget(null);
                         engineRef.current?.resetKeybinds();
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#171f2b] hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-300 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#222822] hover:bg-[#374037] border border-[#4c564e] text-[11px] font-medium text-[#c9c0a8] cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
                       Reset Defaults
@@ -3251,9 +3339,9 @@ export default function App() {
                       return (
                         <div
                           key={`bind-${tType}`}
-                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0c1118] border border-slate-800"
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] bg-[#161a15] border border-[#343b35]"
                         >
-                          <span className="inline-flex items-center gap-1.5 text-xs text-slate-200 truncate">
+                          <span className="inline-flex items-center gap-1.5 text-xs text-[#dfd8c4] truncate">
                             {towerIcon(tType)}
                             <span className="truncate">{TOWER_CONFIGS[tType].name}</span>
                           </span>
@@ -3261,8 +3349,8 @@ export default function App() {
                             onClick={() => setRebindingTarget(listening ? null : tType)}
                             className={`px-2.5 py-1 rounded font-mono text-[11px] font-bold border transition-colors cursor-pointer shrink-0 ${
                               listening
-                                ? 'bg-amber-500/25 border-amber-400 text-amber-200 animate-pulse'
-                                : 'bg-[#171f2b] border-slate-600 text-slate-100 hover:border-amber-400'
+                                ? 'bg-[#d99026]/25 border-[#d99026] text-[#e8c682] animate-pulse'
+                                : 'bg-[#222822] border-[#5d685f] text-[#ede7d5] hover:border-[#d99026]'
                             }`}
                           >
                             {listening ? 'Press Key...' : keyLabel}
@@ -3270,7 +3358,7 @@ export default function App() {
                         </div>
                       );
                     })}
-                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#141010] border border-orange-500/35">
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] bg-[#141010] border border-orange-500/35">
                       <span className="inline-flex items-center gap-1.5 text-xs text-orange-200 truncate">
                         <Plane className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                         <span className="truncate">Commander Airstrike</span>
@@ -3282,7 +3370,7 @@ export default function App() {
                         className={`px-2.5 py-1 rounded font-mono text-[11px] font-bold border transition-colors cursor-pointer shrink-0 ${
                           rebindingTarget === 'airstrike'
                             ? 'bg-orange-500/25 border-orange-400 text-orange-100 animate-pulse'
-                            : 'bg-[#171f2b] border-orange-500/50 text-orange-200 hover:border-orange-300'
+                            : 'bg-[#222822] border-orange-500/50 text-orange-200 hover:border-orange-300'
                         }`}
                       >
                         {rebindingTarget === 'airstrike'
@@ -3291,26 +3379,26 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-1.5">
+                  <p className="text-[11px] text-[#9a927d] mt-1.5">
                     Click any hotkey button and press a new key to rebind (duplicates automatically swap; press Esc to cancel).
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800/80">
-                  <div className="flex flex-col gap-0.5 text-xs text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#343b35]/80">
+                  <div className="flex flex-col gap-0.5 text-xs text-[#9a927d]">
                     <span>
                       Active Balance:{' '}
-                      <span className="font-mono font-semibold text-amber-300">
+                      <span className="font-mono font-semibold text-[#f0ad42]">
                         {profile.credits.toLocaleString()} CR
                       </span>
                     </span>
-                    <span className="text-[11px] text-slate-500">
+                    <span className="text-[11px] text-[#7d7868]">
                       Progress saved locally in browser
                     </span>
                   </div>
                   <button
                     onClick={() => setShowResetConfirm(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/70 text-rose-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] bg-[#9e2a24]/20 hover:bg-[#9e2a24]/35 border border-[#9e2a24]/70 text-[#e8b0ac] hover:text-white text-xs font-semibold transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Delete / Reset Profile
@@ -3326,24 +3414,24 @@ export default function App() {
           {/* Delete / Reset Profile Confirmation Modal */}
           {showResetConfirm && (
             <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 pointer-events-auto">
-              <div className="w-full max-w-md rounded-xl bg-[#111720] border border-rose-500/60 p-5 shadow-2xl">
+              <div className="w-full max-w-md rounded-[2px] bg-[#1e231e] border border-[#9e2a24]/60 p-5 shadow-2xl">
                 <div className="flex items-start gap-3 mb-4">
-                  <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-500/40 shrink-0">
-                    <AlertTriangle className="w-5 h-5 text-rose-400" />
+                  <div className="p-2 rounded-[2px] bg-[#9e2a24]/15 border border-[#9e2a24]/40 shrink-0">
+                    <AlertTriangle className="w-5 h-5 text-[#d96963]" />
                   </div>
                   <div>
                     <h3 className="text-base font-bold text-white mb-1.5">
                       Delete / Reset Profile
                     </h3>
-                    <p className="text-xs text-slate-300 leading-relaxed">
+                    <p className="text-xs text-[#c9c0a8] leading-relaxed">
                       Are you sure you want to delete your profile? This will permanently reset your Credits, XP, Career Stats, Unlocked Towers, Loadout, and Tier 6 Challenges.
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800/80">
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#343b35]/80">
                   <button
                     onClick={() => setShowResetConfirm(false)}
-                    className="px-3.5 py-1.5 rounded-md bg-[#171f2b] hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-[2px] bg-[#222822] hover:bg-[#374037] border border-[#5d685f] text-[#dfd8c4] text-xs font-semibold transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -3354,7 +3442,7 @@ export default function App() {
                       setRebindingTarget(null);
                       setShowResetConfirm(false);
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] bg-[#9e2a24] hover:bg-[#9e2a24] text-white text-xs font-semibold transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Confirm Delete
@@ -3367,16 +3455,16 @@ export default function App() {
           {/* Enemy Intel Codex Modal */}
           {showCodex && (
             <div
-              className="fixed inset-0 z-40 flex items-center justify-center bg-[#0d1117]/80 p-4"
+              className="fixed inset-0 z-40 flex items-center justify-center bg-[#141812]/80 p-4"
               onClick={() => setShowCodex(false)}
             >
               <div
-                className="w-full max-w-4xl max-h-[86vh] flex flex-col bg-[#111720] border border-slate-700 rounded-xl shadow-2xl overflow-hidden"
+                className="w-full max-w-4xl max-h-[86vh] flex flex-col bg-[#1e231e] border border-[#4c564e] rounded-[2px] shadow-2xl overflow-hidden"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-800">
+                <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-[#343b35]">
                   <div>
-                    <p className="text-[11px] font-mono tracking-wider text-sky-400">
+                    <p className="text-[11px] font-mono tracking-wider text-[#b6c9b4]">
                       Tactical Dossier
                     </p>
                     <h2
@@ -3388,7 +3476,7 @@ export default function App() {
                   </div>
                   <button
                     onClick={() => setShowCodex(false)}
-                    className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                    className="p-2 rounded-[2px] text-[#9a927d] hover:text-white hover:bg-[#282f28] transition-colors cursor-pointer"
                     aria-label="Close Enemy Intel"
                   >
                     <X className="w-5 h-5" />
@@ -3396,7 +3484,7 @@ export default function App() {
                 </div>
 
                 {/* Active Difficulty & Faction Lore Banner + Faction Tabs */}
-                <div className="px-6 py-3.5 bg-[#0e141d] border-b border-slate-800 flex flex-col gap-2.5">
+                <div className="px-6 py-3.5 bg-[#0e141d] border-b border-[#343b35] flex flex-col gap-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                       {DIFFICULTY_LIST.map((id) => {
@@ -3407,16 +3495,16 @@ export default function App() {
                           <button
                             key={id}
                             onClick={() => setCodexTab(id)}
-                            className={`px-3 py-1.5 rounded-md border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            className={`px-3 py-1.5 rounded-[2px] border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                               selected
                                 ? id === 'expert'
                                   ? 'bg-red-600/25 border-red-500 text-red-100'
                                   : id === 'elite'
-                                  ? 'bg-violet-500/25 border-violet-400 text-violet-100'
+                                  ? 'bg-[#7c6848]/25 border-[#8a7654] text-[#d4be94]'
                                   : id === 'intermediate'
-                                  ? 'bg-rose-500/20 border-rose-400 text-rose-100'
-                                  : 'bg-amber-500/20 border-amber-400 text-amber-100'
-                                : 'bg-[#171f2b] border-slate-700 text-slate-400 hover:text-slate-200'
+                                  ? 'bg-[#9e2a24]/20 border-[#9e2a24] text-[#f0d0ce]'
+                                  : 'bg-[#d99026]/20 border-[#d99026] text-amber-100'
+                                : 'bg-[#222822] border-[#4c564e] text-[#9a927d] hover:text-[#dfd8c4]'
                             }`}
                           >
                             {d.name}: {d.faction}
@@ -3425,19 +3513,19 @@ export default function App() {
                         );
                       })}
                     </div>
-                    <span className="text-xs font-mono text-slate-400 tabular-nums">
+                    <span className="text-xs font-mono text-[#9a927d] tabular-nums">
                       {codexDiffDef.maxWaves} Waves
                     </span>
                   </div>
                   <p
-                    className={`pl-3 border-l-2 text-xs text-slate-300 leading-relaxed italic ${
+                    className={`pl-3 border-l-2 text-xs text-[#c9c0a8] leading-relaxed italic ${
                       codexTab === 'expert'
                         ? 'border-red-500'
                         : codexTab === 'elite'
-                        ? 'border-violet-400'
+                        ? 'border-[#8a7654]'
                         : codexTab === 'intermediate'
-                        ? 'border-rose-400'
-                        : 'border-amber-400'
+                        ? 'border-[#9e2a24]'
+                        : 'border-[#d99026]'
                     }`}
                   >
                     &ldquo;{codexDiffDef.lore}&rdquo;
@@ -3448,28 +3536,28 @@ export default function App() {
                   {codexEnemies.map((type) => {
                     const e = ENEMY_STATS[type];
                     const accentText = e.isBoss
-                      ? 'text-rose-400'
+                      ? 'text-[#d96963]'
                       : type === 'emp_drone'
-                      ? 'text-sky-400'
+                      ? 'text-[#b6c9b4]'
                       : e.flying
-                      ? 'text-cyan-300'
+                      ? 'text-[#c2ac7c]'
                       : e.hidden
-                      ? 'text-purple-300'
+                      ? 'text-[#d4be94]'
                       : e.armor >= 35
-                      ? 'text-amber-300'
-                      : 'text-slate-300';
+                      ? 'text-[#f0ad42]'
+                      : 'text-[#c9c0a8]';
                     const cardBorder = e.isBoss
-                      ? 'border-rose-500/50'
+                      ? 'border-[#9e2a24]/50'
                       : type === 'emp_drone'
-                      ? 'border-sky-500/45'
+                      ? 'border-[#6f8672]/45'
                       : type === 'pmc_exomech' || type === 'pmc_apc'
-                      ? 'border-amber-500/45'
-                      : 'border-slate-700/80';
+                      ? 'border-[#d99026]/45'
+                      : 'border-[#4c564e]/80';
 
                     return (
                       <div
                         key={type}
-                        className={`bg-[#171f2b] border ${cardBorder} rounded-lg p-4 flex flex-col gap-2.5`}
+                        className={`bg-[#222822] border ${cardBorder} rounded-[2px] p-4 flex flex-col gap-2.5`}
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div>
@@ -3484,7 +3572,7 @@ export default function App() {
                                 W{e.firstWave}+
                               </span>
                             </div>
-                            <div className="text-xs text-slate-400 mt-0.5">
+                            <div className="text-xs text-[#9a927d] mt-0.5">
                               {e.role}
                               {e.hidden ? ' · Hidden' : ''}
                               {e.flying ? ' · Flying' : ''}
@@ -3492,33 +3580,33 @@ export default function App() {
                               {e.burstResist ? ' · Burst Resist' : ''}
                             </div>
                           </div>
-                          <span className="text-xs font-mono text-emerald-300 tabular-nums">
+                          <span className="text-xs font-mono text-[#9ec278] tabular-nums">
                             +${e.reward}
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-4 gap-2 py-2 border-y border-slate-800/90 text-center tabular-nums">
+                        <div className="grid grid-cols-4 gap-2 py-2 border-y border-[#343b35]/90 text-center tabular-nums">
                           <div>
-                            <div className="text-[10px] text-slate-400">HP</div>
+                            <div className="text-[10px] text-[#9a927d]">HP</div>
                             <div className="text-xs font-mono font-semibold text-white">{e.hp}</div>
                           </div>
                           <div>
-                            <div className="text-[10px] text-slate-400">Armor</div>
-                            <div className="text-xs font-mono font-semibold text-sky-300">{e.armor}</div>
+                            <div className="text-[10px] text-[#9a927d]">Armor</div>
+                            <div className="text-xs font-mono font-semibold text-[#b6c9b4]">{e.armor}</div>
                           </div>
                           <div>
-                            <div className="text-[10px] text-slate-400">Speed</div>
+                            <div className="text-[10px] text-[#9a927d]">Speed</div>
                             <div className="text-xs font-mono font-semibold text-white">{e.speed.toFixed(1)}</div>
                           </div>
                           <div>
-                            <div className="text-[10px] text-slate-400">HQ Dmg</div>
-                            <div className="text-xs font-mono font-semibold text-rose-300">{e.baseDamage}</div>
+                            <div className="text-[10px] text-[#9a927d]">HQ Dmg</div>
+                            <div className="text-xs font-mono font-semibold text-[#d96963]">{e.baseDamage}</div>
                           </div>
                         </div>
 
-                        <p className="text-xs text-slate-300 leading-relaxed">{e.ability}</p>
+                        <p className="text-xs text-[#c9c0a8] leading-relaxed">{e.ability}</p>
 
-                        <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums mt-auto pt-1">
+                        <div className="flex items-center justify-between text-[11px] text-[#9a927d] font-mono tabular-nums mt-auto pt-1">
                           <span>
                             {e.canShootUnits
                               ? `Attack: ${e.shootDamage} dmg · ${e.shootRange.toFixed(1)} rng`
@@ -3547,26 +3635,22 @@ export default function App() {
       {/* Playing HUD */}
       {snap && snap.phase === 'playing' && (
         <>
-          {/* Subtle Commander Drone HUD Overlay */}
+          {/* Subtle Tactical Drone Sight Overlay (matte coyote/cream, no neon cyan) */}
           {!snap.ac130?.active && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
           <div className="pointer-events-none absolute inset-0 z-[5]">
-            {/* Center reticle */}
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 opacity-40">
-              <span className="absolute top-1/2 left-0 w-2.5 h-px bg-cyan-300/80 -translate-y-1/2" />
-              <span className="absolute top-1/2 right-0 w-2.5 h-px bg-cyan-300/80 -translate-y-1/2" />
-              <span className="absolute left-1/2 top-0 h-2.5 w-px bg-cyan-300/80 -translate-x-1/2" />
-              <span className="absolute left-1/2 bottom-0 h-2.5 w-px bg-cyan-300/80 -translate-x-1/2" />
-              <span className="absolute top-1/2 left-1/2 w-1 h-1 -translate-x-1/2 -translate-y-1/2 border border-cyan-300/70" />
+            <div className="absolute left-1/2 top-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2 opacity-35">
+              <span className="absolute left-0 top-1/2 h-px w-2.5 -translate-y-1/2 bg-[#c2ac7c]" />
+              <span className="absolute right-0 top-1/2 h-px w-2.5 -translate-y-1/2 bg-[#c2ac7c]" />
+              <span className="absolute left-1/2 top-0 h-2.5 w-px -translate-x-1/2 bg-[#c2ac7c]" />
+              <span className="absolute bottom-0 left-1/2 h-2.5 w-px -translate-x-1/2 bg-[#c2ac7c]" />
             </div>
 
-            {/* Subtle frame brackets */}
-            <div className="absolute top-[68px] left-5 w-5 h-5 border-t border-l border-cyan-300/30" />
-            <div className="absolute top-[68px] right-5 w-5 h-5 border-t border-r border-cyan-300/30" />
-            <div className="absolute bottom-5 left-5 w-5 h-5 border-b border-l border-cyan-300/30" />
-            <div className="absolute bottom-5 right-5 w-5 h-5 border-b border-r border-cyan-300/30" />
+            <div className="absolute left-5 top-[72px] h-4 w-4 border-l border-t border-[#c2ac7c]/30" />
+            <div className="absolute right-5 top-[72px] h-4 w-4 border-r border-t border-[#c2ac7c]/30" />
+            <div className="absolute bottom-5 left-5 h-4 w-4 border-b border-l border-[#c2ac7c]/30" />
+            <div className="absolute bottom-5 right-5 h-4 w-4 border-b border-r border-[#c2ac7c]/30" />
 
-            {/* Quiet drone telemetry readout */}
-            <div className="hidden md:flex items-center gap-3 absolute bottom-5 left-7 text-[10px] font-mono tracking-wider text-cyan-200/70 tabular-nums">
+            <div className="absolute bottom-5 left-7 hidden items-center gap-3 font-mono text-[10px] tabular-nums tracking-wider text-[#c9c0a8]/70 md:flex">
               <span>ALT {snap.drone.y.toFixed(0)}m</span>
               <span>X {snap.drone.x.toFixed(1)}</span>
               <span>Z {snap.drone.z.toFixed(1)}</span>
@@ -3575,238 +3659,283 @@ export default function App() {
           </div>
           )}
 
-          {/* Top Command Bar */}
-          <header className={`${snap.ac130?.active || snap.saviorCutscene?.active || snap.detour?.cutsceneActive ? 'hidden ' : ''}hud-slide-down absolute top-2 sm:top-3 left-2 sm:left-3 right-2 sm:right-3 z-10 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#111720]/94 border border-slate-700/80 rounded-lg shadow-lg pointer-events-auto`}>
-            {/* Brand + Wave & Core Stats */}
-            <div className="flex items-center gap-3 sm:gap-5 min-w-0">
-              <span
-                className="hidden sm:inline text-2xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 leading-none"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                Vanguard TD
+          {/* Top FOB Command Bar — Grouped Wave / Segmented Base HP / Amber Cash + Full Controls */}
+          <header className={`${snap.ac130?.active || snap.saviorCutscene?.active || snap.detour?.cutsceneActive ? 'hidden ' : ''}fob-panel hud-slide-down pointer-events-auto absolute left-2 right-2 top-2 z-10 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 sm:left-3 sm:right-3 sm:top-2.5 sm:flex-nowrap sm:gap-3 sm:px-3.5`}>
+            {/* Grouped Combat Status Block */}
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
+              <span className="font-stencil hidden shrink-0 whitespace-nowrap text-xl leading-none font-extrabold text-[#ede7d5] sm:inline">
+                VANGUARD
               </span>
 
-              <div className="flex items-center gap-2.5 sm:gap-4 text-xs sm:text-sm tabular-nums whitespace-nowrap">
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <span className="text-slate-400 text-[10px] sm:text-xs">Wave</span>
-                  <span className="font-mono font-semibold text-white">
-                    {snap.wave} / {snap.maxWaves}
+              <div className="flex items-center gap-2 border border-[#4c564e] bg-[#161a15] px-2.5 py-1 text-xs tabular-nums whitespace-nowrap sm:gap-3.5 sm:text-sm">
+                {/* Wave */}
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[9px] uppercase tracking-wider text-[#c2ac7c]">WAVE</span>
+                  <span className="font-mono font-bold text-[#ede7d5]">
+                    {snap.wave}/{snap.maxWaves}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <Heart className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                  <span className="font-mono font-semibold text-rose-200">{snap.baseHp}</span>
-                  <div className="hidden sm:block w-16 h-1.5 bg-slate-800 rounded-sm overflow-hidden">
-                    <div
-                      className="h-full bg-rose-500 transition-all duration-150"
-                      style={{ width: `${hpRatio * 100}%` }}
-                    />
+                <span className="h-4 w-px bg-[#40493e]" />
+
+                {/* Base Health — segmented bar + hit flash */}
+                <div className={`flex items-center gap-1.5 border border-transparent px-1 py-0.5 transition-colors ${hpFlash ? 'hp-hit-flash' : ''}`}>
+                  <Heart className="h-3.5 w-3.5 shrink-0 text-[#c83e37]" />
+                  <span className="font-mono font-bold text-[#ede7d5]">{snap.baseHp}</span>
+                  <div className="hidden items-center gap-[2px] sm:flex" aria-label={`Base health ${snap.baseHp} of ${snap.maxBaseHp}`}>
+                    {Array.from({ length: 10 }).map((_, i) => {
+                      const filled = hpRatio > i / 10;
+                      const color = hpRatio <= 0.3 ? 'bg-[#c83e37]' : hpRatio <= 0.6 ? 'bg-[#d99026]' : 'bg-[#8ea868]';
+                      return <span key={i} className={`h-2.5 w-1.5 ${filled ? color : 'bg-[#2a2f29]'}`} />;
+                    })}
                   </div>
                 </div>
 
-                <div className="relative flex items-center gap-1">
-                  <DollarSign className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="font-mono font-semibold text-emerald-300">{snap.cash}</span>
+                <span className="h-4 w-px bg-[#40493e]" />
+
+                {/* Money — amber, ticks up when earned */}
+                <div className="relative flex items-center gap-0.5">
+                  <DollarSign className="h-3.5 w-3.5 shrink-0 text-[#f0ad42]" />
+                  <span className={`font-mono font-bold text-[#f0ad42] ${cashPop ? 'cash-tick-pop' : ''}`}>
+                    {displayCash.toLocaleString()}
+                  </span>
                   {skipToast && (
                     <span
                       key={skipToast.id}
-                      className="skip-bonus-pop pointer-events-none absolute left-0 top-full mt-1.5 z-30 px-2 py-0.5 rounded bg-emerald-950/95 border border-emerald-400/70 text-emerald-300 font-mono text-[11px] font-bold whitespace-nowrap shadow-lg"
+                      className="skip-bonus-pop pointer-events-none absolute left-0 top-full z-30 mt-2 whitespace-nowrap border border-[#f0ad42] bg-[#2a2414] px-2 py-0.5 font-mono text-[11px] font-bold text-[#f0ad42]"
                     >
-                      +${skipToast.amount} Skip Bonus!
+                      +${skipToast.amount} SKIP BONUS
                     </span>
                   )}
                   {matToast && (
                     <span
                       key={matToast.id}
-                      className="skip-bonus-pop pointer-events-none absolute left-0 top-full mt-8 z-30 px-2.5 py-0.5 rounded bg-sky-950/95 border border-sky-400/75 text-sky-200 font-mono text-[11px] font-bold whitespace-nowrap shadow-lg"
+                      className="skip-bonus-pop pointer-events-none absolute left-0 top-full z-30 mt-9 whitespace-nowrap border border-[#c2ac7c] bg-[#21261f] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#ede7d5]"
                     >
-                      {matToast.label} Recovered!
+                      {matToast.label} RECOVERED
                     </span>
                   )}
                 </div>
 
                 {snap.waveActive && (
-                  <span className="hidden md:inline text-xs text-slate-400">
-                    {snap.enemiesRemaining} hostiles
+                  <span className="hidden font-mono text-[10px] uppercase tracking-wider text-[#d97069] md:inline">
+                    {snap.enemiesRemaining} HOSTILES
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Locked Map & Difficulty/Sandbox Label + Wave / Speed / Audio / Menu Controls */}
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="hidden lg:inline text-xs font-medium text-slate-400 pr-2 border-r border-slate-700/80 whitespace-nowrap shrink-0">
+            {/* Right Control Cluster — Prominent Wave Button + All Battle Controls */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span className="hidden shrink-0 whitespace-nowrap border-r border-[#4c564e] pr-2 font-mono text-[10px] uppercase text-[#c9c0a8] lg:inline">
                 {currentMap.name} ·{' '}
                 {snap.isSandbox ? (
-                  <span className="text-cyan-300">Sandbox</span>
+                  <span className="text-[#c2ac7c]">SANDBOX</span>
                 ) : (
-                  <span
-                    className={
-                      snap.difficulty === 'expert'
-                        ? 'text-red-400'
-                        : snap.difficulty === 'elite'
-                        ? 'text-violet-300'
-                        : snap.difficulty === 'intermediate'
-                        ? 'text-rose-300'
-                        : 'text-amber-300'
-                    }
-                  >
+                  <span className={snap.difficulty === 'expert' ? 'text-[#e0564f]' : snap.difficulty === 'elite' ? 'text-[#d99026]' : 'text-[#b6cf8a]'}>
                     {currentDiff.name}
                   </span>
                 )}
                 {(snap.modifierBonusPct ?? 0) > 0 && !snap.isSandbox && !snap.activeChallenge && (
-                  <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 font-mono text-[10px]">
-                    +{snap.modifierBonusPct}% Mods
+                  <span className="ml-1.5 border border-[#d99026] bg-[#362814] px-1 py-0.5 text-[9px] text-[#f0ad42]">
+                    +{snap.modifierBonusPct}%
                   </span>
                 )}
               </span>
 
               {!snap.isSandbox && !snap.waveActive && snap.wave < snap.maxWaves && (
                 <button
-                  onClick={() => engineRef.current?.sendNextWave()}
+                  onClick={() => {
+                    engineRef.current?.playUiLatch();
+                    engineRef.current?.sendNextWave();
+                  }}
                   disabled={snap.paused}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold text-xs transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-                    snap.paused
-                      ? 'bg-slate-700/60 text-slate-400 cursor-not-allowed'
-                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                  className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 text-xs tabular-nums ${
+                    snap.paused ? 'fob-btn-steel cursor-not-allowed opacity-50' : 'fob-btn-amber cursor-pointer'
                   }`}
                 >
-                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <Play className="h-3.5 w-3.5 fill-current" />
                   {snap.wave === 0
-                    ? `Start (${Math.ceil(snap.waveCountdown)}s)`
-                    : `Next Wave in ${Math.max(1, Math.ceil(snap.waveCountdown))}...`}
+                    ? `SEND WAVE (${Math.ceil(snap.waveCountdown)}s)`
+                    : `WAVE ${snap.wave + 1} IN ${Math.max(1, Math.ceil(snap.waveCountdown))}s`}
                 </button>
               )}
 
               {snap.wave < snap.maxWaves && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   {snap.waveActive && (
                     <button
-                      onClick={() => engineRef.current?.skipWave()}
+                      onClick={() => {
+                        engineRef.current?.playUiLatch();
+                        engineRef.current?.skipWave();
+                      }}
                       disabled={!snap.canSkipWave || snap.paused}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                      className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap px-2.5 font-mono text-[11px] font-bold tabular-nums ${
                         snap.canSkipWave && !snap.paused
-                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 hover:bg-emerald-500/30 cursor-pointer'
-                          : 'bg-[#151b24] border-slate-800 text-slate-500 cursor-not-allowed'
+                          ? 'fob-btn-amber cursor-pointer'
+                          : 'fob-btn-steel cursor-not-allowed opacity-50'
                       }`}
-                      title={`Immediately send the next wave for +$${snap.nextSkipBonus} Skip Bonus (10s cooldown)`}
+                      title={`Send next wave for +$${snap.nextSkipBonus} Skip Bonus (10s cooldown)`}
                     >
-                      <SkipForward className="w-3.5 h-3.5" />
-                      {snap.canSkipWave ? `Skip (+$${snap.nextSkipBonus})` : `Skip (${Math.ceil(snap.skipCooldown)}s)`}
+                      <SkipForward className="h-3.5 w-3.5" />
+                      {snap.canSkipWave ? `+$${snap.nextSkipBonus}` : `${Math.ceil(snap.skipCooldown)}s`}
                     </button>
                   )}
 
                   <button
-                    onClick={() => engineRef.current?.toggleAutoSkip()}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    onClick={() => {
+                      engineRef.current?.playUiClick();
+                      engineRef.current?.toggleAutoSkip();
+                    }}
+                    className={`inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap px-2 font-mono text-[10px] font-bold uppercase cursor-pointer ${
                       snap.autoSkip
-                        ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                        : 'bg-[#171f2b] border-slate-700 text-slate-400 hover:text-slate-100 hover:border-slate-500'
+                        ? 'border border-[#9bb56c] bg-[#2a3820] text-[#cfe4a3]'
+                        : 'fob-btn-steel text-[#c9c0a8]'
                     }`}
-                    title={`Automatically skip waves when ready (+$${snap.nextSkipBonus} Skip Bonus)`}
+                    title={`Auto-skip waves when ready (+$${snap.nextSkipBonus})`}
                   >
-                    Auto-Skip {snap.autoSkip ? 'ON' : 'OFF'}
+                    AUTO {snap.autoSkip ? 'ON' : 'OFF'}
                   </button>
                 </div>
               )}
 
               <button
-                onClick={() => engineRef.current?.togglePause()}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  snap.paused
-                    ? 'bg-amber-500/25 border-amber-400 text-amber-200 hover:bg-amber-500/35'
-                    : 'bg-[#171f2b] border-slate-700 text-slate-200 hover:border-slate-500'
+                onClick={() => {
+                  engineRef.current?.playUiClick();
+                  engineRef.current?.togglePause();
+                }}
+                className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap px-2.5 font-mono text-[10px] font-bold uppercase cursor-pointer ${
+                  snap.paused ? 'fob-btn-amber' : 'fob-btn-steel text-[#ede7d5]'
                 }`}
-                title="Pause / Resume Battle (P)"
+                title="Pause / Resume (P)"
               >
-                {snap.paused ? <Play className="w-3.5 h-3.5 fill-current" /> : <Pause className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{snap.paused ? 'Resume' : 'Pause'}</span>
-                <span className="hidden sm:inline font-mono text-[10px] opacity-75">P</span>
+                {snap.paused ? <Play className="h-3.5 w-3.5 fill-current" /> : <Pause className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{snap.paused ? 'RESUME' : 'PAUSE'}</span>
               </button>
 
               <button
-                onClick={() => engineRef.current?.toggleSpeed()}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  snap.speed === 2
-                    ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                    : 'bg-[#171f2b] border-slate-700 text-slate-200 hover:border-slate-500'
+                onClick={() => {
+                  engineRef.current?.playUiClick();
+                  engineRef.current?.toggleSpeed();
+                }}
+                className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap px-2 font-mono text-[11px] font-bold cursor-pointer ${
+                  snap.speed === 2 ? 'border border-[#f0ad42] bg-[#3b301b] text-[#f0ad42]' : 'fob-btn-steel text-[#ede7d5]'
                 }`}
-                title="Toggle Game Speed"
+                title="Toggle Speed"
               >
-                <FastForward className="w-3.5 h-3.5" />
+                <FastForward className="h-3.5 w-3.5" />
                 {snap.speed}x
               </button>
 
               <button
-                onClick={() => engineRef.current?.restartCurrentMatch()}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border bg-[#171f2b] border-slate-700 text-slate-200 hover:text-white hover:border-amber-400/70 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                title="Quick Restart (Replay current map & difficulty)"
+                onClick={() => {
+                  engineRef.current?.playUiLatch();
+                  engineRef.current?.restartCurrentMatch();
+                }}
+                className="fob-btn-steel inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap px-2 font-mono text-[10px] font-bold uppercase text-[#ede7d5] cursor-pointer"
+                title="Quick Restart"
               >
-                <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
-                <span className="hidden md:inline">Restart</span>
+                <RotateCcw className="h-3.5 w-3.5 text-[#f0ad42]" />
+                <span className="hidden md:inline">RESTART</span>
               </button>
 
               <button
-                onClick={() => engineRef.current?.toggleMusicMute()}
-                className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
-                  snap.musicMuted
-                    ? 'bg-[#171f2b] border-slate-700 text-slate-500 hover:text-slate-200'
-                    : 'bg-sky-500/15 border-sky-500/50 text-sky-300 hover:bg-sky-500/25'
+                onClick={() => {
+                  engineRef.current?.playUiClick();
+                  engineRef.current?.toggleEffectsQuality();
+                }}
+                className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap px-2 font-mono text-[10px] font-bold uppercase cursor-pointer ${
+                  (snap.effectsQuality ?? 'high') === 'low'
+                    ? 'border border-[#c2ac7c] bg-[#2e2b1f] text-[#ede7d5]'
+                    : 'fob-btn-steel text-[#b6cf8a]'
                 }`}
-                title={snap.musicMuted ? 'Unmute Soundtrack' : `Mute Soundtrack (${snap.musicTrack ?? 'command'})`}
+                title="Toggle Effects Quality"
               >
-                {snap.musicMuted ? <Music2 className="w-4 h-4" /> : <Music className="w-4 h-4" />}
+                <Sparkles className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{(snap.effectsQuality ?? 'high') === 'low' ? 'FX LOW' : 'FX HIGH'}</span>
               </button>
 
               <button
-                onClick={() => engineRef.current?.toggleMute()}
-                className="p-1.5 rounded-md bg-[#171f2b] border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 transition-colors cursor-pointer"
+                onClick={() => {
+                  engineRef.current?.playUiClick();
+                  setShowAudioModal(true);
+                }}
+                className="fob-btn-steel flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center text-[#f0ad42] cursor-pointer"
+                title="Radio & Audio Settings"
+                aria-label="Radio and Audio Settings"
+              >
+                <Radio className="h-4 w-4" />
+              </button>
+
+              <button
+                onClick={() => {
+                  engineRef.current?.playUiClick();
+                  engineRef.current?.toggleMute();
+                }}
+                className="fob-btn-steel flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center text-[#ede7d5] cursor-pointer"
                 title={snap.muted ? 'Unmute Audio' : 'Mute Audio'}
+                aria-label={snap.muted ? 'Unmute Audio' : 'Mute Audio'}
               >
-                {snap.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                {snap.muted ? <VolumeX className="h-4 w-4 text-[#c83e37]" /> : <Volume2 className="h-4 w-4" />}
               </button>
 
               <button
-                onClick={handleReturnToMenu}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#171f2b] border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => {
+                  engineRef.current?.playUiLatch();
+                  handleReturnToMenu();
+                }}
+                className="fob-btn-steel inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap px-2.5 font-mono text-[10px] font-bold uppercase text-[#ede7d5] cursor-pointer"
                 title="Return to Main Menu"
               >
-                <Home className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Menu</span>
+                <Home className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">MENU</span>
               </button>
             </div>
           </header>
 
-          {/* Non-blocking Tactical Pause Banner (allows panning & tower inspection) */}
+          {/* Radio-style wave & boss warning message */}
+          {waveRadio && !snap.ac130?.active && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
+            <div className="pointer-events-none absolute inset-x-0 top-[64px] z-10 px-3 sm:top-[60px]">
+              <RadioWaveBanner
+                message={waveRadio.message}
+                isBoss={waveRadio.isBoss}
+                onDismiss={() => setWaveRadio(null)}
+              />
+            </div>
+          )}
+
+          {/* Non-blocking FOB Tactical Pause Strip */}
           {snap.paused && (
-            <div className="hud-slide-down absolute top-[62px] left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 px-4 py-1.5 rounded-lg bg-[#111720]/95 border border-amber-400/75 shadow-xl pointer-events-auto">
+            <div className="fob-panel hud-slide-down pointer-events-auto absolute left-1/2 top-[68px] z-20 flex -translate-x-1/2 items-center gap-3 border-[#f0ad42] px-4 py-1.5">
               <div className="flex items-center gap-2 text-xs">
-                <Pause className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="font-mono font-bold tracking-wider text-amber-300">PAUSED</span>
-                <span className="hidden sm:inline text-slate-300">
-                  · Pan camera or click towers to inspect
+                <Pause className="h-3.5 w-3.5 shrink-0 text-[#f0ad42]" />
+                <span className="font-stencil text-sm font-bold tracking-[0.14em] text-[#f0ad42]">PAUSED</span>
+                <span className="hidden font-mono text-[10px] uppercase text-[#c9c0a8] sm:inline">
+                  · Pan camera or click towers
                 </span>
               </div>
               <button
-                onClick={() => engineRef.current?.setPaused(false)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-semibold transition-colors cursor-pointer"
+                onClick={() => {
+                  engineRef.current?.playUiLatch();
+                  engineRef.current?.setPaused(false);
+                }}
+                className="fob-btn-amber inline-flex min-h-[32px] items-center gap-1 px-3 text-[11px] cursor-pointer"
               >
-                <Play className="w-3 h-3 fill-current" />
-                Resume
+                <Play className="h-3 w-3 fill-current" />
+                RESUME
               </button>
             </div>
           )}
 
           {/* Active Challenge Modifier HUD Badge */}
           {snap.activeChallenge && (
-            <div className="hud-slide-down absolute top-[60px] left-3 z-10 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#191114]/95 border border-rose-500/60 shadow-lg pointer-events-none">
-              <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <div className="fob-panel hud-slide-down pointer-events-none absolute left-3 top-[66px] z-10 flex items-center gap-2 border-[#c83e37] px-3 py-1.5">
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#e0564f]" />
               <div className="text-xs leading-tight">
-                <span className="font-semibold text-amber-200">{snap.activeChallenge.name}</span>
-                <span className="text-slate-400 mx-1.5">·</span>
-                <span className="font-semibold text-rose-300">{snap.activeChallenge.modifierName}</span>
-                <span className="text-rose-200/80 text-[11px] ml-1.5 hidden sm:inline">
+                <span className="font-stencil font-bold text-[#f0ad42]">{snap.activeChallenge.name}</span>
+                <span className="mx-1.5 text-[#9a927d]">·</span>
+                <span className="font-semibold text-[#d96963]">{snap.activeChallenge.modifierName}</span>
+                <span className="text-[#e8b0ac]/80 text-[11px] ml-1.5 hidden sm:inline">
                   ({snap.activeChallenge.modifierSummary})
                 </span>
               </div>
@@ -3815,19 +3944,19 @@ export default function App() {
 
           {/* Active Nightmare Chapter HUD Badge */}
           {snap.activeNightmareChapter && (
-            <div className="hud-slide-down absolute top-[60px] left-3 z-10 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#1c0c12]/95 border border-rose-500/70 shadow-lg pointer-events-none">
-              <Skull className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <div className="hud-slide-down absolute top-[60px] left-3 z-10 flex items-center gap-2 px-3 py-1.5 rounded-[2px] bg-[#1c0c12]/95 border border-[#9e2a24]/70 shadow-lg pointer-events-none">
+              <Skull className="w-3.5 h-3.5 text-[#d96963] shrink-0" />
               <div className="text-xs leading-tight">
-                <span className="font-semibold text-rose-200">
+                <span className="font-semibold text-[#e8b0ac]">
                   Nightmare Ch. {snap.activeNightmareChapter.roman}/4
                 </span>
-                <span className="text-slate-400 mx-1.5">·</span>
+                <span className="text-[#9a927d] mx-1.5">·</span>
                 <span className="font-semibold text-white">{snap.activeNightmareChapter.title}</span>
-                <span className="text-slate-400 mx-1.5">·</span>
-                <span className="font-semibold text-amber-300">
+                <span className="text-[#9a927d] mx-1.5">·</span>
+                <span className="font-semibold text-[#f0ad42]">
                   {snap.activeNightmareChapter.modifierName}
                 </span>
-                <span className="text-rose-200/80 text-[11px] ml-1.5 hidden md:inline">
+                <span className="text-[#e8b0ac]/80 text-[11px] ml-1.5 hidden md:inline">
                   ({snap.activeNightmareChapter.modifierSummary})
                 </span>
               </div>
@@ -3836,20 +3965,20 @@ export default function App() {
 
           {/* Project Mire Flood Status & Base Shield Upgrade HUD */}
           {snap.isProjectMire && (
-            <div className="hud-slide-down absolute top-[60px] left-3 z-10 flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0c1714]/95 border border-emerald-500/55 shadow-lg pointer-events-auto">
+            <div className="hud-slide-down absolute top-[60px] left-3 z-10 flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-[2px] bg-[#0c1714]/95 border border-[#7c9e59]/55 shadow-lg pointer-events-auto">
               <div className="flex items-center gap-1.5 text-xs">
                 {snap.isSubmerged ? (
                   <>
-                    <Waves className="w-3.5 h-3.5 text-cyan-300 animate-pulse shrink-0" />
-                    <span className="font-mono font-bold text-cyan-300">
+                    <Waves className="w-3.5 h-3.5 text-[#c2ac7c] animate-pulse shrink-0" />
+                    <span className="font-mono font-bold text-[#c2ac7c]">
                       SUBMERGED · SPAWNERS OFFLINE · SUPPLY TRUCK = LAND
                     </span>
                   </>
                 ) : (
                   <>
-                    <Droplets className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span className="font-semibold text-emerald-200">Project Mire</span>
-                    <span className="text-slate-400 font-mono text-[11px]">
+                    <Droplets className="w-3.5 h-3.5 text-[#9ec278] shrink-0" />
+                    <span className="font-semibold text-[#bfd9a0]">Project Mire</span>
+                    <span className="text-[#9a927d] font-mono text-[11px]">
                       · Flood Wave {snap.floodWave ?? 18}
                     </span>
                   </>
@@ -3864,10 +3993,10 @@ export default function App() {
                 }
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-mono font-semibold transition-colors tabular-nums ${
                   (snap.baseDefenseLevel ?? 0) >= (snap.baseDefenseMaxLevel ?? 3)
-                    ? 'bg-sky-500/20 border-sky-400/60 text-sky-200 cursor-default'
+                    ? 'bg-[#5f7863]/20 border-[#6f8672]/60 text-[#b6c9b4] cursor-default'
                     : snap.cash >= (snap.baseDefenseCost ?? 1200)
-                    ? 'bg-sky-500/25 hover:bg-sky-500/35 border-sky-400 text-sky-100 cursor-pointer'
-                    : 'bg-[#121922] border-slate-700 text-slate-400 cursor-not-allowed'
+                    ? 'bg-[#5f7863]/25 hover:bg-[#5f7863]/35 border-[#6f8672] text-[#e1e8dc] cursor-pointer'
+                    : 'bg-[#1a1f19] border-[#4c564e] text-[#9a927d] cursor-not-allowed'
                 }`}
                 title="Upgrade Base Shielding to reduce ranged acid bombardment damage and add +80 Max Base HP"
               >
@@ -3878,7 +4007,7 @@ export default function App() {
               </button>
 
               {profile.earnedBadges?.includes(MIRE_PURIST_BADGE_ID) && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono font-semibold bg-amber-500/15 border-amber-400/50 text-amber-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono font-semibold bg-[#d99026]/15 border-[#d99026]/50 text-[#e8c682]">
                   <Award className="w-3 h-3" />
                   Mire Purist Earned
                 </span>
@@ -3888,12 +4017,12 @@ export default function App() {
 
           {/* Sandbox Controls Bar */}
           {snap.isSandbox && (
-            <div className="hud-slide-down absolute top-[60px] left-3 z-10 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0c131c]/95 border border-cyan-500/50 shadow-lg pointer-events-auto">
-              <FlaskConical className="w-3.5 h-3.5 text-cyan-300 mr-0.5" />
-              <span className="text-[11px] font-mono text-cyan-300 mr-1 hidden sm:inline">SANDBOX</span>
+            <div className="hud-slide-down absolute top-[60px] left-3 z-10 flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] bg-[#0c131c]/95 border border-[#9a8458]/50 shadow-lg pointer-events-auto">
+              <FlaskConical className="w-3.5 h-3.5 text-[#c2ac7c] mr-0.5" />
+              <span className="text-[11px] font-mono text-[#c2ac7c] mr-1 hidden sm:inline">SANDBOX</span>
               <button
                 onClick={() => engineRef.current?.addSandboxCash(10000)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-mono font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#5f7d43]/20 hover:bg-[#5f7d43]/30 border border-[#7c9e59]/50 text-[#bfd9a0] text-xs font-mono font-semibold cursor-pointer"
               >
                 <Plus className="w-3 h-3" />
                 $10k
@@ -3901,7 +4030,7 @@ export default function App() {
               <button
                 onClick={() => engineRef.current?.spawnSandboxWave()}
                 disabled={snap.wave >= snap.maxWaves}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#d99026]/20 hover:bg-[#d99026]/30 border border-[#d99026]/50 text-[#e8c682] text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Play className="w-3 h-3 fill-current" />
                 {snap.wave >= snap.maxWaves ? 'Max Wave' : `Spawn W${snap.wave + 1}`}
@@ -3910,8 +4039,8 @@ export default function App() {
                 onClick={() => engineRef.current?.toggleSandboxTier6()}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-xs font-mono font-semibold cursor-pointer transition-colors ${
                   snap.sandboxAllowTier6
-                    ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                    : 'bg-slate-800 border-slate-600 text-slate-400 hover:text-slate-200'
+                    ? 'bg-[#d99026]/25 border-[#d99026] text-[#e8c682]'
+                    : 'bg-[#282f28] border-[#5d685f] text-[#9a927d] hover:text-[#dfd8c4]'
                 }`}
                 title="Allow testing Tier 6 APEX upgrades freely in Sandbox Mode"
               >
@@ -3920,7 +4049,7 @@ export default function App() {
               </button>
               <button
                 onClick={() => engineRef.current?.resetMatch()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-medium cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#282f28] hover:bg-[#374037] border border-[#5d685f] text-[#dfd8c4] text-xs font-medium cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
                 Reset
@@ -3930,12 +4059,12 @@ export default function App() {
 
           {/* Subtle active wave or airstrike targeting alert */}
           {snap.airstrike.targeting ? (
-            <div className="pointer-events-none absolute top-[62px] left-1/2 -translate-x-1/2 z-10 px-3.5 py-1 rounded-md bg-orange-950/95 border border-orange-400 text-orange-200 text-xs font-semibold tracking-wide shadow whitespace-nowrap">
+            <div className="pointer-events-none absolute top-[62px] left-1/2 -translate-x-1/2 z-10 px-3.5 py-1 rounded-[2px] bg-orange-950/95 border border-orange-400 text-orange-200 text-xs font-semibold tracking-wide shadow whitespace-nowrap">
               AIRSTRIKE TARGETING · Click battlefield to drop carpet explosives · Right-Click / Esc to cancel
             </div>
           ) : (
             snap.waveNote && !snap.bossScanner?.active && (
-              <div className="pointer-events-none absolute top-[62px] left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-md bg-[#111720]/90 border border-amber-500/50 text-amber-300 text-xs font-medium tracking-wide shadow">
+              <div className="pointer-events-none absolute top-[62px] left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-[2px] bg-[#1e231e]/90 border border-[#d99026]/50 text-[#f0ad42] text-xs font-medium tracking-wide shadow">
                 {snap.waveNote}
               </div>
             )
@@ -3943,22 +4072,22 @@ export default function App() {
 
           {/* Glitching Drone Optics Boss Scanner Overlay */}
           {snap.bossScanner?.active && (
-            <div className="pointer-events-none absolute top-[62px] left-1/2 -translate-x-1/2 z-10 w-[min(460px,92vw)] overflow-hidden rounded-lg border border-rose-500/75 bg-[#0d1117]/92 shadow-[0_0_24px_rgba(244,63,94,0.28)]">
+            <div className="pointer-events-none absolute top-[62px] left-1/2 -translate-x-1/2 z-10 w-[min(460px,92vw)] overflow-hidden border border-[#c83e37] bg-[#1e1413]/96">
               <div className="drone-scanlines pointer-events-none absolute inset-0 opacity-70" />
               <div className="relative px-3.5 py-2 drone-glitch">
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider mb-1">
-                  <span className="inline-flex items-center gap-1.5 text-rose-400 font-semibold">
+                  <span className="inline-flex items-center gap-1.5 text-[#d96963] font-semibold">
                     <AlertTriangle className="w-3 h-3 animate-pulse" />
                     Drone Optics · Signal Interference
                   </span>
-                  <span className="text-sky-300/90 tabular-nums">
+                  <span className="text-[#b6c9b4]/90 tabular-nums">
                     ARMOR {snap.bossScanner.armor}
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 mb-1.5">
                   <span
                     className={`text-lg font-bold tracking-wide leading-none uppercase ${
-                      snap.bossScanner.isSiegeTitan ? 'text-rose-200' : 'text-amber-200'
+                      snap.bossScanner.isSiegeTitan ? 'text-[#e8b0ac]' : 'text-[#e8c682]'
                     }`}
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
@@ -3968,7 +4097,7 @@ export default function App() {
                     {snap.bossScanner.hp.toLocaleString()} / {snap.bossScanner.maxHp.toLocaleString()}
                   </span>
                 </div>
-                <div className="h-2.5 w-full rounded-sm bg-slate-900/95 border border-rose-500/40 overflow-hidden">
+                <div className="h-2.5 w-full rounded-sm bg-[#1a1f19]/95 border border-[#9e2a24]/40 overflow-hidden">
                   <div
                     className={`h-full transition-all duration-100 ${
                       snap.bossScanner.isSiegeTitan
@@ -3988,8 +4117,8 @@ export default function App() {
           {sel && !snap.ac130?.active && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
             <aside
               key={sel.id}
-              className={`inspector-slide-in absolute bottom-20 left-2 right-2 md:left-auto md:bottom-24 md:right-3 z-10 md:w-80 max-h-[48vh] md:max-h-[calc(100vh-130px)] overflow-y-auto bg-[#111720]/96 border rounded-xl shadow-2xl p-3 sm:p-4 pointer-events-auto ${
-                sel.isTier6 ? 'border-amber-400/80' : 'border-slate-700/90'
+              className={`inspector-slide-in absolute bottom-20 left-2 right-2 md:left-auto md:bottom-24 md:right-3 z-10 md:w-80 max-h-[48vh] md:max-h-[calc(100vh-130px)] overflow-y-auto bg-[#1e231e]/96 border rounded-[2px] shadow-2xl p-3 sm:p-4 pointer-events-auto ${
+                sel.isTier6 ? 'border-[#d99026]/80' : 'border-[#4c564e]/90'
               }`}
             >
               <div className="flex items-start justify-between gap-2 mb-2.5">
@@ -4002,25 +4131,25 @@ export default function App() {
                     >
                       {sel.name}
                     </h2>
-                    <span className={`text-xs font-mono tabular-nums ${sel.isTier6 ? 'text-amber-300 font-bold' : 'text-amber-400'}`}>
+                    <span className={`text-xs font-mono tabular-nums ${sel.isTier6 ? 'text-[#f0ad42] font-bold' : 'text-[#f0ad42]'}`}>
                       {sel.isTier6 ? 'T6 APEX' : sel.isOnePath ? `Lv.${sel.topTier}/5` : `${sel.topTier}-${sel.bottomTier}`}
                     </span>
                   </div>
-                  <div className="text-xs text-slate-400 mt-1">
+                  <div className="text-xs text-[#9a927d] mt-1">
                     {sel.branchLabel} · {sel.hiddenDetection ? 'Hidden OK' : 'No Hidden'} ·{' '}
                     {sel.flyingDetection ? 'Hits Air' : 'Ground Only'}
                   </div>
                   {sel.synergies?.map((syn) => (
                     <div
                       key={syn.label}
-                      className={`mt-1 text-[10px] font-mono ${syn.active ? 'font-bold text-emerald-300' : 'text-slate-500'}`}
+                      className={`mt-1 text-[10px] font-mono ${syn.active ? 'font-bold text-[#9ec278]' : 'text-[#7d7868]'}`}
                     >
                       {syn.active ? 'Synergy active' : 'Pairs with'} · {syn.label}
                     </div>
                   ))}
                   {(sel.masteryTier ?? 0) > 0 && (
-                    <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-mono font-bold text-amber-300">
-                      <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                    <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-mono font-bold text-[#f0ad42]">
+                      <Star className="w-3 h-3 fill-amber-400 text-[#f0ad42]" />
                       <span>
                         M{sel.masteryTier}
                         {(sel.masteryDmgBonusPct ?? 0) > 0 ? ` · +${sel.masteryDmgBonusPct}% DMG` : ''}
@@ -4036,7 +4165,7 @@ export default function App() {
                 </div>
                 <button
                   onClick={() => engineRef.current?.clearSelection()}
-                  className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                  className="p-1 text-[#9a927d] hover:text-white cursor-pointer"
                   aria-label="Close inspector"
                 >
                   <X className="w-4 h-4" />
@@ -4048,19 +4177,19 @@ export default function App() {
                 className="inspector-update-flash"
               >
                 {(sel.topTier > 0 || sel.bottomTier > 0 || sel.isTier6) && (
-                  <div className="upgrade-banner-flash pointer-events-none mb-2 px-2.5 py-1 rounded bg-amber-500/18 border border-amber-400/45 flex items-center justify-between text-[10px] font-mono font-bold text-amber-200">
+                  <div className="upgrade-banner-flash pointer-events-none mb-2 px-2.5 py-1 rounded bg-[#d99026]/18 border border-[#d99026]/45 flex items-center justify-between text-[10px] font-mono font-bold text-[#e8c682]">
                     <span>{sel.isTier6 ? 'APEX TIER 6 ONLINE' : sel.isOnePath ? `UPGRADED · LV.${sel.topTier}/5` : `UPGRADED · ${sel.topTier}-${sel.bottomTier}`}</span>
-                    <span className="text-emerald-300">READY</span>
+                    <span className="text-[#9ec278]">READY</span>
                   </div>
                 )}
               {/* Quick numeric stats */}
-              <div className="grid grid-cols-4 gap-2 py-2 border-y border-slate-800 text-center tabular-nums mb-3">
+              <div className="grid grid-cols-4 gap-2 py-2 border-y border-[#343b35] text-center tabular-nums mb-3">
                 <div>
-                  <div className="text-[10px] text-slate-400">Dmg</div>
+                  <div className="text-[10px] text-[#9a927d]">Dmg</div>
                   <div className="text-xs font-mono font-semibold text-white">{sel.damage}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-[10px] text-[#9a927d]">
                     {sel.type === 'barracks' || sel.type === 'pmc_base' ? 'Squad' : 'ROF'}
                   </div>
                   <div className="text-xs font-mono font-semibold text-white">
@@ -4068,12 +4197,12 @@ export default function App() {
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400">Range</div>
+                  <div className="text-[10px] text-[#9a927d]">Range</div>
                   <div className="text-xs font-mono font-semibold text-white">{sel.range.toFixed(1)}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-400">Kills</div>
-                  <div className="text-xs font-mono font-semibold text-amber-300">{sel.kills}</div>
+                  <div className="text-[10px] text-[#9a927d]">Kills</div>
+                  <div className="text-xs font-mono font-semibold text-[#f0ad42]">{sel.kills}</div>
                 </div>
               </div>
 
@@ -4081,34 +4210,34 @@ export default function App() {
               {(snap.difficulty === 'elite' || snap.difficulty === 'expert') && !snap.isSandbox && sel.maxHp && sel.maxHp > 0 && (
                 <div className="mb-3">
                   <div className="flex items-center justify-between text-[11px] mb-1 tabular-nums">
-                    <span className="inline-flex items-center gap-1 text-slate-400">
-                      <Heart className="w-3 h-3 text-rose-400" />
+                    <span className="inline-flex items-center gap-1 text-[#9a927d]">
+                      <Heart className="w-3 h-3 text-[#d96963]" />
                       Structure HP
                     </span>
                     <span
                       className={`font-mono font-semibold ${
                         sel.killImmune
-                          ? 'text-amber-300'
+                          ? 'text-[#f0ad42]'
                           : (sel.hp ?? sel.maxHp) / sel.maxHp > 0.55
-                          ? 'text-emerald-300'
+                          ? 'text-[#9ec278]'
                           : (sel.hp ?? sel.maxHp) / sel.maxHp > 0.28
-                          ? 'text-amber-300'
-                          : 'text-rose-400'
+                          ? 'text-[#f0ad42]'
+                          : 'text-[#d96963]'
                       }`}
                     >
                       {sel.killImmune ? 'IMMUNE' : `${Math.max(0, sel.hp ?? sel.maxHp)} / ${sel.maxHp}`}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-slate-800 rounded-sm overflow-hidden">
+                  <div className="w-full h-1.5 bg-[#282f28] rounded-sm overflow-hidden">
                     <div
                       className={`h-full transition-all duration-150 ${
                         sel.killImmune
                           ? 'bg-gradient-to-r from-amber-400 to-rose-400'
                           : (sel.hp ?? sel.maxHp) / sel.maxHp > 0.55
-                          ? 'bg-emerald-500'
+                          ? 'bg-[#5f7d43]'
                           : (sel.hp ?? sel.maxHp) / sel.maxHp > 0.28
-                          ? 'bg-amber-500'
-                          : 'bg-rose-500'
+                          ? 'bg-[#d99026]'
+                          : 'bg-[#9e2a24]'
                       }`}
                       style={{
                         width: sel.killImmune
@@ -4136,7 +4265,7 @@ export default function App() {
                 sel.maxAmmo > 0 && (
                 <div className="mb-3">
                   <div className="flex items-center justify-between text-xs mb-1 tabular-nums">
-                    <span className="text-slate-400">
+                    <span className="text-[#9a927d]">
                       {sel.type === 'gunboat' && sel.bottomTier >= 3
                         ? sel.reloading
                           ? 'Refueling'
@@ -4145,17 +4274,17 @@ export default function App() {
                         ? 'Reloading'
                         : 'Magazine'}
                     </span>
-                    <span className="font-mono text-amber-300">
+                    <span className="font-mono text-[#f0ad42]">
                       {sel.reloading
                         ? `${Math.round(sel.reloadProgress * 100)}%`
                         : `${sel.ammo} / ${sel.maxAmmo}`}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-slate-800 rounded-sm overflow-hidden">
+                  <div className="w-full h-1.5 bg-[#282f28] rounded-sm overflow-hidden">
                     <div
                       className={`h-full transition-all duration-100 ${
                         sel.reloading
-                          ? 'bg-amber-400'
+                          ? 'bg-[#f0ad42]'
                           : sel.type === 'gunboat' && sel.bottomTier >= 3
                           ? 'bg-orange-400'
                           : 'bg-emerald-400'
@@ -4178,14 +4307,14 @@ export default function App() {
                   {(sel.maxSentries ?? 0) > 0 && (
                     <>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">Active Sentries</span>
+                        <span className="text-[#9a927d]">Active Sentries</span>
                         <span className="font-mono text-yellow-300">
                           {sel.activeSentries ?? 0} / {sel.maxSentries}
                         </span>
                       </div>
                       {(sel.activeSentries ?? 0) < (sel.maxSentries ?? 0) && (
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Next Sentry</span>
+                          <span className="text-[#9a927d]">Next Sentry</span>
                           <span className="font-mono text-white">{(sel.sentryTimer ?? 0).toFixed(1)}s</span>
                         </div>
                       )}
@@ -4194,8 +4323,8 @@ export default function App() {
                   {sel.hasRepairDrone && (
                     <>
                       <div className="flex justify-between">
-                        <span className="text-emerald-300">Repair Drone</span>
-                        <span className="font-mono text-emerald-300">Active</span>
+                        <span className="text-[#9ec278]">Repair Drone</span>
+                        <span className="font-mono text-[#9ec278]">Active</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-orange-300">Next Thermite</span>
@@ -4205,19 +4334,19 @@ export default function App() {
                   )}
                   {(sel.reloadAuraBonus ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-sky-300">Reload Aura</span>
-                      <span className="font-mono text-sky-300">+{Math.round((sel.reloadAuraBonus ?? 0) * 100)}%</span>
+                      <span className="text-[#b6c9b4]">Reload Aura</span>
+                      <span className="font-mono text-[#b6c9b4]">+{Math.round((sel.reloadAuraBonus ?? 0) * 100)}%</span>
                     </div>
                   )}
                 </div>
               )}
               {sel.type === 'engineer' && sel.hasTeslaDome && (
-                <div className="mb-3 px-2.5 py-1.5 rounded bg-cyan-950/60 border border-cyan-400/50 flex items-center justify-between text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-cyan-300">
-                    <Zap className="w-3.5 h-3.5 text-cyan-300" />
+                <div className="mb-3 px-2.5 py-1.5 rounded bg-[#23261d]/60 border border-[#9a8458]/50 flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#c2ac7c]">
+                    <Zap className="w-3.5 h-3.5 text-[#c2ac7c]" />
                     TESLA DOME
                   </span>
-                  <span className="font-mono text-[10px] text-cyan-100">-35% DMG · +30% Arc</span>
+                  <span className="font-mono text-[10px] text-[#ede7d5]">-35% DMG · +30% Arc</span>
                 </div>
               )}
 
@@ -4225,15 +4354,15 @@ export default function App() {
               {sel.type === 'aa_gunner' && (
                 <div className="mb-3 space-y-1 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Air Priority</span>
-                    <span className="font-mono text-sky-300">
+                    <span className="text-[#9a927d]">Air Priority</span>
+                    <span className="font-mono text-[#b6c9b4]">
                       {sel.topTier >= 5 ? '2.5x' : sel.topTier >= 4 ? '2.3x' : sel.topTier >= 3 ? '2.1x' : sel.bottomTier >= 5 ? '1.85x' : sel.bottomTier >= 4 ? '1.75x' : sel.bottomTier >= 3 ? '1.65x' : '1.5x'} vs Flying
                     </span>
                   </div>
                   {(sel.radarAuraRadius ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-sky-300">Radar Aura ({sel.radarAuraRadius?.toFixed(1)})</span>
-                      <span className="font-mono text-sky-300">
+                      <span className="text-[#b6c9b4]">Radar Aura ({sel.radarAuraRadius?.toFixed(1)})</span>
+                      <span className="font-mono text-[#b6c9b4]">
                         Hidden{(sel.radarAuraBonus ?? 0) > 0 ? ` +${Math.round((sel.radarAuraBonus ?? 0) * 100)}% Rng` : ''}
                       </span>
                     </div>
@@ -4245,7 +4374,7 @@ export default function App() {
               {sel.type === 'gunslinger' && (
                 <div className="mb-3 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Active Weapon</span>
+                    <span className="text-[#9a927d]">Active Weapon</span>
                     <span className="font-mono text-orange-300">
                       {sel.gunslingerWeapon === 'bounty'
                         ? sel.isTier6
@@ -4262,7 +4391,7 @@ export default function App() {
                   </div>
                   {(sel.gunslingerWeapons?.length ?? 0) > 1 && (
                     <div className="pt-0.5">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-1">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#7d7868] mb-1">
                         Switch Weapon
                       </div>
                       <div className="grid grid-cols-2 gap-1">
@@ -4287,7 +4416,7 @@ export default function App() {
                               className={`px-2 py-1 rounded border text-[11px] font-semibold transition-colors cursor-pointer truncate ${
                                 active
                                   ? 'bg-orange-500/25 border-orange-400 text-orange-100'
-                                  : 'bg-[#0c1118] border-slate-700 text-slate-400 hover:text-slate-100 hover:border-slate-500'
+                                  : 'bg-[#161a15] border-[#4c564e] text-[#9a927d] hover:text-[#ede7d5] hover:border-[#7d7762]'
                               }`}
                             >
                               {label}
@@ -4300,18 +4429,18 @@ export default function App() {
                   {(sel.topTier >= 3 || sel.isTier6) && (
                     <>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">High Noon Draw</span>
-                        <span className={`font-mono ${sel.highNoonReady ? 'text-amber-300' : 'text-slate-400'}`}>
+                        <span className="text-[#9a927d]">High Noon Draw</span>
+                        <span className={`font-mono ${sel.highNoonReady ? 'text-[#f0ad42]' : 'text-[#9a927d]'}`}>
                           {sel.highNoonReady ? 'READY' : 'Active'}
                         </span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">Bounty Cash</span>
-                        <span className="font-mono text-emerald-300">+${sel.bountyCashBonus ?? 0}/kill</span>
+                        <span className="text-[#9a927d]">Bounty Cash</span>
+                        <span className="font-mono text-[#9ec278]">+${sel.bountyCashBonus ?? 0}/kill</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-400">Mark Bonus</span>
-                        <span className="font-mono text-rose-300">
+                        <span className="text-[#9a927d]">Mark Bonus</span>
+                        <span className="font-mono text-[#d96963]">
                           +{Math.round((sel.bountyMarkBonus ?? 0) * 100)}%
                           {(sel.bountyMarkTimer ?? 0) > 0 ? ` (${(sel.bountyMarkTimer ?? 0).toFixed(1)}s)` : ''}
                         </span>
@@ -4325,69 +4454,69 @@ export default function App() {
               {sel.type === 'assassin' && (
                 <div className="mb-3 space-y-1 text-xs tabular-nums">
                   {sel.isCloaked && (
-                    <div className="flex items-center justify-between px-2 py-1 rounded bg-violet-500/15 border border-violet-400/40 text-violet-200 mb-1">
+                    <div className="flex items-center justify-between px-2 py-1 rounded bg-[#7c6848]/15 border border-[#8a7654]/40 text-[#d4be94] mb-1">
                       <span className="flex items-center gap-1.5 font-semibold text-[11px]">
-                        <EyeOff className="w-3.5 h-3.5 text-violet-300" />
+                        <EyeOff className="w-3.5 h-3.5 text-[#d4be94]" />
                         {sel.assassinApprenticeActive ? 'Permanent Cloak & Hidden' : 'Cloaked'}
                       </span>
-                      <span className="font-mono text-[10px] text-violet-300">Untargetable</span>
+                      <span className="font-mono text-[10px] text-[#d4be94]">Untargetable</span>
                     </div>
                   )}
                   {sel.assassinApprenticeActive && (
-                    <div className="flex items-center justify-between px-2 py-1 rounded bg-fuchsia-500/15 border border-fuchsia-400/40 text-fuchsia-200 mb-1">
+                    <div className="flex items-center justify-between px-2 py-1 rounded bg-[#7c6848]/15 border border-[#8a7654]/40 text-[#d4be94] mb-1">
                       <span className="font-semibold text-[11px]">Shadow Apprentice</span>
-                      <span className="font-mono text-[10px] text-fuchsia-300">
+                      <span className="font-mono text-[10px] text-[#d4be94]">
                         {sel.assassinApprenticePath ?? '0-0'} Mirror · {sel.assassinApprenticeDmgPct ?? 55}% DMG
                       </span>
                     </div>
                   )}
                   {(sel.stealthBonusPct ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Stealth Bonus</span>
-                      <span className="font-mono text-violet-300">+{sel.stealthBonusPct}%</span>
+                      <span className="text-[#9a927d]">Stealth Bonus</span>
+                      <span className="font-mono text-[#d4be94]">+{sel.stealthBonusPct}%</span>
                     </div>
                   )}
                   {(sel.critChancePct ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Crit Chance</span>
-                      <span className="font-mono text-amber-300">{sel.critChancePct}%</span>
+                      <span className="text-[#9a927d]">Crit Chance</span>
+                      <span className="font-mono text-[#f0ad42]">{sel.critChancePct}%</span>
                     </div>
                   )}
                   {(sel.topTier >= 5 || sel.isTier6) && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Sniper Ammo</span>
+                      <span className="text-[#9a927d]">Sniper Ammo</span>
                       <span className="font-mono text-orange-300">Explosive AoE</span>
                     </div>
                   )}
                   {((sel.maxAssRifle ?? 0) > 0 || (sel.maxAssSniper ?? 0) > 0 || (sel.maxAssBlade ?? 0) > 0) && (
-                    <div className="pt-1 mt-1 border-t border-slate-800/80 space-y-1">
-                      <div className="flex items-center justify-between text-[10px] font-mono text-emerald-300">
+                    <div className="pt-1 mt-1 border-t border-[#343b35]/80 space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-[#9ec278]">
                         <span className="flex items-center gap-1">
                           <ShieldCheck className="w-3 h-3" />
                           100% Loyal Squad
                         </span>
-                        <span className="text-slate-500">No Betrayal</span>
+                        <span className="text-[#7d7868]">No Betrayal</span>
                       </div>
                       {(sel.maxAssRifle ?? 0) > 0 && (
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Stealth Rifle</span>
-                          <span className="font-mono text-violet-200">
+                          <span className="text-[#9a927d]">Stealth Rifle</span>
+                          <span className="font-mono text-[#d4be94]">
                             {sel.aliveAssRifle ?? 0} / {sel.maxAssRifle}
                           </span>
                         </div>
                       )}
                       {(sel.maxAssSniper ?? 0) > 0 && (
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Stealth Sniper</span>
-                          <span className="font-mono text-cyan-200">
+                          <span className="text-[#9a927d]">Stealth Sniper</span>
+                          <span className="font-mono text-[#c2ac7c]">
                             {sel.aliveAssSniper ?? 0} / {sel.maxAssSniper}
                           </span>
                         </div>
                       )}
                       {(sel.maxAssBlade ?? 0) > 0 && (
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Knife & Pistol</span>
-                          <span className="font-mono text-fuchsia-200">
+                          <span className="text-[#9a927d]">Knife & Pistol</span>
+                          <span className="font-mono text-[#d4be94]">
                             {sel.aliveAssBlade ?? 0} / {sel.maxAssBlade}
                           </span>
                         </div>
@@ -4401,37 +4530,37 @@ export default function App() {
               {sel.type === 'supply_truck' && (
                 <div className="mb-3 space-y-1 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Reload Aura</span>
-                    <span className="font-mono text-sky-300">
+                    <span className="text-[#9a927d]">Reload Aura</span>
+                    <span className="font-mono text-[#b6c9b4]">
                       +{Math.round((sel.reloadAuraBonus ?? 0) * 100)}%
                     </span>
                   </div>
                   {(sel.fireRateAuraBonus ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Fire Rate Aura</span>
-                      <span className="font-mono text-amber-300">
+                      <span className="text-[#9a927d]">Fire Rate Aura</span>
+                      <span className="font-mono text-[#f0ad42]">
                         +{Math.round((sel.fireRateAuraBonus ?? 0) * 100)}%
                       </span>
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Morale Shield</span>
-                    <span className="font-mono text-emerald-300">
+                    <span className="text-[#9a927d]">Morale Shield</span>
+                    <span className="font-mono text-[#9ec278]">
                       {(sel.moraleBetrayalReduction ?? 0) >= 1
                         ? '100% Immune'
                         : `-${Math.round((sel.moraleBetrayalReduction ?? 0) * 100)}% Risk`}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Field Repair</span>
-                    <span className="font-mono text-emerald-200">
+                    <span className="text-[#9a927d]">Field Repair</span>
+                    <span className="font-mono text-[#bfd9a0]">
                       +{sel.repairPerTick ?? 0} HP / {sel.spawnInterval.toFixed(1)}s
                     </span>
                   </div>
                   {(sel.hpAuraBonus ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Tower HP Aura</span>
-                      <span className="font-mono text-violet-300">
+                      <span className="text-[#9a927d]">Tower HP Aura</span>
+                      <span className="font-mono text-[#d4be94]">
                         +{Math.round((sel.hpAuraBonus ?? 0) * 100)}%
                         {(sel.dmgReductionAura ?? 0) > 0
                           ? ` · -${Math.round((sel.dmgReductionAura ?? 0) * 100)}% Dmg`
@@ -4441,24 +4570,24 @@ export default function App() {
                   )}
                   {(sel.supplyCashPerWave ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Supply Drop</span>
-                      <span className="font-mono text-emerald-300">
+                      <span className="text-[#9a927d]">Supply Drop</span>
+                      <span className="font-mono text-[#9ec278]">
                         +${sel.supplyCashPerWave?.toLocaleString()}/wave
                       </span>
                     </div>
                   )}
                   {sel.topTier >= 4 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Rocket Pod</span>
-                      <span className={`font-mono ${sel.rocketReady ? 'text-orange-300' : 'text-slate-500'}`}>
+                      <span className="text-[#9a927d]">Rocket Pod</span>
+                      <span className={`font-mono ${sel.rocketReady ? 'text-orange-300' : 'text-[#7d7868]'}`}>
                         {sel.rocketReady ? 'READY' : 'Cycling'}
                       </span>
                     </div>
                   )}
                   {(sel.bottomTier >= 4 || sel.isTier6) && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Defense Flares</span>
-                      <span className={`font-mono ${sel.flareReady ? 'text-orange-300' : 'text-slate-500'}`}>
+                      <span className="text-[#9a927d]">Defense Flares</span>
+                      <span className={`font-mono ${sel.flareReady ? 'text-orange-300' : 'text-[#7d7868]'}`}>
                         {sel.flareReady ? 'ARMED' : 'Recharging'}
                       </span>
                     </div>
@@ -4470,8 +4599,8 @@ export default function App() {
               {sel.type === 'jtac' && (sel.topTier >= 3 || sel.bottomTier >= 3 || sel.isTier6) && (
                 <div className="mb-3 space-y-1 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Air Support</span>
-                    <span className="font-mono text-cyan-300">
+                    <span className="text-[#9a927d]">Air Support</span>
+                    <span className="font-mono text-[#c2ac7c]">
                       {sel.isTier6
                         ? 'A-10 + Stratofortress'
                         : sel.topTier >= 5
@@ -4489,16 +4618,16 @@ export default function App() {
                   </div>
                   {(sel.strikeCooldown ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Next Air Strike</span>
-                      <span className="font-mono text-amber-300">
+                      <span className="text-[#9a927d]">Next Air Strike</span>
+                      <span className="font-mono text-[#f0ad42]">
                         {(sel.strikeTimer ?? 0).toFixed(1)}s
                       </span>
                     </div>
                   )}
                   {(sel.bottomTier >= 3 || sel.isTier6) && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Illumination Flare</span>
-                      <span className="font-mono text-emerald-300">
+                      <span className="text-[#9a927d]">Illumination Flare</span>
+                      <span className="font-mono text-[#9ec278]">
                         {(sel.flareTimer ?? 0) <= 0 ? 'READY' : `${(sel.flareTimer ?? 0).toFixed(1)}s`}
                       </span>
                     </div>
@@ -4512,10 +4641,10 @@ export default function App() {
                     onClick={() => engineRef.current?.triggerJtacVtol(sel.id)}
                     className={`w-full py-2 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors ${
                       sel.vtolActive
-                        ? 'bg-cyan-500 hover:bg-cyan-400 border-cyan-300 text-slate-950 cursor-pointer'
+                        ? 'bg-[#c2ac7c] hover:bg-[#c2ac7c] border-[#9a8458] text-[#16140f] cursor-pointer'
                         : sel.vtolReady
-                        ? 'bg-sky-500 hover:bg-sky-400 border-sky-300 text-slate-950 cursor-pointer'
-                        : 'bg-slate-900/70 border-slate-700 text-amber-300 cursor-not-allowed'
+                        ? 'bg-[#5f7863] hover:bg-[#7f9680] border-[#6f8672] text-[#16140f] cursor-pointer'
+                        : 'bg-[#1a1f19]/70 border-[#4c564e] text-[#f0ad42] cursor-not-allowed'
                     }`}
                   >
                     <Plane className="w-3.5 h-3.5" />
@@ -4532,36 +4661,36 @@ export default function App() {
               {sel.type === 'drone_operator' && (
                 <div className="mb-3 space-y-1 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Active Drones</span>
-                    <span className="font-mono text-sky-300">{sel.activeDrones ?? 1}</span>
+                    <span className="text-[#9a927d]">Active Drones</span>
+                    <span className="font-mono text-[#b6c9b4]">{sel.activeDrones ?? 1}</span>
                   </div>
                   {(sel.fpvCooldown ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Next FPV Launch</span>
-                      <span className="font-mono text-amber-300">
+                      <span className="text-[#9a927d]">Next FPV Launch</span>
+                      <span className="font-mono text-[#f0ad42]">
                         {(sel.fpvTimer ?? 0).toFixed(1)}s
                       </span>
                     </div>
                   )}
                   {sel.gunshipActive && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Gunship</span>
-                      <span className="font-mono text-emerald-300">
+                      <span className="text-[#9a927d]">Gunship</span>
+                      <span className="font-mono text-[#9ec278]">
                         {sel.isTier6 || sel.topTier >= 5 ? 'Reaper Online' : 'Quad Gunship'}
                       </span>
                     </div>
                   )}
                   {(sel.droneAuraRadius ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Hidden Aura</span>
-                      <span className="font-mono text-cyan-300">
+                      <span className="text-[#9a927d]">Hidden Aura</span>
+                      <span className="font-mono text-[#c2ac7c]">
                         {sel.droneAuraRadius?.toFixed(1)}m
                       </span>
                     </div>
                   )}
                   {(sel.droneTagBonusPct ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Thermal Mark</span>
+                      <span className="text-[#9a927d]">Thermal Mark</span>
                       <span className="font-mono text-orange-300">
                         +{sel.droneTagBonusPct}% Dmg
                       </span>
@@ -4576,8 +4705,8 @@ export default function App() {
                     onClick={() => engineRef.current?.triggerDroneSwarmAbility(sel.id)}
                     className={`w-full py-2 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors ${
                       sel.droneSwarmReady
-                        ? 'bg-cyan-500 hover:bg-cyan-400 border-cyan-300 text-slate-950 cursor-pointer'
-                        : 'bg-slate-900/70 border-slate-700 text-amber-300 cursor-not-allowed'
+                        ? 'bg-[#c2ac7c] hover:bg-[#c2ac7c] border-[#9a8458] text-[#16140f] cursor-pointer'
+                        : 'bg-[#1a1f19]/70 border-[#4c564e] text-[#f0ad42] cursor-not-allowed'
                     }`}
                   >
                     <Cpu className="w-3.5 h-3.5" />
@@ -4590,8 +4719,8 @@ export default function App() {
 
               {/* Submerged Offline Warning / Supply Truck Floating Deck Badge */}
               {sel.submerged && (
-                <div className="mb-3 px-2.5 py-1.5 rounded bg-cyan-950/60 border border-cyan-400/60 flex items-center gap-2 text-xs text-cyan-200 font-semibold">
-                  <Waves className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                <div className="mb-3 px-2.5 py-1.5 rounded bg-[#23261d]/60 border border-[#9a8458]/60 flex items-center gap-2 text-xs text-[#c2ac7c] font-semibold">
+                  <Waves className="w-3.5 h-3.5 text-[#c2ac7c] shrink-0" />
                   {sel.type === 'barracks' ||
                   sel.type === 'pmc_base' ||
                   sel.type === 'scrapyard' ||
@@ -4602,8 +4731,8 @@ export default function App() {
                 </div>
               )}
               {snap.isSubmerged && sel.type === 'supply_truck' && !sel.submerged && (
-                <div className="mb-3 px-2.5 py-1.5 rounded bg-emerald-950/60 border border-emerald-400/60 flex items-center gap-2 text-xs text-emerald-200 font-semibold">
-                  <Truck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <div className="mb-3 px-2.5 py-1.5 rounded bg-[#1e2618]/60 border border-[#7c9e59]/60 flex items-center gap-2 text-xs text-[#bfd9a0] font-semibold">
+                  <Truck className="w-3.5 h-3.5 text-[#9ec278] shrink-0" />
                   Floating Land Deck Active (Place non-spawner towers here)
                 </div>
               )}
@@ -4612,18 +4741,18 @@ export default function App() {
               {sel.type === 'cobalt_9' && (
                 <div className="mb-3 space-y-1 text-xs tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Active Mode</span>
+                    <span className="text-[#9a927d]">Active Mode</span>
                     <span
                       className={`font-mono font-semibold ${
-                        sel.cobaltMode === 'railgun' ? 'text-sky-300' : 'text-amber-300'
+                        sel.cobaltMode === 'railgun' ? 'text-[#b6c9b4]' : 'text-[#f0ad42]'
                       }`}
                     >
                       {sel.cobaltMode === 'railgun' ? 'RAILGUN (ARMOR PIERCE)' : 'MINIGUN / ASSAULT'}
                     </span>
                   </div>
-                  <div className="text-[10px] text-slate-400 leading-snug">
+                  <div className="text-[10px] text-[#9a927d] leading-snug">
                     {(sel.cobaltSwapTimer ?? 0) > 0 ? (
-                      <span className="font-mono font-semibold text-amber-300 uppercase">
+                      <span className="font-mono font-semibold text-[#f0ad42] uppercase">
                         Swapping weapon... {(sel.cobaltSwapTimer ?? 0).toFixed(1)}s
                       </span>
                     ) : (sel.masteryTier ?? 0) >= 3 ? (
@@ -4639,18 +4768,18 @@ export default function App() {
               {sel.type === 'headhunter' && (
                 <div className="mb-3 space-y-1.5 text-xs tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Crit Swing (5th)</span>
-                    <span className="font-mono font-semibold text-cyan-300">
+                    <span className="text-[#9a927d]">Crit Swing (5th)</span>
+                    <span className="font-mono font-semibold text-[#c2ac7c]">
                       {sel.headhunterCritCount ?? 0} / 5
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Trophy Stacks</span>
-                    <span className="font-mono font-semibold text-sky-300">
+                    <span className="text-[#9a927d]">Trophy Stacks</span>
+                    <span className="font-mono font-semibold text-[#b6c9b4]">
                       {sel.trophyStacks ?? 0} / {sel.trophyMaxStacks ?? 12} (+{sel.trophyDamageBonusPct ?? 0}% Dmg)
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-slate-800 rounded-sm overflow-hidden">
+                  <div className="w-full h-1.5 bg-[#282f28] rounded-sm overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-cyan-500 to-blue-400 transition-all duration-150"
                       style={{
@@ -4659,18 +4788,18 @@ export default function App() {
                     />
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">vs Defense</span>
-                    <span className="font-mono font-semibold text-emerald-300">2× Damage · Splash</span>
+                    <span className="text-[#9a927d]">vs Defense</span>
+                    <span className="font-mono font-semibold text-[#9ec278]">2× Damage · Splash</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Slow Applied</span>
-                    <span className="font-mono font-semibold text-cyan-200">
+                    <span className="text-[#9a927d]">Slow Applied</span>
+                    <span className="font-mono font-semibold text-[#c2ac7c]">
                       {sel.headhunterSlowPercent ?? 8}%
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Resistance Shred</span>
-                    <span className="font-mono font-semibold text-amber-300">
+                    <span className="text-[#9a927d]">Resistance Shred</span>
+                    <span className="font-mono font-semibold text-[#f0ad42]">
                       {sel.stripsAllResists
                         ? `PURGE ALL (${sel.shredPercent ?? 65}%)`
                         : `${sel.shredPercent ?? 15}% Shred`}
@@ -4678,8 +4807,8 @@ export default function App() {
                   </div>
                   {sel.killImmune && (
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-400">Kill Immunity</span>
-                      <span className="font-mono font-semibold text-amber-300">IMMUNE</span>
+                      <span className="text-[#9a927d]">Kill Immunity</span>
+                      <span className="font-mono font-semibold text-[#f0ad42]">IMMUNE</span>
                     </div>
                   )}
                 </div>
@@ -4689,14 +4818,14 @@ export default function App() {
               {sel.type === 'leviathan' && (
                 <div className="mb-3 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Beam Mode</span>
-                    <span className="font-mono font-semibold uppercase text-sky-300">
+                    <span className="text-[#9a927d]">Beam Mode</span>
+                    <span className="font-mono font-semibold uppercase text-[#b6c9b4]">
                       {sel.leviathanMode ?? 'water'}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     {([
-                      { id: 'water', label: 'Water', hint: `${sel.leviathanFreezePct ?? 25}% Slow · 2× Fire`, cls: 'bg-sky-500/25 border-sky-400 text-sky-200' },
+                      { id: 'water', label: 'Water', hint: `${sel.leviathanFreezePct ?? 25}% Slow · 2× Fire`, cls: 'bg-[#5f7863]/25 border-[#6f8672] text-[#b6c9b4]' },
                       { id: 'fire', label: 'Fire', hint: 'Burn · Melt Def', cls: 'bg-orange-500/25 border-orange-400 text-orange-200' },
                       { id: 'metal', label: 'Metal', hint: 'Pure DPS', cls: 'bg-slate-400/25 border-slate-300 text-white' },
                     ] as const).map((m) => {
@@ -4708,7 +4837,7 @@ export default function App() {
                           className={`px-2 py-1.5 rounded border text-[11px] font-semibold cursor-pointer transition-colors ${
                             active
                               ? m.cls
-                              : 'bg-[#0b1016] border-slate-800 text-slate-400 hover:text-slate-100 hover:border-slate-600'
+                              : 'bg-[#0b1016] border-[#343b35] text-[#9a927d] hover:text-[#ede7d5] hover:border-[#5d685f]'
                           }`}
                         >
                           {m.label}
@@ -4716,7 +4845,7 @@ export default function App() {
                       );
                     })}
                   </div>
-                  <div className="text-[10px] text-slate-400 leading-snug">
+                  <div className="text-[10px] text-[#9a927d] leading-snug">
                     {(sel.leviathanMode ?? 'water') === 'water'
                       ? `Slows (${sel.leviathanFreezePct ?? 25}%) & gradually freezes solid · 2× dmg vs fire foes.`
                       : (sel.leviathanMode ?? 'water') === 'fire'
@@ -4724,16 +4853,16 @@ export default function App() {
                       : 'Concentrated high-velocity metal beam for pure single-target DPS.'}
                   </div>
                   {((sel.masteryTier ?? 0) >= 3 || snap.isSandbox) && (
-                    <div className="pt-2 mt-1 border-t border-slate-800 space-y-1.5">
+                    <div className="pt-2 mt-1 border-t border-[#343b35] space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-400">Split Laser · 2nd Element</span>
-                        <span className="font-mono font-semibold uppercase text-cyan-300">
+                        <span className="text-[#9a927d]">Split Laser · 2nd Element</span>
+                        <span className="font-mono font-semibold uppercase text-[#c2ac7c]">
                           {sel.leviathanSecondaryMode ?? 'fire'}
                         </span>
                       </div>
                       <div className="grid grid-cols-3 gap-1">
                         {([
-                          { id: 'water', label: 'Water', cls: 'bg-sky-500/25 border-sky-400 text-sky-200' },
+                          { id: 'water', label: 'Water', cls: 'bg-[#5f7863]/25 border-[#6f8672] text-[#b6c9b4]' },
                           { id: 'fire', label: 'Fire', cls: 'bg-orange-500/25 border-orange-400 text-orange-200' },
                           { id: 'metal', label: 'Metal', cls: 'bg-slate-400/25 border-slate-300 text-white' },
                         ] as const).map((m) => {
@@ -4745,7 +4874,7 @@ export default function App() {
                               className={`px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer transition-colors ${
                                 active
                                   ? m.cls
-                                  : 'bg-[#0b1016] border-slate-800 text-slate-400 hover:text-slate-100 hover:border-slate-600'
+                                  : 'bg-[#0b1016] border-[#343b35] text-[#9a927d] hover:text-[#ede7d5] hover:border-[#5d685f]'
                               }`}
                             >
                               {m.label}
@@ -4758,8 +4887,8 @@ export default function App() {
                           onClick={() => engineRef.current?.setLeviathanSplitTarget(sel.id, true)}
                           className={`px-2 py-1 rounded border text-[10px] font-bold uppercase cursor-pointer transition-colors ${
                             sel.leviathanSplitTarget !== false
-                              ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
-                              : 'bg-[#0b1016] border-slate-800 text-slate-400 hover:text-slate-100'
+                              ? 'bg-[#c2ac7c]/25 border-[#9a8458] text-[#c2ac7c]'
+                              : 'bg-[#0b1016] border-[#343b35] text-[#9a927d] hover:text-[#ede7d5]'
                           }`}
                         >
                           Split (2 Enemies)
@@ -4768,8 +4897,8 @@ export default function App() {
                           onClick={() => engineRef.current?.setLeviathanSplitTarget(sel.id, false)}
                           className={`px-2 py-1 rounded border text-[10px] font-bold uppercase cursor-pointer transition-colors ${
                             sel.leviathanSplitTarget === false
-                              ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                              : 'bg-[#0b1016] border-slate-800 text-slate-400 hover:text-slate-100'
+                              ? 'bg-[#d99026]/25 border-[#d99026] text-[#e8c682]'
+                              : 'bg-[#0b1016] border-[#343b35] text-[#9a927d] hover:text-[#ede7d5]'
                           }`}
                         >
                           Focus (1 Enemy)
@@ -4783,7 +4912,7 @@ export default function App() {
               {/* Unified Spawner Unit Slots (Barracks, PMC Base, Scrapyard, Strike Team, Assassin) */}
               {sel.spawnerSlots && sel.spawnerSlots.length > 0 && (
                 <div className="mb-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-[10px] font-mono tracking-wider text-slate-400 uppercase">
+                  <div className="flex items-center justify-between text-[10px] font-mono tracking-wider text-[#9a927d] uppercase">
                     <span>Spawner Slots</span>
                     <span>{sel.spawnerSlots.length} Active</span>
                   </div>
@@ -4801,47 +4930,47 @@ export default function App() {
                           : slot.status === 'paused'
                           ? 'bg-slate-600'
                           : slot.accent === 'sky'
-                          ? 'bg-sky-400'
+                          ? 'bg-[#7f9680]'
                           : slot.accent === 'amber'
-                          ? 'bg-amber-400'
+                          ? 'bg-[#f0ad42]'
                           : slot.accent === 'rose'
                           ? 'bg-rose-400'
                           : slot.accent === 'violet'
-                          ? 'bg-violet-400'
+                          ? 'bg-[#7c6848]'
                           : 'bg-emerald-400';
                       const textCls =
                         slot.accent === 'sky'
-                          ? 'text-sky-300'
+                          ? 'text-[#b6c9b4]'
                           : slot.accent === 'amber'
-                          ? 'text-amber-300'
+                          ? 'text-[#f0ad42]'
                           : slot.accent === 'rose'
-                          ? 'text-rose-300'
+                          ? 'text-[#d96963]'
                           : slot.accent === 'violet'
-                          ? 'text-violet-300'
-                          : 'text-emerald-300';
+                          ? 'text-[#d4be94]'
+                          : 'text-[#9ec278]';
                       return (
                         <div
                           key={slot.id}
-                          className="p-2 rounded-lg bg-[#0b1016] border border-slate-800 text-[11px] tabular-nums"
+                          className="p-2 rounded-[2px] bg-[#0b1016] border border-[#343b35] text-[11px] tabular-nums"
                         >
                           <div className="flex items-center justify-between gap-2 mb-1">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className={`font-semibold truncate ${textCls}`}>{slot.label}</span>
                               {slot.countPerCycle > 1 && (
-                                <span className="font-mono text-[10px] text-slate-400">×{slot.countPerCycle}</span>
+                                <span className="font-mono text-[10px] text-[#9a927d]">×{slot.countPerCycle}</span>
                               )}
                             </div>
                             <div className="flex items-center gap-2 shrink-0 font-mono">
-                              <span className="text-slate-200">
+                              <span className="text-[#dfd8c4]">
                                 {slot.alive}/{slot.maxAlive}
                               </span>
                               <span
                                 className={
                                   slot.status === 'capped'
-                                    ? 'text-emerald-400 font-bold text-[10px]'
+                                    ? 'text-[#9ec278] font-bold text-[10px]'
                                     : slot.status === 'paused'
-                                    ? 'text-slate-500 text-[10px]'
-                                    : 'text-amber-300 text-[10px]'
+                                    ? 'text-[#7d7868] text-[10px]'
+                                    : 'text-[#f0ad42] text-[10px]'
                                 }
                               >
                                 {slot.status === 'capped'
@@ -4852,7 +4981,7 @@ export default function App() {
                               </span>
                             </div>
                           </div>
-                          <div className="h-1.5 w-full rounded-sm bg-slate-900 overflow-hidden">
+                          <div className="h-1.5 w-full rounded-sm bg-[#1a1f19] overflow-hidden">
                             <div className={`h-full transition-all duration-100 ${barCls}`} style={{ width: `${pct}%` }} />
                           </div>
                         </div>
@@ -4864,33 +4993,33 @@ export default function App() {
 
               {/* Strike Team Mastery III — AC-130 Gunship Call-in */}
               {sel.type === 'strike_team' && (
-                <div className="mb-3 p-2.5 rounded-lg bg-[#0b1016] border border-rose-500/35 space-y-2 text-xs">
+                <div className="mb-3 p-2.5 rounded-[2px] bg-[#0b1016] border border-[#9e2a24]/35 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-rose-300 font-bold">
-                      <Plane className="w-3.5 h-3.5 text-rose-400" />
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#d96963] font-bold">
+                      <Plane className="w-3.5 h-3.5 text-[#d96963]" />
                       AC-130 Spectre Gunship
                     </span>
-                    <span className="font-mono text-[10px] text-slate-400">Mastery III</span>
+                    <span className="font-mono text-[10px] text-[#9a927d]">Mastery III</span>
                   </div>
                   {!sel.ac130Unlocked ? (
-                    <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                      <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#9a927d]">
+                      <Lock className="w-3.5 h-3.5 text-[#7d7868] shrink-0" />
                       <span>Unlock Strike Team Mastery III to pilot the gunship.</span>
                     </div>
                   ) : sel.ac130Active ? (
-                    <div className="w-full py-1.5 rounded border border-emerald-400/60 bg-emerald-500/15 text-emerald-300 text-center font-mono text-[11px] font-bold tracking-wide">
+                    <div className="w-full py-1.5 rounded border border-[#7c9e59]/60 bg-[#5f7d43]/15 text-[#9ec278] text-center font-mono text-[11px] font-bold tracking-wide">
                       SORTIE ACTIVE · {(snap.ac130?.sortieRemaining ?? 0).toFixed(1)}s
                     </div>
                   ) : sel.ac130Ready ? (
                     <button
                       onClick={() => engineRef.current?.enterAc130Mode(sel.id)}
-                      className="w-full py-2 rounded border border-rose-400 bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="w-full py-2 rounded border border-[#9e2a24] bg-[#9e2a24] hover:bg-rose-400 text-[#16140f] font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Crosshair className="w-3.5 h-3.5" />
                       Man AC-130 Gunship
                     </button>
                   ) : (
-                    <div className="w-full py-1.5 rounded border border-slate-700 bg-slate-900/70 text-amber-300 text-center font-mono text-[11px] tabular-nums">
+                    <div className="w-full py-1.5 rounded border border-[#4c564e] bg-[#1a1f19]/70 text-[#f0ad42] text-center font-mono text-[11px] tabular-nums">
                       REARMING · {(sel.ac130Cooldown ?? 0).toFixed(0)}s
                     </div>
                   )}
@@ -4901,25 +5030,25 @@ export default function App() {
               {sel.type === 'void_miner' && (
                 <div className="mb-3 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Void Essence (Round)</span>
-                    <span className="font-mono font-semibold text-fuchsia-300">{sel.voidEssence ?? 0}</span>
+                    <span className="text-[#9a927d]">Void Essence (Round)</span>
+                    <span className="font-mono font-semibold text-[#d4be94]">{sel.voidEssence ?? 0}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">End-of-Round Heal</span>
-                    <span className="font-mono font-semibold text-emerald-300">
+                    <span className="text-[#9a927d]">End-of-Round Heal</span>
+                    <span className="font-mono font-semibold text-[#9ec278]">
                       +{sel.voidRoundHeal ?? 15} HP (Overheals Max)
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">End-of-Round Cash</span>
-                    <span className="font-mono font-semibold text-amber-300">
+                    <span className="text-[#9a927d]">End-of-Round Cash</span>
+                    <span className="font-mono font-semibold text-[#f0ad42]">
                       +${sel.voidRoundCash ?? 45}
                     </span>
                   </div>
                   {(sel.voidBaseHpAdded ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Base Max HP Added</span>
-                      <span className="font-mono font-semibold text-fuchsia-200">+{sel.voidBaseHpAdded} HP</span>
+                      <span className="text-[#9a927d]">Base Max HP Added</span>
+                      <span className="font-mono font-semibold text-[#d4be94]">+{sel.voidBaseHpAdded} HP</span>
                     </div>
                   )}
                 </div>
@@ -4929,20 +5058,20 @@ export default function App() {
               {sel.type === 'arbalist' && (
                 <div className="mb-3 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Embedded Bolts</span>
-                    <span className="font-mono font-semibold text-amber-300">
+                    <span className="text-[#9a927d]">Embedded Bolts</span>
+                    <span className="font-mono font-semibold text-[#f0ad42]">
                       {sel.arbalistEmbeddedCount ?? 0} Active
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Blast Damage / Bolt</span>
+                    <span className="text-[#9a927d]">Blast Damage / Bolt</span>
                     <span className="font-mono font-semibold text-orange-300">
                       {sel.arbalistBoltDamage ?? 55} AoE
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Bolts / Volley</span>
-                    <span className="font-mono font-semibold text-amber-200">
+                    <span className="text-[#9a927d]">Bolts / Volley</span>
+                    <span className="font-mono font-semibold text-[#e8c682]">
                       {sel.arbalistBoltsPerShot ?? 1}
                     </span>
                   </div>
@@ -4951,8 +5080,8 @@ export default function App() {
                     onClick={() => engineRef.current?.detonateArbalistBolts(sel.id)}
                     className={`w-full py-1.5 rounded border text-[11px] font-bold tracking-wide transition-colors ${
                       (sel.arbalistEmbeddedCount ?? 0) > 0
-                        ? 'bg-amber-500 hover:bg-amber-400 border-amber-300 text-slate-950 cursor-pointer'
-                        : 'bg-[#0b1016] border-slate-800 text-slate-500 cursor-not-allowed'
+                        ? 'bg-[#d99026] hover:bg-[#f0ad42] border-amber-300 text-[#16140f] cursor-pointer'
+                        : 'bg-[#0b1016] border-[#343b35] text-[#7d7868] cursor-not-allowed'
                     }`}
                   >
                     {(sel.arbalistEmbeddedCount ?? 0) > 0
@@ -4964,10 +5093,10 @@ export default function App() {
 
               {/* Recon Sniper Active Stealth Reveal Abilities (Lvl 3 Flare Gun 10s / Lvl 4 Radar 30s) */}
               {sel.type === 'recon_sniper' && (
-                <div className="mb-3 p-2.5 rounded-lg bg-[#0b1016] border border-cyan-500/40 space-y-2 text-xs tabular-nums">
+                <div className="mb-3 p-2.5 rounded-[2px] bg-[#0b1016] border border-[#9a8458]/40 space-y-2 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Stealth Detection</span>
-                    <span className="font-mono font-semibold text-cyan-300">
+                    <span className="text-[#9a927d]">Stealth Detection</span>
+                    <span className="font-mono font-semibold text-[#c2ac7c]">
                       {sel.reconAbilityKind === 'radar'
                         ? 'Radar (30s)'
                         : sel.reconAbilityKind === 'flare'
@@ -4977,13 +5106,13 @@ export default function App() {
                   </div>
                   {(sel.reconAbilityActiveTimer ?? 0) > 0 && (
                     <div className="space-y-1">
-                      <div className="flex justify-between text-[10px] font-mono text-emerald-300">
+                      <div className="flex justify-between text-[10px] font-mono text-[#9ec278]">
                         <span>{sel.reconAbilityKind === 'radar' ? 'RADAR ACTIVE' : 'FLARE ACTIVE'}</span>
                         <span>{(sel.reconAbilityActiveTimer ?? 0).toFixed(1)}s</span>
                       </div>
-                      <div className="h-1.5 w-full rounded bg-slate-900 overflow-hidden">
+                      <div className="h-1.5 w-full rounded bg-[#1a1f19] overflow-hidden">
                         <div
-                          className="h-full bg-cyan-400 transition-all"
+                          className="h-full bg-[#c2ac7c] transition-all"
                           style={{
                             width: `${Math.min(
                               100,
@@ -5001,9 +5130,9 @@ export default function App() {
                       className={`w-full py-1.5 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors ${
                         sel.reconAbilityReady
                           ? sel.reconAbilityKind === 'radar'
-                            ? 'bg-cyan-500 hover:bg-cyan-400 border-cyan-300 text-slate-950 cursor-pointer'
-                            : 'bg-orange-500 hover:bg-orange-400 border-orange-300 text-slate-950 cursor-pointer'
-                          : 'bg-slate-900/70 border-slate-700 text-slate-400 cursor-not-allowed'
+                            ? 'bg-[#c2ac7c] hover:bg-[#c2ac7c] border-[#9a8458] text-[#16140f] cursor-pointer'
+                            : 'bg-orange-500 hover:bg-orange-400 border-orange-300 text-[#16140f] cursor-pointer'
+                          : 'bg-[#1a1f19]/70 border-[#4c564e] text-[#9a927d] cursor-not-allowed'
                       }`}
                     >
                       {sel.reconAbilityKind === 'radar' ? <Radar className="w-3.5 h-3.5" /> : <Flame className="w-3.5 h-3.5" />}
@@ -5019,16 +5148,16 @@ export default function App() {
 
               {/* Marksman Weapon Stage Readout */}
               {sel.type === 'marksman' && (
-                <div className="mb-3 p-2.5 rounded-lg bg-[#0b1016] border border-lime-500/40 space-y-1 text-xs tabular-nums">
+                <div className="mb-3 p-2.5 rounded-[2px] bg-[#0b1016] border border-lime-500/40 space-y-1 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Rifle Stage</span>
+                    <span className="text-[#9a927d]">Rifle Stage</span>
                     <span
                       className={`font-mono font-bold uppercase ${
                         sel.marksmanWeaponMode === 'nuclear'
                           ? 'text-lime-400'
                           : sel.marksmanWeaponMode === 'laser'
-                          ? 'text-cyan-300'
-                          : 'text-amber-300'
+                          ? 'text-[#c2ac7c]'
+                          : 'text-[#f0ad42]'
                       }`}
                     >
                       {sel.marksmanWeaponMode === 'nuclear'
@@ -5039,8 +5168,8 @@ export default function App() {
                     </span>
                   </div>
                   <div className="flex justify-between text-[11px]">
-                    <span className="text-slate-400">Ordnance</span>
-                    <span className="font-mono text-slate-200">
+                    <span className="text-[#9a927d]">Ordnance</span>
+                    <span className="font-mono text-[#dfd8c4]">
                       {sel.marksmanWeaponMode === 'nuclear'
                         ? 'Nuclear Bullets (6.8r + Rad)'
                         : sel.marksmanWeaponMode === 'laser'
@@ -5050,8 +5179,8 @@ export default function App() {
                   </div>
                   {(sel.isMarksmanCaptain || sel.marksmanBuffed) && (
                     <div className="flex items-center justify-between pt-1 text-[10px] font-mono">
-                      <span className="text-slate-400">Squad Role</span>
-                      <span className={sel.isMarksmanCaptain ? 'text-amber-300 font-bold' : 'text-emerald-300 font-semibold'}>
+                      <span className="text-[#9a927d]">Squad Role</span>
+                      <span className={sel.isMarksmanCaptain ? 'text-[#f0ad42] font-bold' : 'text-[#9ec278] font-semibold'}>
                         {sel.isMarksmanCaptain ? 'CAPTAIN (+25% DMG / +20% RNG AURA)' : 'CAPTAIN BUFFED'}
                       </span>
                     </div>
@@ -5061,8 +5190,8 @@ export default function App() {
                       onClick={() => engineRef.current?.toggleMarksmanCaptain(sel.id)}
                       className={`mt-1 w-full py-1.5 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         sel.isMarksmanCaptain
-                          ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400 text-amber-300'
-                          : 'bg-lime-500 hover:bg-lime-400 border-lime-300 text-slate-950'
+                          ? 'bg-[#d99026]/20 hover:bg-[#d99026]/30 border-[#d99026] text-[#f0ad42]'
+                          : 'bg-lime-500 hover:bg-lime-400 border-lime-300 text-[#16140f]'
                       }`}
                     >
                       <Crown className="w-3.5 h-3.5" />
@@ -5074,9 +5203,9 @@ export default function App() {
 
               {/* Meltdown Molten Artillery & Napalm Airstrike */}
               {sel.type === 'meltdown' && (
-                <div className="mb-3 p-2.5 rounded-lg bg-[#0b1016] border border-orange-500/40 space-y-2 text-xs tabular-nums">
+                <div className="mb-3 p-2.5 rounded-[2px] bg-[#0b1016] border border-orange-500/40 space-y-2 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Molten Effects</span>
+                    <span className="text-[#9a927d]">Molten Effects</span>
                     <span className="font-mono font-semibold text-orange-300">Slow · Burn · Clusters</span>
                   </div>
                   {sel.meltdownMaxed ? (
@@ -5085,8 +5214,8 @@ export default function App() {
                       onClick={() => engineRef.current?.triggerMeltdownNapalm(sel.id)}
                       className={`w-full py-2 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors ${
                         sel.meltdownNapalmReady
-                          ? 'bg-orange-500 hover:bg-orange-400 border-orange-300 text-slate-950 cursor-pointer'
-                          : 'bg-slate-900/70 border-slate-700 text-amber-300 cursor-not-allowed'
+                          ? 'bg-orange-500 hover:bg-orange-400 border-orange-300 text-[#16140f] cursor-pointer'
+                          : 'bg-[#1a1f19]/70 border-[#4c564e] text-[#f0ad42] cursor-not-allowed'
                       }`}
                     >
                       <Flame className="w-3.5 h-3.5" />
@@ -5095,7 +5224,7 @@ export default function App() {
                         : `Napalm Rearming · ${(sel.meltdownNapalmCooldown ?? 0).toFixed(0)}s`}
                     </button>
                   ) : (
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-[11px] text-[#9a927d]">
                       Upgrade to Lv. 5 (<strong className="text-orange-300">Detour Cataclysm</strong>) to unlock Napalm Airstrike.
                     </div>
                   )}
@@ -5104,8 +5233,8 @@ export default function App() {
                     onClick={() => engineRef.current?.triggerMeltdownOrbitalLaser(sel.id)}
                     className={`w-full py-2 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors ${
                       sel.orbitalLaserReady
-                        ? 'bg-amber-400 hover:bg-amber-300 border-yellow-200 text-slate-950 cursor-pointer'
-                        : 'bg-slate-900/70 border-slate-700 text-amber-300 cursor-not-allowed'
+                        ? 'bg-[#f0ad42] hover:bg-amber-300 border-yellow-200 text-[#16140f] cursor-pointer'
+                        : 'bg-[#1a1f19]/70 border-[#4c564e] text-[#f0ad42] cursor-not-allowed'
                     }`}
                   >
                     <Crosshair className="w-3.5 h-3.5" />
@@ -5118,22 +5247,22 @@ export default function App() {
 
               {/* Harvester Siphon & Buff Readout */}
               {sel.type === 'harvester' && (
-                <div className="mb-3 p-2.5 rounded-lg bg-[#0b1016] border border-sky-500/40 space-y-1.5 text-xs tabular-nums">
+                <div className="mb-3 p-2.5 rounded-[2px] bg-[#0b1016] border border-[#6f8672]/40 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Boosted Towers</span>
-                    <span className="font-mono font-semibold text-sky-300">
+                    <span className="text-[#9a927d]">Boosted Towers</span>
+                    <span className="font-mono font-semibold text-[#b6c9b4]">
                       {sel.harvesterLinkedCount ?? 0} (+{sel.topTier >= 5 ? 35 : sel.topTier >= 4 ? 32 : sel.topTier >= 3 ? 28 : 25}% DMG/RNG)
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Active Weapons</span>
-                    <span className="font-mono font-semibold text-amber-300">
+                    <span className="text-[#9a927d]">Active Weapons</span>
+                    <span className="font-mono font-semibold text-[#f0ad42]">
                       {sel.harvesterWeaponCount ?? 1} Array{(sel.harvesterWeaponCount ?? 1) > 1 ? 's' : ''}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-400 shrink-0">Siphoned Types</span>
-                    <span className="font-mono text-[11px] text-cyan-200 text-right truncate">
+                    <span className="text-[#9a927d] shrink-0">Siphoned Types</span>
+                    <span className="font-mono text-[11px] text-[#c2ac7c] text-right truncate">
                       {sel.harvesterSiphonedTypes && sel.harvesterSiphonedTypes.length > 0
                         ? sel.harvesterSiphonedTypes.join(', ')
                         : 'None nearby'}
@@ -5144,16 +5273,16 @@ export default function App() {
 
               {/* Contractor Sidearm & Mastery Laser Readout */}
               {sel.type === 'contractor' && (
-                <div className="mb-3 p-2.5 rounded-lg bg-[#0b1016] border border-indigo-500/40 space-y-1.5 text-xs tabular-nums">
+                <div className="mb-3 p-2.5 rounded-[2px] bg-[#0b1016] border border-[#8a7654]/40 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Sidearm</span>
-                    <span className={`font-mono font-semibold ${sel.contractorLaserActive ? 'text-sky-300' : 'text-slate-200'}`}>
+                    <span className="text-[#9a927d]">Sidearm</span>
+                    <span className={`font-mono font-semibold ${sel.contractorLaserActive ? 'text-[#b6c9b4]' : 'text-[#dfd8c4]'}`}>
                       {sel.contractorLaserActive ? 'Machine Laser Pistol (Lv. 5)' : 'Machine Pistol'}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Hardened Bonus</span>
-                    <span className="font-mono font-semibold text-emerald-300">
+                    <span className="text-[#9a927d]">Hardened Bonus</span>
+                    <span className="font-mono font-semibold text-[#9ec278]">
                       +{(sel.masteryUnitHpBonusPct ?? 0)}% HP · +{(sel.masterySpawnRateBonusPct ?? 0)}% Spawn
                     </span>
                   </div>
@@ -5162,14 +5291,14 @@ export default function App() {
 
               {/* Sonic Soldier Overcharge & Sticky Sonic Booms */}
               {sel.type === 'sonic_soldier' && (
-                <div className="mb-3 p-2.5 rounded-lg bg-[#0b1016] border border-sky-500/40 space-y-1.5 text-xs tabular-nums">
+                <div className="mb-3 p-2.5 rounded-[2px] bg-[#0b1016] border border-[#6f8672]/40 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Overcharge</span>
+                    <span className="text-[#9a927d]">Overcharge</span>
                     <span className="font-mono font-semibold text-yellow-300">
                       {sel.sonicOvercharge ?? 0} / {sel.sonicOverchargeMax ?? 4} Shots
                     </span>
                   </div>
-                  <div className="h-1.5 rounded bg-slate-900 overflow-hidden">
+                  <div className="h-1.5 rounded bg-[#1a1f19] overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-sky-400 to-yellow-300 transition-all"
                       style={{
@@ -5178,8 +5307,8 @@ export default function App() {
                     />
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Unstable Waves Stuck</span>
-                    <span className="font-mono font-semibold text-sky-300">
+                    <span className="text-[#9a927d]">Unstable Waves Stuck</span>
+                    <span className="font-mono font-semibold text-[#b6c9b4]">
                       {sel.sonicActiveSticks ?? 0} (Cap 3/Enemy)
                     </span>
                   </div>
@@ -5189,12 +5318,12 @@ export default function App() {
               {sel.type === 'first_responders' && (
                 <div className="mb-3 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Placement</span>
-                    <span className="font-mono font-semibold text-cyan-300">Land · Water · Cliff</span>
+                    <span className="text-[#9a927d]">Placement</span>
+                    <span className="font-mono font-semibold text-[#c2ac7c]">Land · Water · Cliff</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Support Unit</span>
-                    <span className={`font-mono font-semibold ${sel.frBoatActive ? 'text-emerald-300' : 'text-slate-400'}`}>
+                    <span className="text-[#9a927d]">Support Unit</span>
+                    <span className={`font-mono font-semibold ${sel.frBoatActive ? 'text-[#9ec278]' : 'text-[#9a927d]'}`}>
                       {sel.frBoatActive
                         ? sel.frBoatHealerMode
                           ? 'Active (Healing)'
@@ -5204,16 +5333,16 @@ export default function App() {
                   </div>
                   {sel.bottomTier >= 5 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Phoenix Revive</span>
-                      <span className={`font-mono font-semibold ${sel.frReviveAvailable ? 'text-amber-300' : 'text-slate-500'}`}>
+                      <span className="text-[#9a927d]">Phoenix Revive</span>
+                      <span className={`font-mono font-semibold ${sel.frReviveAvailable ? 'text-[#f0ad42]' : 'text-[#7d7868]'}`}>
                         {sel.frReviveAvailable ? 'Ready (1 Charge)' : 'Used'}
                       </span>
                     </div>
                   )}
                   {(sel.frRescuedCount ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-slate-400">Flood Rescues</span>
-                      <span className="font-mono font-semibold text-emerald-300">
+                      <span className="text-[#9a927d]">Flood Rescues</span>
+                      <span className="font-mono font-semibold text-[#9ec278]">
                         {sel.frRescuedCount} (+${sel.frSalvageEarned ?? 0})
                       </span>
                     </div>
@@ -5226,16 +5355,16 @@ export default function App() {
               {/* Target Priority Selector (non-spawner towers) */}
               {sel.type !== 'barracks' && sel.type !== 'pmc_base' && sel.type !== 'scrapyard' && sel.type !== 'strike_team' && sel.type !== 'first_responders' && (
                 <div className="flex items-center justify-between gap-2 mb-3">
-                  <span className="text-xs text-slate-400">Target</span>
-                  <div className="flex items-center bg-[#0b1016] border border-slate-800 rounded p-0.5">
+                  <span className="text-xs text-[#9a927d]">Target</span>
+                  <div className="flex items-center bg-[#0b1016] border border-[#343b35] rounded p-0.5">
                     {(['first', 'strongest', 'closest'] as TargetPriority[]).map((p) => (
                       <button
                         key={p}
                         onClick={() => engineRef.current?.setTowerPriority(sel.id, p)}
                         className={`px-2 py-0.5 text-[11px] font-medium capitalize rounded cursor-pointer transition-colors ${
                           sel.priority === p
-                            ? 'bg-amber-500 text-slate-950'
-                            : 'text-slate-400 hover:text-slate-200'
+                            ? 'bg-[#d99026] text-[#16140f]'
+                            : 'text-[#9a927d] hover:text-[#dfd8c4]'
                         }`}
                       >
                         {p}
@@ -5247,9 +5376,9 @@ export default function App() {
 
               {/* 2-Path Upgrades / Converged Tier 6 APEX Upgrade */}
               {sel.isTier6 ? (
-                <div className="mb-3 px-3 py-2.5 rounded-lg bg-gradient-to-r from-amber-500/20 via-yellow-500/18 to-amber-500/20 border border-amber-400/75 text-center apex-glow">
-                  <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold tracking-wide text-amber-200 uppercase">
-                    <Crown className="w-4 h-4 text-amber-300" />
+                <div className="mb-3 px-3 py-2.5 rounded-[2px] bg-gradient-to-r from-amber-500/20 via-yellow-500/18 to-amber-500/20 border border-[#d99026]/75 text-center apex-glow">
+                  <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold tracking-wide text-[#e8c682] uppercase">
+                    <Crown className="w-4 h-4 text-[#f0ad42]" />
                     APEX · Tier 6 Active
                   </div>
                   <div className="text-[11px] text-amber-100/85 mt-0.5">
@@ -5263,13 +5392,13 @@ export default function App() {
                       {sel.apexLimitReached ? (
                         <button
                           disabled
-                          className="w-full px-3 py-2.5 rounded-lg bg-[#141922] border border-rose-500/45 text-center cursor-not-allowed"
+                          className="w-full px-3 py-2.5 rounded-[2px] bg-[#141922] border border-[#9e2a24]/45 text-center cursor-not-allowed"
                         >
-                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-rose-300">
+                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#d96963]">
                             <Lock className="w-3.5 h-3.5" />
                             Apex Limit Reached (1/1)
                           </div>
-                          <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          <div className="text-[10px] font-mono text-[#9a927d] mt-0.5">
                             Only 1 Apex {TOWER_CONFIGS[sel.type].name} allowed on field
                           </div>
                         </button>
@@ -5277,54 +5406,54 @@ export default function App() {
                         <button
                           onClick={() => engineRef.current?.upgradeTowerTier6(sel.id)}
                           disabled={snap.cash < sel.nextTier6.cost}
-                          className={`w-full px-3 py-2.5 rounded-lg border text-center transition-colors ${
+                          className={`w-full px-3 py-2.5 rounded-[2px] border text-center transition-colors ${
                             snap.cash >= sel.nextTier6.cost
-                              ? 'apex-glow bg-gradient-to-r from-amber-500/28 via-yellow-500/22 to-amber-500/28 border-amber-400 hover:border-yellow-200 text-amber-100 cursor-pointer'
-                              : 'bg-[#171d24] border-amber-500/35 text-slate-400 cursor-not-allowed'
+                              ? 'apex-glow bg-gradient-to-r from-amber-500/28 via-yellow-500/22 to-amber-500/28 border-[#d99026] hover:border-yellow-200 text-amber-100 cursor-pointer'
+                              : 'bg-[#171d24] border-[#d99026]/35 text-[#9a927d] cursor-not-allowed'
                           }`}
                         >
                           <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold tracking-wide uppercase">
-                            <Crown className="w-3.5 h-3.5 text-amber-300" />
+                            <Crown className="w-3.5 h-3.5 text-[#f0ad42]" />
                             APEX · {sel.nextTier6.name}
                           </div>
-                          <div className="text-[11px] text-slate-200/85 mt-0.5 leading-snug">
+                          <div className="text-[11px] text-[#dfd8c4]/85 mt-0.5 leading-snug">
                             {sel.nextTier6.summary}
                           </div>
                           <div
                             className={`mt-1.5 font-mono text-xs font-bold tabular-nums ${
-                              snap.cash >= sel.nextTier6.cost ? 'text-emerald-300' : 'text-rose-400'
+                              snap.cash >= sel.nextTier6.cost ? 'text-[#9ec278]' : 'text-[#d96963]'
                             }`}
                           >
                             ${sel.nextTier6.cost.toLocaleString()}
                           </div>
                         </button>
                       ) : sel.type === 'cobalt_9' || sel.type === 'headhunter' ? (
-                        <div className="w-full px-3 py-2.5 rounded-lg bg-[#101622] border border-sky-500/40 text-center">
-                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-sky-200">
-                            <Flame className="w-3.5 h-3.5 text-sky-400" />
+                        <div className="w-full px-3 py-2.5 rounded-[2px] bg-[#101622] border border-[#6f8672]/40 text-center">
+                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#b6c9b4]">
+                            <Flame className="w-3.5 h-3.5 text-[#b6c9b4]" />
                             Tier 6 Apex Fabrication — Coming Soon
                           </div>
-                          <div className="text-[10px] font-mono text-slate-400 mt-1">
+                          <div className="text-[10px] font-mono text-[#9a927d] mt-1">
                             Future blueprint will require rare foundry materials
                           </div>
                         </div>
                       ) : sel.type === 'leviathan' || sel.type === 'scrapyard' || sel.type === 'strike_team' || sel.type === 'void_miner' || sel.type === 'arbalist' || sel.type === 'meltdown' || sel.type === 'harvester' ? (
-                        <div className="w-full px-3 py-2.5 rounded-lg bg-[#101622] border border-slate-600/50 text-center">
-                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-200">
-                            <Lock className="w-3.5 h-3.5 text-sky-400" />
+                        <div className="w-full px-3 py-2.5 rounded-[2px] bg-[#101622] border border-[#5d685f]/50 text-center">
+                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#dfd8c4]">
+                            <Lock className="w-3.5 h-3.5 text-[#b6c9b4]" />
                             Tier 6 Apex — Coming Soon
                           </div>
-                          <div className="text-[10px] font-mono text-slate-400 mt-1">
+                          <div className="text-[10px] font-mono text-[#9a927d] mt-1">
                             Mastery challenge pending future release
                           </div>
                         </div>
                       ) : (
-                        <div className="w-full px-3 py-2.5 rounded-lg bg-[#141922] border border-slate-700 text-center">
-                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-300">
-                            <Lock className="w-3.5 h-3.5 text-amber-400" />
+                        <div className="w-full px-3 py-2.5 rounded-[2px] bg-[#141922] border border-[#4c564e] text-center">
+                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#c9c0a8]">
+                            <Lock className="w-3.5 h-3.5 text-[#f0ad42]" />
                             Complete {TOWER_CONFIGS[sel.type].name} Challenge to Unlock
                           </div>
-                          <div className="text-[10px] font-mono text-slate-400 mt-1">
+                          <div className="text-[10px] font-mono text-[#9a927d] mt-1">
                             {CHALLENGES.find((c) => c.id === sel.nextTier6!.challengeId)?.name ?? 'Mastery Challenge'} ·{' '}
                             ${sel.nextTier6.cost.toLocaleString()} APEX
                           </div>
@@ -5381,11 +5510,11 @@ export default function App() {
               {/* Sell Button */}
               <button
                 onClick={() => engineRef.current?.sellTower(sel.id)}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-md bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-semibold transition-colors cursor-pointer tabular-nums"
+                className="w-full flex items-center justify-between px-3 py-2 rounded-[2px] bg-[#9e2a24]/15 hover:bg-[#9e2a24]/25 border border-[#9e2a24]/40 text-[#e8b0ac] text-xs font-semibold transition-colors cursor-pointer tabular-nums"
               >
                 <span className="inline-flex items-center gap-1.5">
                   <span>Sell Tower</span>
-                  <span className="font-mono text-[10px] text-rose-300/80">[X]</span>
+                  <span className="font-mono text-[10px] text-[#d96963]/80">[X]</span>
                 </span>
                 <span className="font-mono">+${sel.sellValue}</span>
               </button>
@@ -5394,7 +5523,7 @@ export default function App() {
 
           {/* Bottom Hotbar Dock */}
           <div className={`${snap.ac130?.active || snap.saviorCutscene?.active || snap.detour?.cutsceneActive ? 'hidden ' : ''}absolute bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1.5 pointer-events-none max-w-[98vw] sm:max-w-[97vw]`}>
-            <div className="flex items-stretch gap-1 sm:gap-1.5 p-1 sm:p-1.5 bg-[#111720]/95 border border-slate-700/85 rounded-xl shadow-2xl pointer-events-auto overflow-x-auto touch-pan-x max-w-full">
+            <div className="fob-panel pointer-events-auto flex max-w-full items-stretch gap-1 overflow-x-auto p-1.5 touch-pan-x sm:gap-1.5">
               {(snap.detour?.active
                 ? snap.unlockedTowers
                 : snap.activeChallenge
@@ -5424,40 +5553,41 @@ export default function App() {
                     key={type}
                     onClick={() => {
                       if (disabled) return;
+                      engineRef.current?.playUiClick();
                       engineRef.current?.setSelectedBuild(selected ? null : type);
                     }}
                     disabled={disabled}
-                    className={`min-w-[104px] sm:min-w-[144px] max-w-[140px] sm:max-w-[168px] shrink-0 text-left px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-lg border transition-all duration-150 ease-out flex flex-col justify-between gap-1 ${
+                    className={`flex min-h-[62px] min-w-[116px] max-w-[152px] shrink-0 flex-col justify-between gap-1 border px-2.5 py-2 text-left transition-transform duration-100 sm:min-w-[152px] sm:max-w-[176px] ${
                       selected
-                        ? 'bg-amber-500/22 border-amber-400 -translate-y-1 deploy-slot-active cursor-pointer'
+                        ? 'deploy-slot-active -translate-y-0.5 border-[#f0ad42] bg-[#36301f] cursor-pointer'
                         : disabled
-                        ? 'bg-[#151b24] border-slate-800 opacity-50 cursor-not-allowed'
+                        ? 'border-[#333a33] bg-[#161a15] opacity-55 cursor-not-allowed'
                         : cantAfford
-                        ? 'bg-[#171f2b] border-slate-700 opacity-80 hover:border-slate-500 cursor-pointer'
-                        : 'bg-[#171f2b] border-slate-700 hover:border-amber-400/75 hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer'
+                        ? 'border-[#54403e] bg-[#211d1c] opacity-85 hover:border-[#8e5652] cursor-pointer'
+                        : 'border-[#525d54] bg-[#242a24] hover:border-[#c2ac7c] active:translate-y-px cursor-pointer'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-xs sm:text-[13px] text-white whitespace-nowrap">
-                        {unlocked ? towerIcon(type) : <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
-                        <span>{cfg.name}</span>
+                      <span className="inline-flex min-w-0 items-center gap-1.5 font-stencil text-xs font-bold leading-none text-[#ede7d5] sm:text-sm">
+                        {unlocked ? towerIcon(type) : <Lock className="h-3.5 w-3.5 shrink-0 text-[#9a927d]" />}
+                        <span className="truncate">{cfg.name}</span>
                       </span>
-                      <span className={`font-mono text-[10px] shrink-0 px-1 rounded bg-slate-900/75 ${selected ? 'text-amber-300 font-bold' : 'text-slate-300'}`}>
+                      <span className={`shrink-0 border px-1 font-mono text-[10px] font-bold ${selected ? 'border-[#f0ad42] bg-[#1e1a10] text-[#f0ad42]' : 'border-[#40493e] bg-[#141812] text-[#c9c0a8]'}`}>
                         {slotKeyLabel}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-xs tabular-nums whitespace-nowrap">
-                      <span className={`font-mono font-semibold ${!unlocked ? 'text-slate-500' : cantAfford ? 'text-rose-400' : 'text-emerald-300'}`}>
-                        {!unlocked ? 'Locked' : `$${effectiveCost}`}
+                    <div className="flex items-center justify-between gap-2 font-mono text-xs tabular-nums whitespace-nowrap">
+                      <span className={`font-bold ${!unlocked ? 'text-[#9a927d]' : cantAfford ? 'text-[#e0564f]' : 'text-[#f0ad42]'}`}>
+                        {!unlocked ? 'LOCKED' : `$${effectiveCost}`}
                       </span>
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-300 shrink-0">
+                      <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] text-[#c9c0a8]">
                         {placementTag && unlocked && !noWater && (
-                          <span className="text-[9px] font-bold tracking-wider text-sky-300/90 uppercase">
+                          <span className="bg-[#2c3428] px-1 text-[8px] font-bold uppercase text-[#c2ac7c]">
                             {placementTag}
                           </span>
                         )}
-                        <span>
-                          {!unlocked ? '—' : noWater ? 'No Water' : `${placed}/${cfg.limit}`}
+                        <span className={atLimit ? 'text-[#e0564f] font-bold' : ''}>
+                          {!unlocked ? '—' : noWater ? 'NO H2O' : atLimit ? `MAX ${placed}/${cfg.limit}` : `${placed}/${cfg.limit}`}
                         </span>
                       </span>
                     </div>
@@ -5466,53 +5596,49 @@ export default function App() {
               })}
 
               {/* Divider before Commander Ability */}
-              <div className="w-px bg-slate-700/80 my-1" />
+              <div className="my-1 w-px bg-[#4c564e]" />
 
               {/* Rechargeable Commander Airstrike Ability Button */}
               <button
-                onClick={() => engineRef.current?.toggleAirstrikeTargeting()}
+                onClick={() => {
+                  engineRef.current?.playUiLatch();
+                  engineRef.current?.toggleAirstrikeTargeting();
+                }}
                 disabled={!!snap.airstrikeDisabled || (snap.airstrike.charges <= 0 && !snap.airstrike.targeting)}
                 title={
                   snap.airstrikeDisabled
                     ? 'Airstrike disabled by Jammed Comms modifier'
-                    : `Carpet-bomb a target zone. Recharges +1 charge every 5 waves (stacks). Holding unused charges grants +$${snap.airstrike.unusedBonusPerWave}/wave per charge. Earned: $${snap.airstrike.totalBonusEarned}`
+                    : `Carpet-bomb target zone. +1 charge every 5 waves. Holding grants +$${snap.airstrike.unusedBonusPerWave}/wave per charge.`
                 }
-                className={`w-28 sm:w-36 shrink-0 text-left px-2.5 py-2 rounded-lg border transition-all duration-150 ease-out flex flex-col justify-between ${
+                className={`flex min-h-[62px] w-32 shrink-0 flex-col justify-between border px-2.5 py-2 text-left transition-transform duration-100 sm:w-40 ${
                   snap.airstrikeDisabled
-                    ? 'bg-[#15151d] border-rose-900/60 opacity-55 cursor-not-allowed'
+                    ? 'border-[#631814] bg-[#211514] opacity-60 cursor-not-allowed'
                     : snap.airstrike.targeting
-                    ? 'bg-orange-500/25 border-orange-400 -translate-y-1 cursor-pointer'
+                    ? 'border-[#f0ad42] bg-[#3f2c12] -translate-y-0.5 cursor-pointer'
                     : snap.airstrike.charges > 0
-                    ? 'bg-orange-950/35 border-orange-500/60 hover:border-orange-400 hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer'
-                    : 'bg-[#151b24] border-slate-800 opacity-55 cursor-not-allowed'
+                    ? 'border-[#c27b26] bg-[#2e2416] hover:border-[#f0ad42] cursor-pointer'
+                    : 'border-[#333a33] bg-[#161a15] opacity-55 cursor-not-allowed'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-xs sm:text-sm text-white">
-                    <Plane className={`w-4 h-4 ${snap.airstrikeDisabled ? 'text-rose-500' : 'text-orange-400'}`} />
-                    Airstrike
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-stencil text-xs font-bold text-[#ede7d5] sm:text-sm">
+                    <Plane className={`h-4 w-4 ${snap.airstrikeDisabled ? 'text-[#c83e37]' : 'text-[#f0ad42]'}`} />
+                    AIRSTRIKE
                   </span>
-                  <span className="font-mono text-[10px] text-slate-400">
+                  <span className="font-mono text-[10px] text-[#c2ac7c]">
                     {snap.airstrikeDisabled ? 'OFF' : formatKeyCode(activeKeybinds.airstrike)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[11px] tabular-nums">
+                <div className="flex items-center justify-between font-mono text-[10px] tabular-nums">
                   {snap.airstrikeDisabled ? (
-                    <span className="font-mono font-semibold text-rose-400">JAMMED</span>
+                    <span className="font-bold text-[#e0564f]">JAMMED</span>
                   ) : (
                     <>
-                      <span
-                        className={`font-mono font-semibold ${
-                          snap.airstrike.charges > 0 ? 'text-orange-300' : 'text-slate-400'
-                        }`}
-                      >
-                        {snap.airstrike.charges}x
-                        {snap.airstrike.charges > 0
-                          ? ` (+$${snap.airstrike.charges * snap.airstrike.unusedBonusPerWave}/w)`
-                          : ''}
+                      <span className={`font-bold ${snap.airstrike.charges > 0 ? 'text-[#f0ad42]' : 'text-[#9a927d]'}`}>
+                        {snap.airstrike.charges}x{snap.airstrike.charges > 0 ? ` +$${snap.airstrike.charges * snap.airstrike.unusedBonusPerWave}/w` : ''}
                       </span>
-                      <span className="font-mono text-slate-400">
-                        {snap.wave < snap.maxWaves ? `+1/${snap.airstrike.nextChargeInWaves}w` : 'Max'}
+                      <span className="text-[#c9c0a8]">
+                        {snap.wave < snap.maxWaves ? `+1/${snap.airstrike.nextChargeInWaves}w` : 'MAX'}
                       </span>
                     </>
                   )}
@@ -5522,31 +5648,32 @@ export default function App() {
               {(snap.selectedBuild || snap.airstrike.targeting) && (
                 <button
                   onClick={() => {
+                    engineRef.current?.playUiClick();
                     engineRef.current?.setSelectedBuild(null);
                     if (snap.airstrike.targeting) engineRef.current?.toggleAirstrikeTargeting();
                   }}
-                  className="px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer"
+                  className="fob-btn-danger min-h-[62px] shrink-0 px-3 font-stencil text-xs font-bold cursor-pointer"
                 >
-                  Cancel
+                  CANCEL
                 </button>
               )}
             </div>
 
-            <div className="text-[11px] text-slate-300/85 bg-[#0d1117]/75 px-3 py-0.5 rounded whitespace-nowrap">
-              WASD Fly · Scroll Zoom · Right-Drag Orbit · Hotkeys Place · {formatKeyCode(activeKeybinds.airstrike)} Airstrike · E/R Upgrade · X Sell · Esc Cancel
+            <div className="hidden bg-[#141812]/85 px-3 py-0.5 font-mono text-[10px] tracking-wide text-[#c9c0a8] whitespace-nowrap sm:block">
+              WASD Fly · Scroll Zoom · Right-Drag Orbit · 1-5 Place · {formatKeyCode(activeKeybinds.airstrike)} Airstrike · E/R Upgrade · X Sell · Esc Cancel
             </div>
           </div>
 
           {/* JTAC Controllable VTOL Top HUD Strip */}
           {snap.vtol?.active && (
-            <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-2 rounded-lg bg-[#091522]/94 border border-cyan-400/70 shadow-lg pointer-events-auto">
-              <Plane className="w-4 h-4 text-cyan-300" />
-              <span className="font-mono text-xs font-bold tracking-wider uppercase text-cyan-200 tabular-nums">
+            <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-2 rounded-[2px] bg-[#1a1f19]/94 border border-[#9a8458]/70 shadow-lg pointer-events-auto">
+              <Plane className="w-4 h-4 text-[#c2ac7c]" />
+              <span className="font-mono text-xs font-bold tracking-wider uppercase text-[#c2ac7c] tabular-nums">
                 VTOL ACTIVE · WASD TO FLY · {snap.vtol.remaining.toFixed(1)}s
               </span>
               <button
                 onClick={() => engineRef.current?.dismissVtol()}
-                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold uppercase text-slate-100 flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1 rounded bg-[#282f28] hover:bg-[#374037] border border-[#5d685f] text-[11px] font-bold uppercase text-[#ede7d5] flex items-center gap-1 cursor-pointer"
               >
                 <X className="w-3 h-3" />
                 Exit
@@ -5560,22 +5687,22 @@ export default function App() {
             const optic = ac.optic;
             const tintClass =
               optic === 'nvg'
-                ? 'bg-emerald-950/32 shadow-[inset_0_0_160px_rgba(2,24,12,0.82)]'
+                ? 'bg-[#1e2618]/32 shadow-[inset_0_0_160px_rgba(2,24,12,0.82)]'
                 : optic === 'whot'
-                ? 'bg-slate-950/24 shadow-[inset_0_0_170px_rgba(0,0,0,0.84)]'
+                ? 'bg-[#121512]/24 shadow-[inset_0_0_170px_rgba(0,0,0,0.84)]'
                 : 'shadow-[inset_0_0_140px_rgba(0,0,0,0.68)]';
             const lineColor =
               optic === 'nvg'
-                ? 'border-emerald-300 text-emerald-200'
+                ? 'border-emerald-300 text-[#bfd9a0]'
                 : optic === 'whot'
-                ? 'border-slate-100 text-slate-100'
-                : 'border-amber-300 text-amber-200';
+                ? 'border-slate-100 text-[#ede7d5]'
+                : 'border-amber-300 text-[#e8c682]';
             const barAccent =
               optic === 'nvg'
                 ? 'bg-emerald-400'
                 : optic === 'whot'
                 ? 'bg-slate-100'
-                : 'bg-amber-400';
+                : 'bg-[#f0ad42]';
             const sortiePct = ac.sortieDuration > 0
               ? Math.max(0, Math.min(100, (ac.sortieRemaining / ac.sortieDuration) * 100))
               : 0;
@@ -5611,30 +5738,30 @@ export default function App() {
                 <div className={`absolute bottom-28 right-6 w-10 h-10 border-b-2 border-r-2 opacity-75 ${lineColor}`} />
 
                 {/* Top Telemetry & Controls Bar */}
-                <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 px-4 py-2 rounded-lg bg-[#090d12]/90 border border-slate-700/80 shadow-xl pointer-events-auto">
+                <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 px-4 py-2 rounded-[2px] bg-[#090d12]/90 border border-[#4c564e]/80 shadow-xl pointer-events-auto">
                   <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
-                    <span className={`inline-flex items-center gap-1.5 font-bold tracking-wider uppercase ${optic === 'nvg' ? 'text-emerald-300' : optic === 'whot' ? 'text-white' : 'text-amber-300'}`}>
+                    <span className={`inline-flex items-center gap-1.5 font-bold tracking-wider uppercase ${optic === 'nvg' ? 'text-[#9ec278]' : optic === 'whot' ? 'text-white' : 'text-[#f0ad42]'}`}>
                       <Plane className="w-4 h-4" />
                       AC-130 Spectre
                     </span>
-                    <span className="text-slate-300 hidden sm:inline">
+                    <span className="text-[#c9c0a8] hidden sm:inline">
                       HDG {String(ac.headingDeg).padStart(3, '0')}°
                     </span>
-                    <span className="text-slate-400 hidden md:inline">
+                    <span className="text-[#9a927d] hidden md:inline">
                       ORB {ac.orbitX.toFixed(0)}, {ac.orbitZ.toFixed(0)}
                     </span>
                   </div>
 
                   {/* Sortie Fuel / Time Remaining */}
                   <div className="flex items-center gap-2.5 min-w-[160px]">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Sortie</span>
-                    <div className="w-24 sm:w-32 h-2 rounded-sm bg-slate-800 overflow-hidden">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#9a927d]">Sortie</span>
+                    <div className="w-24 sm:w-32 h-2 rounded-sm bg-[#282f28] overflow-hidden">
                       <div
                         className={`h-full transition-all duration-100 ${ac.sortieRemaining < 6 ? 'bg-rose-400' : barAccent}`}
                         style={{ width: `${sortiePct}%` }}
                       />
                     </div>
-                    <span className={`font-mono text-xs font-bold tabular-nums w-9 text-right ${ac.sortieRemaining < 6 ? 'text-rose-300' : 'text-white'}`}>
+                    <span className={`font-mono text-xs font-bold tabular-nums w-9 text-right ${ac.sortieRemaining < 6 ? 'text-[#d96963]' : 'text-white'}`}>
                       {ac.sortieRemaining.toFixed(1)}s
                     </span>
                   </div>
@@ -5643,15 +5770,15 @@ export default function App() {
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => engineRef.current?.cycleAc130Optic()}
-                      className="px-2.5 py-1 rounded border border-slate-600 bg-slate-900/90 hover:bg-slate-800 text-slate-100 font-mono text-[11px] font-semibold tracking-wide cursor-pointer transition-colors"
+                      className="px-2.5 py-1 rounded border border-[#5d685f] bg-[#1a1f19]/90 hover:bg-[#282f28] text-[#ede7d5] font-mono text-[11px] font-semibold tracking-wide cursor-pointer transition-colors"
                     >
-                      Optic: {opticLabel} <span className="text-slate-400">[T]</span>
+                      Optic: {opticLabel} <span className="text-[#9a927d]">[T]</span>
                     </button>
                     <button
                       onClick={() => engineRef.current?.exitAc130Mode(true)}
-                      className="px-2.5 py-1 rounded border border-rose-500/70 bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 font-mono text-[11px] font-semibold tracking-wide cursor-pointer transition-colors"
+                      className="px-2.5 py-1 rounded border border-[#9e2a24]/70 bg-[#9e2a24]/20 hover:bg-[#9e2a24]/35 text-[#e8b0ac] font-mono text-[11px] font-semibold tracking-wide cursor-pointer transition-colors"
                     >
-                      Exit <span className="text-rose-300/80">[ESC]</span>
+                      Exit <span className="text-[#d96963]/80">[ESC]</span>
                     </button>
                   </div>
                 </div>
@@ -5703,7 +5830,7 @@ export default function App() {
 
                 {/* Bottom 3-Weapon Bay Dock */}
                 <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[96vw]">
-                  <div className="flex items-stretch gap-2 p-1.5 rounded-xl bg-[#090d12]/92 border border-slate-700/85 shadow-2xl pointer-events-auto">
+                  <div className="flex items-stretch gap-2 p-1.5 rounded-[2px] bg-[#090d12]/92 border border-[#4c564e]/85 shadow-2xl pointer-events-auto">
                     {ac.weapons.map((w, idx) => {
                       const active = ac.weapon === w.id;
                       const ammoPct = w.reloading
@@ -5715,33 +5842,33 @@ export default function App() {
                         <button
                           key={w.id}
                           onClick={() => engineRef.current?.setAc130Weapon(w.id)}
-                          className={`w-[120px] sm:w-[152px] px-3 py-2 rounded-lg border text-left transition-all cursor-pointer ${
+                          className={`w-[120px] sm:w-[152px] px-3 py-2 rounded-[2px] border text-left transition-all cursor-pointer ${
                             active
                               ? optic === 'nvg'
-                                ? 'bg-emerald-500/20 border-emerald-400'
+                                ? 'bg-[#5f7d43]/20 border-[#7c9e59]'
                                 : optic === 'whot'
                                 ? 'bg-slate-200/18 border-white'
-                                : 'bg-amber-500/20 border-amber-400'
-                              : 'bg-slate-900/75 border-slate-700 hover:border-slate-500'
+                                : 'bg-[#d99026]/20 border-[#d99026]'
+                              : 'bg-[#1a1f19]/75 border-[#4c564e] hover:border-[#7d7762]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1 mb-1">
-                            <span className={`font-mono text-[11px] font-bold truncate ${active ? 'text-white' : 'text-slate-300'}`}>
+                            <span className={`font-mono text-[11px] font-bold truncate ${active ? 'text-white' : 'text-[#c9c0a8]'}`}>
                               {w.label}
                             </span>
-                            <span className="font-mono text-[10px] text-slate-400 shrink-0">[{idx + 1}]</span>
+                            <span className="font-mono text-[10px] text-[#9a927d] shrink-0">[{idx + 1}]</span>
                           </div>
                           <div className="flex items-center justify-between text-[10px] font-mono tabular-nums mb-1">
-                            <span className={w.reloading ? 'text-amber-300 font-bold' : 'text-slate-200'}>
+                            <span className={w.reloading ? 'text-[#f0ad42] font-bold' : 'text-[#dfd8c4]'}>
                               {w.reloading ? 'RELOAD' : `${w.ammo}/${w.maxAmmo}`}
                             </span>
-                            <span className="text-slate-400">
+                            <span className="text-[#9a927d]">
                               {w.id === 'gatling_25' ? 'FAST' : w.id === 'bofors_40' ? 'AP' : 'SPLASH'}
                             </span>
                           </div>
-                          <div className="h-1.5 w-full rounded-sm bg-slate-800 overflow-hidden">
+                          <div className="h-1.5 w-full rounded-sm bg-[#282f28] overflow-hidden">
                             <div
-                              className={`h-full transition-all duration-75 ${w.reloading ? 'bg-amber-400' : barAccent}`}
+                              className={`h-full transition-all duration-75 ${w.reloading ? 'bg-[#f0ad42]' : barAccent}`}
                               style={{ width: `${ammoPct}%` }}
                             />
                           </div>
@@ -5749,7 +5876,7 @@ export default function App() {
                       );
                     })}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-200/85 bg-[#090d12]/80 px-3 py-0.5 rounded whitespace-nowrap">
+                  <div className="text-[11px] font-mono text-[#dfd8c4]/85 bg-[#090d12]/80 px-3 py-0.5 rounded whitespace-nowrap">
                     WASD Fly Orbit · Mouse Aim · Hold LMB Fire · 1/2/3 Weapon · T Optic · Esc Exit
                   </div>
                 </div>
@@ -5761,24 +5888,24 @@ export default function App() {
           {!snap.saviorCutscene?.active && !snap.ac130?.active && snap.voidCave?.present && (
             <>
               {snap.voidCave.activated && (
-                <div className="absolute top-[60px] right-3 z-10 px-3 py-1.5 rounded-lg bg-[#1d0f28]/95 border border-fuchsia-400/70 shadow-lg flex items-center gap-2 text-xs font-mono pointer-events-none">
-                  <Zap className="w-3.5 h-3.5 text-fuchsia-300" />
-                  <span className="font-bold text-fuchsia-200 tracking-wide">VOID ANOMALY · ENEMIES 3× HP</span>
+                <div className="absolute top-[60px] right-3 z-10 px-3 py-1.5 rounded-[2px] bg-[#1d0f28]/95 border border-[#8a7654]/70 shadow-lg flex items-center gap-2 text-xs font-mono pointer-events-none">
+                  <Zap className="w-3.5 h-3.5 text-[#d4be94]" />
+                  <span className="font-bold text-[#d4be94] tracking-wide">VOID ANOMALY · ENEMIES 3× HP</span>
                 </div>
               )}
               {!snap.voidCave.activated && snap.voidCave.near && (
-                <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#160e20]/96 border border-fuchsia-400/80 shadow-2xl pointer-events-auto">
+                <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-2.5 rounded-[2px] bg-[#160e20]/96 border border-[#8a7654]/80 shadow-2xl pointer-events-auto">
                   <div className="text-xs">
-                    <div className="font-mono font-bold tracking-wider text-fuchsia-300 uppercase">
+                    <div className="font-mono font-bold tracking-wider text-[#d4be94] uppercase">
                       Missing Cave Discovered
                     </div>
-                    <div className="text-slate-200 text-[11px]">
-                      Unsealing the cave makes all enemies <strong className="text-rose-300">3× stronger</strong>. Defeat the boss to unlock Voidminer!
+                    <div className="text-[#dfd8c4] text-[11px]">
+                      Unsealing the cave makes all enemies <strong className="text-[#d96963]">3× stronger</strong>. Defeat the boss to unlock Voidminer!
                     </div>
                   </div>
                   <button
                     onClick={() => engineRef.current?.interactWithMissingCave()}
-                    className="px-3.5 py-2 rounded-lg bg-fuchsia-500 hover:bg-fuchsia-400 text-slate-950 font-mono text-xs font-bold uppercase tracking-wide cursor-pointer shrink-0 transition-colors"
+                    className="px-3.5 py-2 rounded-[2px] bg-[#7c6848] hover:bg-[#7c6848] text-[#16140f] font-mono text-xs font-bold uppercase tracking-wide cursor-pointer shrink-0 transition-colors"
                   >
                     Unseal Cave [F]
                   </button>
@@ -5796,17 +5923,17 @@ export default function App() {
             const canVent = snap.cash >= dt.ventHeatCost && dt.heat > 10;
             const canRepair = dt.repairStage < dt.maxRepairStages && snap.cash >= dt.repairCost;
             return (
-              <div className="pointer-events-auto absolute top-[62px] left-1/2 -translate-x-1/2 z-10 flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 bg-[#15100e]/95 border border-orange-500/45 rounded-xl shadow-xl max-w-[96vw]">
+              <div className="pointer-events-auto absolute top-[62px] left-1/2 -translate-x-1/2 z-10 flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 bg-[#15100e]/95 border border-orange-500/45 rounded-[2px] shadow-xl max-w-[96vw]">
                 {/* Oxygen Gauge */}
                 <div className="flex items-center gap-2">
                   <div className="w-24 sm:w-28">
                     <div className="flex justify-between text-[10px] font-mono leading-none mb-1">
-                      <span className={o2Low ? 'text-rose-300 font-bold' : 'text-cyan-300'}>O₂</span>
-                      <span className={`tabular-nums ${o2Low ? 'text-rose-300 font-bold' : 'text-slate-200'}`}>{dt.oxygen}%</span>
+                      <span className={o2Low ? 'text-[#d96963] font-bold' : 'text-[#c2ac7c]'}>O₂</span>
+                      <span className={`tabular-nums ${o2Low ? 'text-[#d96963] font-bold' : 'text-[#dfd8c4]'}`}>{dt.oxygen}%</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-[#282f28] overflow-hidden">
                       <div
-                        className={`h-full transition-all duration-150 ${o2Low ? 'bg-rose-400' : 'bg-cyan-400'}`}
+                        className={`h-full transition-all duration-150 ${o2Low ? 'bg-rose-400' : 'bg-[#c2ac7c]'}`}
                         style={{ width: `${dt.oxygen}%` }}
                       />
                     </div>
@@ -5816,28 +5943,28 @@ export default function App() {
                     onClick={() => engineRef.current?.refillDetourOxygen()}
                     className={`px-2 py-1 rounded text-[10px] font-mono font-bold border transition-colors whitespace-nowrap ${
                       canO2
-                        ? 'bg-cyan-500/20 hover:bg-cyan-500/35 border-cyan-400/70 text-cyan-200 cursor-pointer'
-                        : 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
+                        ? 'bg-[#c2ac7c]/20 hover:bg-[#c2ac7c]/35 border-[#9a8458]/70 text-[#c2ac7c] cursor-pointer'
+                        : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868] cursor-not-allowed'
                     }`}
                   >
                     +O₂ ${dt.refillO2Cost}
                   </button>
                 </div>
 
-                <div className="w-px h-6 bg-slate-700/80 hidden sm:block" />
+                <div className="w-px h-6 bg-[#374037]/80 hidden sm:block" />
 
                 {/* Thermal / Heat Gauge */}
                 <div className="flex items-center gap-2">
                   <div className="w-24 sm:w-28">
                     <div className="flex justify-between text-[10px] font-mono leading-none mb-1">
-                      <span className={heatHigh ? 'text-orange-300 font-bold' : 'text-amber-300'}>
+                      <span className={heatHigh ? 'text-orange-300 font-bold' : 'text-[#f0ad42]'}>
                         {dt.heatwaveActive ? 'HEATWAVE' : 'THERMALS'}
                       </span>
-                      <span className={`tabular-nums ${heatHigh ? 'text-rose-300 font-bold' : 'text-slate-200'}`}>{dt.heat}%</span>
+                      <span className={`tabular-nums ${heatHigh ? 'text-[#d96963] font-bold' : 'text-[#dfd8c4]'}`}>{dt.heat}%</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-[#282f28] overflow-hidden">
                       <div
-                        className={`h-full transition-all duration-150 ${dt.heat >= 90 ? 'bg-rose-500' : heatHigh ? 'bg-orange-400' : 'bg-amber-400'}`}
+                        className={`h-full transition-all duration-150 ${dt.heat >= 90 ? 'bg-[#9e2a24]' : heatHigh ? 'bg-orange-400' : 'bg-[#f0ad42]'}`}
                         style={{ width: `${dt.heat}%` }}
                       />
                     </div>
@@ -5847,24 +5974,24 @@ export default function App() {
                     onClick={() => engineRef.current?.ventDetourThermals()}
                     className={`px-2 py-1 rounded text-[10px] font-mono font-bold border transition-colors whitespace-nowrap ${
                       canVent
-                        ? 'bg-amber-500/20 hover:bg-amber-500/35 border-amber-400/70 text-amber-200 cursor-pointer'
-                        : 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
+                        ? 'bg-[#d99026]/20 hover:bg-[#d99026]/35 border-[#d99026]/70 text-[#e8c682] cursor-pointer'
+                        : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868] cursor-not-allowed'
                     }`}
                   >
                     Vent ${dt.ventHeatCost}
                   </button>
                 </div>
 
-                <div className="w-px h-6 bg-slate-700/80 hidden sm:block" />
+                <div className="w-px h-6 bg-[#374037]/80 hidden sm:block" />
 
                 {/* Ship Repair Progress */}
                 <div className="flex items-center gap-2">
                   <div className="w-24 sm:w-28">
                     <div className="flex justify-between text-[10px] font-mono leading-none mb-1">
-                      <span className="text-emerald-300">SHIP</span>
-                      <span className="tabular-nums text-emerald-200">{dt.repairPct}%</span>
+                      <span className="text-[#9ec278]">SHIP</span>
+                      <span className="tabular-nums text-[#bfd9a0]">{dt.repairPct}%</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-[#282f28] overflow-hidden">
                       <div
                         className="h-full bg-emerald-400 transition-all duration-200"
                         style={{ width: `${dt.repairPct}%` }}
@@ -5876,12 +6003,12 @@ export default function App() {
                     onClick={() => engineRef.current?.repairDetourShip()}
                     className={`px-2.5 py-1 rounded text-[10px] font-mono font-bold border transition-colors whitespace-nowrap ${
                       dt.repairStage >= dt.maxRepairStages
-                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 cursor-default'
+                        ? 'bg-[#5f7d43]/20 border-[#7c9e59]/60 text-[#bfd9a0] cursor-default'
                         : canRepair
                         ? dt.awaitingLaunch
-                          ? 'bg-emerald-400 hover:bg-emerald-300 border-emerald-200 text-slate-950 animate-pulse cursor-pointer'
-                          : 'bg-emerald-500/25 hover:bg-emerald-500/40 border-emerald-400/75 text-emerald-200 cursor-pointer'
-                        : 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
+                          ? 'bg-emerald-400 hover:bg-emerald-300 border-emerald-200 text-[#16140f] animate-pulse cursor-pointer'
+                          : 'bg-[#5f7d43]/25 hover:bg-[#5f7d43]/40 border-[#7c9e59]/75 text-[#bfd9a0] cursor-pointer'
+                        : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868] cursor-not-allowed'
                     }`}
                   >
                     {dt.repairStage >= dt.maxRepairStages
@@ -5901,10 +6028,10 @@ export default function App() {
               dt.cutsceneBeat === 'crash'
                 ? 'text-orange-300 border-orange-500/70'
                 : dt.cutsceneBeat === 'breach'
-                ? 'text-rose-300 border-rose-500/70'
+                ? 'text-[#d96963] border-[#9e2a24]/70'
                 : dt.cutsceneBeat === 'swarm'
-                ? 'text-amber-300 border-amber-400/70'
-                : 'text-emerald-300 border-emerald-400/70';
+                ? 'text-[#f0ad42] border-[#d99026]/70'
+                : 'text-[#9ec278] border-[#7c9e59]/70';
             return (
               <div className="pointer-events-auto fixed inset-0 z-30 flex flex-col justify-between">
                 <div className="bg-black/92 px-6 py-4 flex items-center justify-between border-b border-orange-500/35">
@@ -5912,13 +6039,13 @@ export default function App() {
                     <span className="px-2 py-0.5 rounded bg-orange-500/20 border border-orange-400/60 text-orange-200 font-mono text-[10px] font-bold tracking-widest uppercase">
                       Event · The Detour
                     </span>
-                    <span className="text-xs font-mono text-slate-300 uppercase tracking-wider">
+                    <span className="text-xs font-mono text-[#c9c0a8] uppercase tracking-wider">
                       Uncharted Volcanic Planet · Crash Landing
                     </span>
                   </div>
                   <button
                     onClick={() => engineRef.current?.skipDetourCutscene()}
-                    className="px-3.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-mono font-semibold text-slate-100 cursor-pointer transition-colors"
+                    className="px-3.5 py-1.5 rounded-[2px] bg-[#282f28] hover:bg-[#374037] border border-[#5d685f] text-xs font-mono font-semibold text-[#ede7d5] cursor-pointer transition-colors"
                   >
                     Skip Cutscene [Space]
                   </button>
@@ -5928,10 +6055,10 @@ export default function App() {
                   <div className={`px-3 py-0.5 rounded border font-mono text-[11px] font-bold tracking-widest uppercase ${accent}`}>
                     {dt.cutsceneTitle}
                   </div>
-                  <p className="text-sm sm:text-base text-slate-100 max-w-2xl leading-relaxed">
+                  <p className="text-sm sm:text-base text-[#ede7d5] max-w-2xl leading-relaxed">
                     {dt.cutsceneBody}
                   </p>
-                  <div className="w-full max-w-xl h-1 rounded-full bg-slate-800 overflow-hidden mt-1">
+                  <div className="w-full max-w-xl h-1 rounded-full bg-[#282f28] overflow-hidden mt-1">
                     <div className="h-full bg-orange-400 transition-all duration-100" style={{ width: `${pct}%` }} />
                   </div>
                 </div>
@@ -5945,26 +6072,26 @@ export default function App() {
             const pct = sc.duration > 0 ? Math.max(0, Math.min(100, (sc.elapsed / sc.duration) * 100)) : 0;
             const accent =
               sc.beat === 'power_loss'
-                ? 'text-rose-400 border-rose-500/70'
+                ? 'text-[#d96963] border-[#9e2a24]/70'
                 : sc.beat === 'rift_open'
-                ? 'text-fuchsia-300 border-fuchsia-400/70'
+                ? 'text-[#d4be94] border-[#8a7654]/70'
                 : sc.beat === 'revive'
-                ? 'text-cyan-300 border-cyan-400/70'
-                : 'text-amber-300 border-amber-400/80';
+                ? 'text-[#c2ac7c] border-[#9a8458]/70'
+                : 'text-[#f0ad42] border-[#d99026]/80';
             return (
               <div className="absolute inset-0 z-30 pointer-events-none flex flex-col justify-between overflow-hidden select-none">
                 {/* Cinematic Top Letterbox Bar */}
-                <div className="w-full h-14 sm:h-16 bg-black/95 border-b border-slate-800/80 flex items-center justify-between px-5 pointer-events-auto">
+                <div className="w-full h-14 sm:h-16 bg-black/95 border-b border-[#343b35]/80 flex items-center justify-between px-5 pointer-events-auto">
                   <div className="flex items-center gap-3 font-mono text-xs tracking-widest uppercase">
-                    <span className={`font-bold ${sc.droneOnline ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    <span className={`font-bold ${sc.droneOnline ? 'text-[#9ec278]' : 'text-[#d96963]'}`}>
                       {sc.droneOnline ? 'DRONE ONLINE · 100%' : 'DRONE STATUS · OFFLINE'}
                     </span>
-                    <span className="text-slate-500 hidden sm:inline">·</span>
-                    <span className="text-fuchsia-300/90 hidden sm:inline">MISSING CAVE FINALE</span>
+                    <span className="text-[#7d7868] hidden sm:inline">·</span>
+                    <span className="text-[#d4be94]/90 hidden sm:inline">MISSING CAVE FINALE</span>
                   </div>
                   <button
                     onClick={() => engineRef.current?.skipSaviorCutscene()}
-                    className="px-3 py-1 rounded border border-slate-600 bg-slate-900 hover:bg-slate-800 text-slate-200 font-mono text-[11px] font-semibold tracking-wider uppercase cursor-pointer transition-colors"
+                    className="px-3 py-1 rounded border border-[#5d685f] bg-[#1a1f19] hover:bg-[#282f28] text-[#dfd8c4] font-mono text-[11px] font-semibold tracking-wider uppercase cursor-pointer transition-colors"
                   >
                     Skip [Space]
                   </button>
@@ -5983,8 +6110,8 @@ export default function App() {
 
                 {/* Center Hero Unlock Stamp */}
                 {sc.unlockedReward && (
-                  <div className="mx-auto my-auto px-7 py-4 rounded-xl bg-[#0d0714]/92 border-2 border-fuchsia-400/90 text-center shadow-2xl">
-                    <div className="font-mono text-[11px] tracking-[0.28em] text-amber-300 uppercase mb-1">
+                  <div className="mx-auto my-auto px-7 py-4 rounded-[2px] bg-[#0d0714]/92 border-2 border-[#8a7654]/90 text-center shadow-2xl">
+                    <div className="font-mono text-[11px] tracking-[0.28em] text-[#f0ad42] uppercase mb-1">
                       Savior of the Drone
                     </div>
                     <div
@@ -5993,32 +6120,32 @@ export default function App() {
                     >
                       VOIDMINER UNLOCKED
                     </div>
-                    <div className="font-mono text-xs text-emerald-300 mt-1.5">
+                    <div className="font-mono text-xs text-[#9ec278] mt-1.5">
                       +1,000 CR · Void Savior Badge Earned
                     </div>
                   </div>
                 )}
 
                 {/* Cinematic Bottom Letterbox Caption Bar */}
-                <div className="w-full bg-black/95 border-t border-slate-800/80 px-5 sm:px-8 py-4 space-y-2.5">
+                <div className="w-full bg-black/95 border-t border-[#343b35]/80 px-5 sm:px-8 py-4 space-y-2.5">
                   <div className="max-w-3xl mx-auto text-center">
                     <div className={`inline-block font-mono text-xs font-bold tracking-[0.2em] uppercase border-b pb-0.5 mb-1 ${accent}`}>
                       {sc.captionTitle}
                     </div>
-                    <p className="text-sm sm:text-base text-slate-100 leading-snug">
+                    <p className="text-sm sm:text-base text-[#ede7d5] leading-snug">
                       {sc.captionBody}
                     </p>
                   </div>
-                  <div className="max-w-xl mx-auto h-1.5 rounded-sm bg-slate-800 overflow-hidden">
+                  <div className="max-w-xl mx-auto h-1.5 rounded-sm bg-[#282f28] overflow-hidden">
                     <div
                       className={`h-full transition-all duration-100 ${
                         sc.beat === 'power_loss'
-                          ? 'bg-rose-500'
+                          ? 'bg-[#9e2a24]'
                           : sc.beat === 'rift_open'
-                          ? 'bg-fuchsia-400'
+                          ? 'bg-[#7c6848]'
                           : sc.beat === 'revive'
-                          ? 'bg-cyan-400'
-                          : 'bg-amber-400'
+                          ? 'bg-[#c2ac7c]'
+                          : 'bg-[#f0ad42]'
                       }`}
                       style={{ width: `${pct}%` }}
                     />
@@ -6041,33 +6168,34 @@ export default function App() {
             ? Math.round((aar.airstrikeDamage / aar.totalDamage) * 1000) / 10
             : 0;
         return (
-          <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#0d1117]/78 p-4 sm:p-6 pointer-events-auto">
-            <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-[#111720] border border-slate-700 rounded-xl p-5 sm:p-6 shadow-2xl">
-              {/* Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800 mb-4">
+          <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-[#0c0f0b]/82 p-4 sm:p-6">
+            <div className="fob-panel max-h-[90vh] w-full max-w-2xl overflow-y-auto p-0">
+              <div className={`h-2 w-full ${snap.phase === 'victory' ? 'fob-hazard' : 'fob-hazard-red'}`} />
+              <div className="p-5 sm:p-6">
+              {/* Header with Stamped Report Badge */}
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#4c564e] pb-3">
                 <div>
-                  <p
-                    className={`text-[11px] font-mono uppercase tracking-wider mb-0.5 ${
-                      snap.phase === 'victory' ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    After-Action Report · {snap.phase === 'victory' ? 'Sector Secured' : 'Base Overrun'}
+                  <p className="mb-0.5 font-mono text-[10px] uppercase tracking-[0.18em] text-[#c2ac7c]">
+                    AFTER-ACTION REPORT · {snap.phase === 'victory' ? 'SECTOR SECURED' : 'BASE OVERRUN'}
                   </p>
-                  <h2
-                    className="text-4xl font-bold text-white leading-none"
-                    style={{ fontFamily: 'var(--font-display)' }}
-                  >
-                    {snap.phase === 'victory' ? 'Victory' : 'Defeat'}
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h2 className="font-stencil text-4xl font-extrabold leading-none text-[#ede7d5]">
+                      {snap.phase === 'victory' ? 'VICTORY' : 'DEFEAT'}
+                    </h2>
+                    <StampedReportBadge
+                      label={snap.phase === 'victory' ? 'SECTOR SECURED' : 'BASE OVERRUN'}
+                      tone={snap.phase === 'victory' ? 'victory' : 'defeat'}
+                    />
+                  </div>
                 </div>
-                <div className="text-right text-xs font-mono tabular-nums space-y-1">
-                  <div className="text-slate-300">
+                <div className="space-y-1 text-right font-mono text-xs tabular-nums">
+                  <div className="text-[#c9c0a8]">
                     {DIFFICULTY_DEFINITIONS[snap.difficulty].name} · {MAP_DEFINITIONS[snap.mapId].name}
                   </div>
                   {snap.isSandbox ? (
-                    <span className="text-cyan-300">Sandbox — No Rewards</span>
+                    <span className="text-[#c2ac7c]">SANDBOX — NO REWARDS</span>
                   ) : (
-                    <div className="text-emerald-300 font-semibold">
+                    <div className="font-bold text-[#f0ad42]">
                       +{snap.matchCreditsEarned} CR · +{snap.matchXpEarned} XP
                     </div>
                   )}
@@ -6075,27 +6203,27 @@ export default function App() {
               </div>
 
               {snap.phase === 'victory' && snap.activeChallenge && (
-                <div className="mb-4 px-3 py-2 rounded-lg bg-amber-500/15 border border-amber-400/50 text-amber-200 text-xs font-mono font-semibold flex flex-col items-center justify-center gap-0.5 text-center">
+                <div className="mb-4 px-3 py-2 rounded-[2px] bg-[#d99026]/15 border border-[#d99026]/50 text-[#e8c682] text-xs font-mono font-semibold flex flex-col items-center justify-center gap-0.5 text-center">
                   <div className="flex items-center gap-2">
-                    <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                    <Crown className="w-4 h-4 text-[#f0ad42] shrink-0" />
                     Tier 6 Unlocked: {TOWER_CONFIGS[snap.activeChallenge.unlocksTower].name} (
                     {TIER6_UPGRADES[snap.activeChallenge.unlocksTower].name})
                   </div>
-                  <div className="text-[11px] text-emerald-300 font-normal">
+                  <div className="text-[11px] text-[#9ec278] font-normal">
                     Modifier Unlocked: {snap.activeChallenge.modifierName} (+15% CR &amp; XP in Normal Matches)
                   </div>
                 </div>
               )}
 
               {snap.phase === 'victory' && snap.isProjectMire && (
-                <div className="mb-4 px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-400/50 text-emerald-200 text-xs font-mono font-semibold flex flex-col items-center justify-center gap-1 text-center">
+                <div className="mb-4 px-3 py-2 rounded-[2px] bg-[#5f7d43]/15 border border-[#7c9e59]/50 text-[#bfd9a0] text-xs font-mono font-semibold flex flex-col items-center justify-center gap-1 text-center">
                   <div className="flex items-center gap-2">
-                    <Droplets className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <Droplets className="w-4 h-4 text-[#9ec278] shrink-0" />
                     Project Mire Cleared · MARKSMAN Tower, +1 Mutagen Core &amp; Recon Sniper Tier 6 Unlocked
                   </div>
                   {snap.mireBadgeAwarded && (
-                    <div className="inline-flex items-center gap-1.5 text-[11px] text-amber-300">
-                      <Award className="w-3.5 h-3.5 text-amber-300" />
+                    <div className="inline-flex items-center gap-1.5 text-[11px] text-[#f0ad42]">
+                      <Award className="w-3.5 h-3.5 text-[#f0ad42]" />
                       Hidden Challenge Complete: MIRE PURIST Badge Earned
                     </div>
                   )}
@@ -6103,7 +6231,7 @@ export default function App() {
               )}
 
               {snap.phase === 'victory' && snap.detour?.active && (
-                <div className="mb-4 px-3 py-2 rounded-lg bg-orange-500/15 border border-orange-400/55 text-orange-200 text-xs font-mono font-semibold flex flex-col items-center justify-center gap-1 text-center">
+                <div className="mb-4 px-3 py-2 rounded-[2px] bg-orange-500/15 border border-orange-400/55 text-orange-200 text-xs font-mono font-semibold flex flex-col items-center justify-center gap-1 text-center">
                   <div className="flex items-center gap-2">
                     <Flame className="w-4 h-4 text-orange-300 shrink-0" />
                     The Detour Cleared · Ship Launched Home · MELTDOWN Unlocked &amp; +1,200 CR
@@ -6112,9 +6240,9 @@ export default function App() {
               )}
 
               {snap.phase === 'victory' && snap.isHarborLeviathan && (
-                <div className="mb-4 px-3 py-2 rounded-lg bg-sky-500/15 border border-sky-400/50 text-sky-200 text-xs font-mono font-semibold flex flex-col items-center justify-center gap-1 text-center">
+                <div className="mb-4 px-3 py-2 rounded-[2px] bg-[#5f7863]/15 border border-[#6f8672]/50 text-[#b6c9b4] text-xs font-mono font-semibold flex flex-col items-center justify-center gap-1 text-center">
                   <div className="flex items-center gap-2">
-                    <Waves className="w-4 h-4 text-sky-300 shrink-0" />
+                    <Waves className="w-4 h-4 text-[#b6c9b4] shrink-0" />
                     Harbor Leviathan Cleared · LEVIATHAN Tower Unlocked &amp; +1,200 CR
                   </div>
                 </div>
@@ -6124,28 +6252,28 @@ export default function App() {
                 const nm = snap.activeNightmareChapter;
                 const nextChapter = nm.chapter < 4 ? NIGHTMARE_CHAPTERS.find((c) => c.chapter === nm.chapter + 1) : null;
                 return (
-                  <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-rose-500/15 border border-rose-400/60 text-rose-100 text-xs font-mono font-semibold flex flex-col items-center justify-center gap-2 text-center">
+                  <div className="mb-4 px-3.5 py-2.5 rounded-[2px] bg-[#9e2a24]/15 border border-[#9e2a24]/60 text-[#f0d0ce] text-xs font-mono font-semibold flex flex-col items-center justify-center gap-2 text-center">
                     <div className="flex flex-wrap items-center justify-center gap-2">
-                      <Skull className="w-4 h-4 text-rose-300 shrink-0" />
+                      <Skull className="w-4 h-4 text-[#d96963] shrink-0" />
                       <span>
                         Nightmare Chapter {nm.roman} Cleared · {nm.title}
                       </span>
                     </div>
                     {nm.unlocksHarvester ? (
-                      <div className="inline-flex items-center gap-1.5 text-[11px] text-amber-300">
-                        <Crown className="w-3.5 h-3.5 text-amber-300" />
+                      <div className="inline-flex items-center gap-1.5 text-[11px] text-[#f0ad42]">
+                        <Crown className="w-3.5 h-3.5 text-[#f0ad42]" />
                         {nm.harvesterUnlockedNow
                           ? 'HARVESTER Tower & Nightmare Conqueror Badge Unlocked!'
                           : 'HARVESTER Tower Already Unlocked · Nightmare Campaign Complete'}
                       </div>
                     ) : nextChapter ? (
                       <div className="flex flex-wrap items-center justify-center gap-2">
-                        <span className="text-[11px] text-emerald-300 font-normal">
+                        <span className="text-[11px] text-[#9ec278] font-normal">
                           Chapter {nextChapter.roman} ({nextChapter.title}) Unlocked
                         </span>
                         <button
                           onClick={() => engineRef.current?.startNightmareChapter(nextChapter.chapter)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-sans font-semibold transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#9e2a24] hover:bg-[#9e2a24] text-white text-[11px] font-sans font-semibold transition-colors cursor-pointer"
                         >
                           <Play className="w-3 h-3 fill-current" />
                           Play Chapter {nextChapter.roman}
@@ -6158,29 +6286,29 @@ export default function App() {
 
               {/* Summary KPIs */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mb-4 tabular-nums">
-                <div className="bg-[#0c1118] border border-slate-800 rounded-lg px-3 py-2 text-center">
-                  <div className="text-[10px] text-slate-400">Waves</div>
+                <div className="bg-[#161a15] border border-[#343b35] rounded-[2px] px-3 py-2 text-center">
+                  <div className="text-[10px] text-[#9a927d]">Waves</div>
                   <div className="font-mono font-semibold text-sm text-white">
                     {snap.wave} / {snap.maxWaves}
                   </div>
                 </div>
-                <div className="bg-[#0c1118] border border-slate-800 rounded-lg px-3 py-2 text-center">
-                  <div className="text-[10px] text-slate-400">Kills</div>
-                  <div className="font-mono font-semibold text-sm text-amber-300">{snap.totalKills}</div>
+                <div className="bg-[#161a15] border border-[#343b35] rounded-[2px] px-3 py-2 text-center">
+                  <div className="text-[10px] text-[#9a927d]">Kills</div>
+                  <div className="font-mono font-semibold text-sm text-[#f0ad42]">{snap.totalKills}</div>
                 </div>
-                <div className="bg-[#0c1118] border border-slate-800 rounded-lg px-3 py-2 text-center">
-                  <div className="text-[10px] text-slate-400">Time</div>
+                <div className="bg-[#161a15] border border-[#343b35] rounded-[2px] px-3 py-2 text-center">
+                  <div className="text-[10px] text-[#9a927d]">Time</div>
                   <div className="font-mono font-semibold text-sm text-white">{formatTime(snap.elapsedTime)}</div>
                 </div>
-                <div className="bg-[#0c1118] border border-slate-800 rounded-lg px-3 py-2 text-center">
-                  <div className="text-[10px] text-slate-400">Total Dmg</div>
-                  <div className="font-mono font-semibold text-sm text-sky-300">
+                <div className="bg-[#161a15] border border-[#343b35] rounded-[2px] px-3 py-2 text-center">
+                  <div className="text-[10px] text-[#9a927d]">Total Dmg</div>
+                  <div className="font-mono font-semibold text-sm text-[#b6c9b4]">
                     {(aar?.totalDamage ?? 0).toLocaleString()}
                   </div>
                 </div>
-                <div className="col-span-2 sm:col-span-1 bg-[#0c1118] border border-slate-800 rounded-lg px-3 py-2 text-center">
-                  <div className="text-[10px] text-slate-400">DMG / $100</div>
-                  <div className="font-mono font-semibold text-sm text-emerald-300">
+                <div className="col-span-2 sm:col-span-1 bg-[#161a15] border border-[#343b35] rounded-[2px] px-3 py-2 text-center">
+                  <div className="text-[10px] text-[#9a927d]">DMG / $100</div>
+                  <div className="font-mono font-semibold text-sm text-[#9ec278]">
                     {aar?.overallEfficiency ?? 0}
                   </div>
                 </div>
@@ -6189,12 +6317,12 @@ export default function App() {
               {/* Elite Mode Incident Badges */}
               {aar && (snap.difficulty === 'elite' || snap.difficulty === 'expert' || aar.towersDestroyed > 0 || aar.traitorsTurned > 0) && (
                 <div className="flex flex-wrap items-center gap-2 mb-4 text-xs font-mono tabular-nums">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-rose-500/15 border border-rose-400/40 text-rose-200">
-                    <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#9e2a24]/15 border border-[#9e2a24]/40 text-[#e8b0ac]">
+                    <ShieldAlert className="w-3.5 h-3.5 text-[#d96963]" />
                     Towers Lost: {aar.towersDestroyed}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-violet-500/15 border border-violet-400/40 text-violet-200">
-                    <Skull className="w-3.5 h-3.5 text-violet-300" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#7c6848]/15 border border-[#8a7654]/40 text-[#d4be94]">
+                    <Skull className="w-3.5 h-3.5 text-[#d4be94]" />
                     Traitors: {aar.traitorsEliminated} / {aar.traitorsTurned} Neutralized
                   </span>
                 </div>
@@ -6202,14 +6330,14 @@ export default function App() {
 
               {/* Damage Contribution Bar Graph */}
               {aar && (aar.rows.length > 0 || aar.airstrikeDamage > 0) && (
-                <div className="bg-[#0c1118] border border-slate-800 rounded-lg p-3.5 mb-4">
+                <div className="bg-[#161a15] border border-[#343b35] rounded-[2px] p-3.5 mb-4">
                   <div className="flex items-center justify-between mb-2.5">
-                    <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                      <BarChart3 className="w-3.5 h-3.5 text-amber-400" />
+                    <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#dfd8c4]">
+                      <BarChart3 className="w-3.5 h-3.5 text-[#f0ad42]" />
                       Damage Contribution Graph
                     </h3>
                     {aar.mvpTowerType && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-mono text-amber-300">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[#f0ad42]">
                         <Crown className="w-3 h-3" />
                         MVP: {TOWER_CONFIGS[aar.mvpTowerType].name}
                       </span>
@@ -6222,18 +6350,18 @@ export default function App() {
                       return (
                         <div key={row.type} className="text-[11px] font-mono tabular-nums">
                           <div className="flex items-center justify-between mb-0.5">
-                            <span className={isMvp ? 'text-amber-300 font-semibold' : 'text-slate-300'}>
+                            <span className={isMvp ? 'text-[#f0ad42] font-semibold' : 'text-[#c9c0a8]'}>
                               {row.name}
                               {isMvp ? ' · MVP' : ''}
                             </span>
-                            <span className="text-slate-400">
+                            <span className="text-[#9a927d]">
                               <span className="text-white">{row.damage.toLocaleString()}</span> ({row.sharePct}%)
                             </span>
                           </div>
-                          <div className="w-full h-2.5 bg-slate-800/90 rounded-sm overflow-hidden">
+                          <div className="w-full h-2.5 bg-[#282f28]/90 rounded-sm overflow-hidden">
                             <div
                               className={`h-full rounded-sm transition-all duration-300 ${
-                                isMvp ? 'bg-amber-400' : 'bg-sky-400'
+                                isMvp ? 'bg-[#f0ad42]' : 'bg-[#7f9680]'
                               }`}
                               style={{ width: `${widthPct}%` }}
                             />
@@ -6245,12 +6373,12 @@ export default function App() {
                       <div className="text-[11px] font-mono tabular-nums">
                         <div className="flex items-center justify-between mb-0.5">
                           <span className="text-orange-300">Commander Airstrike</span>
-                          <span className="text-slate-400">
+                          <span className="text-[#9a927d]">
                             <span className="text-white">{aar.airstrikeDamage.toLocaleString()}</span> (
                             {airstrikeShare}%)
                           </span>
                         </div>
-                        <div className="w-full h-2.5 bg-slate-800/90 rounded-sm overflow-hidden">
+                        <div className="w-full h-2.5 bg-[#282f28]/90 rounded-sm overflow-hidden">
                           <div
                             className="h-full rounded-sm bg-orange-400"
                             style={{ width: `${Math.max(2, (aar.airstrikeDamage / maxBarDmg) * 100)}%` }}
@@ -6264,10 +6392,10 @@ export default function App() {
 
               {/* Tower Efficiency Stats Table */}
               {aar && aar.rows.length > 0 && (
-                <div className="bg-[#0c1118] border border-slate-800 rounded-lg overflow-hidden mb-5">
+                <div className="bg-[#161a15] border border-[#343b35] rounded-[2px] overflow-hidden mb-5">
                   <div className="max-h-44 overflow-y-auto">
                     <table className="w-full text-left text-[11px] font-mono tabular-nums">
-                      <thead className="sticky top-0 bg-[#151c27] text-slate-400 border-b border-slate-800">
+                      <thead className="sticky top-0 bg-[#151c27] text-[#9a927d] border-b border-[#343b35]">
                         <tr>
                           <th className="py-2 px-3 font-medium">Tower</th>
                           <th className="py-2 px-2 font-medium text-right">Dmg</th>
@@ -6279,15 +6407,15 @@ export default function App() {
                       </thead>
                       <tbody className="divide-y divide-slate-800/70">
                         {aar.rows.map((row) => (
-                          <tr key={row.type} className={row.type === aar.mvpTowerType ? 'bg-amber-500/8' : ''}>
-                            <td className="py-1.5 px-3 text-slate-200 font-medium">{row.name}</td>
+                          <tr key={row.type} className={row.type === aar.mvpTowerType ? 'bg-[#d99026]/8' : ''}>
+                            <td className="py-1.5 px-3 text-[#dfd8c4] font-medium">{row.name}</td>
                             <td className="py-1.5 px-2 text-right text-white">{row.damage.toLocaleString()}</td>
-                            <td className="py-1.5 px-2 text-right text-amber-300">{row.kills}</td>
-                            <td className="py-1.5 px-2 text-right text-slate-300">
+                            <td className="py-1.5 px-2 text-right text-[#f0ad42]">{row.kills}</td>
+                            <td className="py-1.5 px-2 text-right text-[#c9c0a8]">
                               ${row.invested.toLocaleString()}
                             </td>
-                            <td className="py-1.5 px-2 text-right text-emerald-300">{row.efficiency}</td>
-                            <td className="py-1.5 px-3 text-right text-rose-300">
+                            <td className="py-1.5 px-2 text-right text-[#9ec278]">{row.efficiency}</td>
+                            <td className="py-1.5 px-3 text-right text-[#d96963]">
                               {row.destroyed > 0 ? row.destroyed : '—'}
                             </td>
                           </tr>
@@ -6301,34 +6429,66 @@ export default function App() {
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
-                  onClick={() => engineRef.current?.restartCurrentMatch()}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors cursor-pointer"
+                  onClick={() => {
+                    engineRef.current?.playUiLatch();
+                    engineRef.current?.restartCurrentMatch();
+                  }}
+                  className="fob-btn-amber inline-flex min-h-[44px] items-center gap-2 px-5 text-sm cursor-pointer"
                 >
-                  <RotateCcw className="w-4 h-4" />
-                  Quick Restart
-                </button>
-                <button
-                  onClick={handleReturnToMenu}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-medium text-sm transition-colors cursor-pointer"
-                >
-                  <Home className="w-4 h-4" />
-                  Menu
+                  <RotateCcw className="h-4 w-4" />
+                  QUICK RESTART
                 </button>
                 <button
                   onClick={() => {
+                    engineRef.current?.playUiLatch();
+                    handleReturnToMenu();
+                  }}
+                  className="fob-btn-steel inline-flex min-h-[44px] items-center gap-1.5 px-4 font-stencil text-sm font-bold text-[#ede7d5] cursor-pointer"
+                >
+                  <Home className="h-4 w-4" />
+                  BASE MENU
+                </button>
+                <button
+                  onClick={() => {
+                    engineRef.current?.playUiLatch();
                     const next = MAP_LIST[(MAP_LIST.indexOf(snap.mapId) + 1) % MAP_LIST.length];
                     engineRef.current?.startGame(next, snap.difficulty, snap.isSandbox);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-medium text-sm transition-colors cursor-pointer"
+                  className="fob-btn-steel inline-flex min-h-[44px] items-center gap-1.5 px-4 font-stencil text-sm font-bold text-[#ede7d5] cursor-pointer"
                 >
-                  Next Map
-                  <ChevronRight className="w-4 h-4" />
+                  NEXT SECTOR
+                  <ChevronRight className="h-4 w-4" />
                 </button>
+              </div>
               </div>
             </div>
           </div>
         );
       })()}
+
+      {/* Field Radio & Soundtrack Console Modal (available from Lobby & Battle) */}
+      <AudioRadioModal
+        open={showAudioModal}
+        onClose={() => {
+          engineRef.current?.playUiLatch();
+          setShowAudioModal(false);
+        }}
+        musicVolume={snap?.musicVolume ?? 0.65}
+        sfxVolume={snap?.sfxVolume ?? 0.8}
+        musicMuted={!!snap?.musicMuted}
+        sfxMuted={!!snap?.muted}
+        activeTrack={snap?.musicTrack ?? null}
+        previewTrack={snap?.musicPreviewTrack ?? null}
+        effectsQuality={snap?.effectsQuality ?? 'high'}
+        onMusicVolume={(v) => engineRef.current?.setMusicVolume(v)}
+        onSfxVolume={(v) => engineRef.current?.setSfxVolume(v)}
+        onToggleMusicMute={() => engineRef.current?.toggleMusicMute()}
+        onToggleSfxMute={() => engineRef.current?.toggleMute()}
+        onPreviewTrack={(t) => engineRef.current?.previewMusicTrack(t)}
+        onStopPreview={() => engineRef.current?.stopMusicPreview()}
+        onToggleEffectsQuality={() => engineRef.current?.toggleEffectsQuality()}
+        onTestClick={() => engineRef.current?.playUiClick()}
+      />
     </div>
   );
 }
@@ -6346,59 +6506,55 @@ interface UpgradeButtonProps {
 
 function UpgradeButton({ label, hotkey, tier, locked, upgrade, cash, accent, onBuy }: UpgradeButtonProps) {
   const canBuy = !!upgrade && !locked && cash >= upgrade.cost;
-  const pipActive = accent === 'amber' ? 'bg-amber-400' : 'bg-sky-400';
+  const pipActive = accent === 'amber' ? 'bg-[#f0ad42]' : 'bg-[#c2ac7c]';
 
   return (
     <button
       onClick={onBuy}
       disabled={!canBuy}
-      className={`w-full text-left p-2.5 rounded-lg border transition-all duration-150 ease-out ${
+      className={`w-full border p-2.5 text-left transition-colors ${
         locked
-          ? 'bg-[#151a22] border-slate-800 opacity-55 cursor-not-allowed'
+          ? 'border-[#333a33] bg-[#161a15] opacity-55 cursor-not-allowed'
           : !upgrade
-          ? 'bg-[#151b24] border-slate-800 cursor-default'
+          ? 'border-[#40493e] bg-[#181d15] cursor-default'
           : canBuy
           ? accent === 'amber'
-            ? 'upgrade-btn-ready bg-amber-500/14 border-amber-500/60 hover:bg-amber-500/24 hover:border-amber-300 hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer shadow-sm'
-            : 'upgrade-btn-ready bg-sky-500/14 border-sky-500/60 hover:bg-sky-500/24 hover:border-sky-300 hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer shadow-sm'
-          : 'bg-[#171f2b] border-slate-800 opacity-75 cursor-not-allowed'
+            ? 'upgrade-btn-ready border-[#d99026] bg-[#302614] hover:border-[#f0ad42] hover:bg-[#3a2f18] cursor-pointer'
+            : 'upgrade-btn-ready border-[#9a8458] bg-[#2a2d21] hover:border-[#c2ac7c] hover:bg-[#333827] cursor-pointer'
+          : 'border-[#4a3e3c] bg-[#1c1a19] opacity-75 cursor-not-allowed'
       }`}
     >
-      <div className="flex items-center justify-between gap-2 mb-1">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 font-stencil text-[11px] font-bold text-[#ede7d5]">
           <span>{label}</span>
-          <span className="font-mono text-[10px] text-slate-400">[{hotkey}]</span>
+          <span className="font-mono text-[10px] text-[#c2ac7c]">[{hotkey}]</span>
         </span>
         <div className="flex items-center gap-1">
           {[0, 1, 2, 3, 4].map((i) => (
             <span
               key={`${i}-${i < tier ? 'on' : 'off'}`}
-              className={`w-2.5 h-1.5 rounded-xs transition-colors duration-200 ${i < tier ? `${pipActive} tier-pip-pop` : 'bg-slate-700'}`}
+              className={`h-1.5 w-2.5 ${i < tier ? `${pipActive} tier-pip-pop` : 'bg-[#2c332c]'}`}
             />
           ))}
         </div>
       </div>
 
       {locked ? (
-        <div className="flex items-center gap-1.5 text-xs text-slate-400">
-          <Lock className="w-3 h-3" />
-          {tier >= 2 ? 'Capped at Tier 2' : 'Locked by branching path'}
+        <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-[#9a927d]">
+          <Lock className="h-3 w-3" />
+          {tier >= 2 ? 'CAPPED AT TIER 2' : 'LOCKED BY OTHER PATH'}
         </div>
       ) : !upgrade ? (
-        <div className="text-xs font-mono text-emerald-400">Max Tier</div>
+        <div className="font-mono text-xs font-bold uppercase text-[#b6cf8a]">MAX TIER</div>
       ) : (
         <>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-white truncate">{upgrade.name}</span>
-            <span
-              className={`text-xs font-mono font-semibold tabular-nums shrink-0 ${
-                cash >= upgrade.cost ? 'text-emerald-300' : 'text-rose-400'
-              }`}
-            >
+            <span className="truncate text-xs font-semibold text-[#ede7d5]">{upgrade.name}</span>
+            <span className={`shrink-0 font-mono text-xs font-bold tabular-nums ${cash >= upgrade.cost ? 'text-[#f0ad42]' : 'text-[#e0564f]'}`}>
               ${upgrade.cost}
             </span>
           </div>
-          <div className="text-[11px] text-slate-400 leading-snug mt-0.5">{upgrade.summary}</div>
+          <div className="mt-0.5 text-[11px] leading-snug text-[#c9c0a8]">{upgrade.summary}</div>
         </>
       )}
     </button>

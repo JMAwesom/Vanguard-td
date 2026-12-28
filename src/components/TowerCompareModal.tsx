@@ -579,21 +579,21 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4 pointer-events-auto">
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl bg-[#111720] border border-slate-700/90 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-[2px] bg-[#1e231e] border border-[#4c564e]/90 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800">
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[#343b35]">
           <div className="flex items-center gap-2.5">
-            <BarChart3 className="w-5 h-5 text-amber-400" />
+            <BarChart3 className="w-5 h-5 text-[#f0ad42]" />
             <div>
               <h2 className="text-lg font-bold text-white leading-none">Tower Comparison Matrix</h2>
-              <p className="text-[11px] text-slate-400 mt-0.5">
+              <p className="text-[11px] text-[#9a927d] mt-0.5">
                 Compare base damage, range, fire rate, DPS, and survivability across all tiers
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-md bg-[#171f2b] border border-slate-700 text-slate-300 hover:text-white cursor-pointer"
+            className="p-1.5 rounded-[2px] bg-[#222822] border border-[#4c564e] text-[#c9c0a8] hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -603,14 +603,14 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
           {/* Slot selectors */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {([0, 1, 2] as const).map((idx) => (
-              <div key={idx} className="p-2.5 rounded-lg bg-[#0c1118] border border-slate-800">
-                <label className="block text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-1">
+              <div key={idx} className="p-2.5 rounded-[2px] bg-[#161a15] border border-[#343b35]">
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#7d7868] mb-1">
                   Slot {idx + 1} {idx === 2 ? '(Optional)' : ''}
                 </label>
                 <select
                   value={selected[idx]}
                   onChange={(e) => setSlot(idx, e.target.value as TowerType | 'none')}
-                  className="w-full px-2.5 py-1.5 rounded bg-[#171f2b] border border-slate-700 text-xs font-semibold text-white focus:outline-none focus:border-amber-400 cursor-pointer"
+                  className="w-full px-2.5 py-1.5 rounded bg-[#222822] border border-[#4c564e] text-xs font-semibold text-white focus:outline-none focus:border-[#d99026] cursor-pointer"
                 >
                   {idx === 2 && <option value="none">— None —</option>}
                   {ALL_TOWERS.map((t) => (
@@ -634,13 +634,13 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
                   className={`px-2.5 py-1 rounded text-[11px] font-mono font-semibold border transition-colors cursor-pointer ${
                     active
                       ? opt.group === 'apex'
-                        ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                        ? 'bg-[#d99026]/25 border-[#d99026] text-[#e8c682]'
                         : opt.group === 'top'
-                        ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                        ? 'bg-[#5f7863]/25 border-[#6f8672] text-[#b6c9b4]'
                         : opt.group === 'bot'
-                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                        ? 'bg-[#5f7d43]/25 border-[#7c9e59] text-[#bfd9a0]'
                         : 'bg-slate-600/35 border-slate-300 text-white'
-                      : 'bg-[#0c1118] border-slate-800 text-slate-400 hover:text-slate-100 hover:border-slate-600'
+                      : 'bg-[#161a15] border-[#343b35] text-[#9a927d] hover:text-[#ede7d5] hover:border-[#5d685f]'
                   }`}
                 >
                   {opt.label}
@@ -654,23 +654,23 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
             {resolved.map(({ type, cfg, st }) => (
               <div
                 key={`${type}-${tierKey}`}
-                className="p-4 rounded-lg bg-[#171f2b] border border-slate-700/80 space-y-3"
+                className="p-4 rounded-[2px] bg-[#222822] border border-[#4c564e]/80 space-y-3"
               >
-                <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-800">
+                <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#343b35]">
                   <div className="flex items-center gap-2 min-w-0">
                     {renderIcon(type)}
                     <div className="min-w-0">
                       <div className="text-sm font-bold text-white truncate">{cfg.name}</div>
-                      <div className="text-[11px] font-mono text-amber-300 truncate">
+                      <div className="text-[11px] font-mono text-[#f0ad42] truncate">
                         {st.tierLabel} · {st.tierName}
                       </div>
                     </div>
                   </div>
                   <div className="text-right shrink-0 tabular-nums">
-                    <div className="text-xs font-mono font-bold text-emerald-300">
+                    <div className="text-xs font-mono font-bold text-[#9ec278]">
                       ${st.totalCost.toLocaleString()}
                     </div>
-                    <div className="text-[10px] text-slate-400 capitalize">
+                    <div className="text-[10px] text-[#9a927d] capitalize">
                       {cfg.placement} · Lim {cfg.limit}
                     </div>
                   </div>
@@ -680,19 +680,19 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
                 <div className="space-y-2.5 text-xs tabular-nums">
                   {[
                     { label: 'Damage', val: st.damage, max: maxDamage, disp: st.damage.toString(), color: 'bg-rose-400' },
-                    { label: 'Range', val: st.range, max: maxRange, disp: st.range.toFixed(1), color: 'bg-sky-400' },
-                    { label: 'Fire Rate', val: st.fireRate, max: maxFireRate, disp: `${st.fireRate.toFixed(2)}/s`, color: 'bg-amber-400' },
+                    { label: 'Range', val: st.range, max: maxRange, disp: st.range.toFixed(1), color: 'bg-[#7f9680]' },
+                    { label: 'Fire Rate', val: st.fireRate, max: maxFireRate, disp: `${st.fireRate.toFixed(2)}/s`, color: 'bg-[#f0ad42]' },
                     { label: 'Est. DPS', val: st.dps, max: maxDps, disp: st.dps.toLocaleString(), color: 'bg-emerald-400' },
-                    { label: 'Tower HP', val: st.maxHp, max: maxHp, disp: st.maxHp.toLocaleString(), color: 'bg-violet-400' },
+                    { label: 'Tower HP', val: st.maxHp, max: maxHp, disp: st.maxHp.toLocaleString(), color: 'bg-[#7c6848]' },
                   ].map((m) => (
                     <div key={m.label}>
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-slate-400">{m.label}</span>
-                        <span className={`font-mono font-semibold ${m.val > 0 && m.val === m.max ? 'text-white' : 'text-slate-200'}`}>
+                        <span className="text-[#9a927d]">{m.label}</span>
+                        <span className={`font-mono font-semibold ${m.val > 0 && m.val === m.max ? 'text-white' : 'text-[#dfd8c4]'}`}>
                           {m.disp}
                         </span>
                       </div>
-                      <div className="w-full h-1.5 bg-slate-900 rounded-sm overflow-hidden">
+                      <div className="w-full h-1.5 bg-[#1a1f19] rounded-sm overflow-hidden">
                         <div
                           className={`h-full ${m.color} transition-all duration-200`}
                           style={{ width: `${Math.min(100, (m.val / m.max) * 100)}%` }}
@@ -703,12 +703,12 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
                 </div>
 
                 {/* Detection tags */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80 text-[10px] font-mono">
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#343b35]/80 text-[10px] font-mono">
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
                       st.hidden
-                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
-                        : 'bg-slate-900 border-slate-700 text-slate-500'
+                        ? 'bg-[#5f7d43]/15 border-[#7c9e59]/50 text-[#9ec278]'
+                        : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868]'
                     }`}
                   >
                     <Eye className="w-3 h-3" />
@@ -717,20 +717,20 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
                       st.flying
-                        ? 'bg-sky-500/15 border-sky-400/50 text-sky-300'
-                        : 'bg-slate-900 border-slate-700 text-slate-500'
+                        ? 'bg-[#5f7863]/15 border-[#6f8672]/50 text-[#b6c9b4]'
+                        : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868]'
                     }`}
                   >
                     <Plane className="w-3 h-3" />
                     Flying {st.flying ? 'YES' : 'NO'}
                   </span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border bg-slate-900 border-slate-700 text-slate-300">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border bg-[#1a1f19] border-[#4c564e] text-[#c9c0a8]">
                     <Shield className="w-3 h-3" />
                     {cfg.limit} Max
                   </span>
                 </div>
 
-                <div className="text-[11px] text-slate-300 bg-[#0c1118] border border-slate-800/90 rounded px-2.5 py-1.5 leading-snug">
+                <div className="text-[11px] text-[#c9c0a8] bg-[#161a15] border border-[#343b35]/90 rounded px-2.5 py-1.5 leading-snug">
                   {st.note}
                 </div>
               </div>
@@ -738,13 +738,13 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
           </div>
 
           {/* All-Tier Quick Table for Slot 1 */}
-          <div className="rounded-lg bg-[#0c1118] border border-slate-800 overflow-hidden">
-            <div className="px-3.5 py-2 border-b border-slate-800 text-[11px] font-mono text-amber-300">
+          <div className="rounded-[2px] bg-[#161a15] border border-[#343b35] overflow-hidden">
+            <div className="px-3.5 py-2 border-b border-[#343b35] text-[11px] font-mono text-[#f0ad42]">
               Full Tier Breakdown · {TOWER_CONFIGS[selected[0]].name}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[11px] tabular-nums">
-                <thead className="bg-[#141c27] text-slate-400 font-mono">
+                <thead className="bg-[#141c27] text-[#9a927d] font-mono">
                   <tr>
                     <th className="px-3 py-1.5">Tier</th>
                     <th className="px-3 py-1.5">Name</th>
@@ -766,16 +766,16 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
                         key={opt.key}
                         onClick={() => setTierKey(opt.key)}
                         className={`cursor-pointer transition-colors ${
-                          tierKey === opt.key ? 'bg-amber-500/12 text-white' : 'hover:bg-slate-800/40 text-slate-300'
+                          tierKey === opt.key ? 'bg-[#d99026]/12 text-white' : 'hover:bg-[#282f28]/40 text-[#c9c0a8]'
                         }`}
                       >
-                        <td className="px-3 py-1.5 font-mono font-semibold text-amber-300">{row.tierLabel}</td>
+                        <td className="px-3 py-1.5 font-mono font-semibold text-[#f0ad42]">{row.tierLabel}</td>
                         <td className="px-3 py-1.5 truncate max-w-[160px]">{row.tierName}</td>
-                        <td className="px-3 py-1.5 font-mono text-emerald-300">${row.totalCost.toLocaleString()}</td>
+                        <td className="px-3 py-1.5 font-mono text-[#9ec278]">${row.totalCost.toLocaleString()}</td>
                         <td className="px-3 py-1.5 font-mono">{row.damage}</td>
                         <td className="px-3 py-1.5 font-mono">{row.range.toFixed(1)}</td>
                         <td className="px-3 py-1.5 font-mono">{row.fireRate.toFixed(2)}/s</td>
-                        <td className="px-3 py-1.5 font-mono text-sky-300">{row.dps.toLocaleString()}</td>
+                        <td className="px-3 py-1.5 font-mono text-[#b6c9b4]">{row.dps.toLocaleString()}</td>
                         <td className="px-3 py-1.5 font-mono">{row.maxHp.toLocaleString()}</td>
                       </tr>
                     );

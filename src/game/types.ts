@@ -1,3 +1,5 @@
+import type { MusicTrack } from './audio';
+
 export type MapId =
   | 'river_crossing'
   | 'desert_outpost'
@@ -737,7 +739,12 @@ export interface GameSnapshot {
   paused: boolean;
   muted: boolean;
   musicMuted: boolean;
-  musicTrack: 'command' | 'combat' | 'boss' | null;
+  musicTrack: MusicTrack | null;
+  musicVolume?: number;
+  sfxVolume?: number;
+  musicPreviewTrack?: MusicTrack | null;
+  musicLayer?: 'lobby' | 'build' | 'combat' | 'boss';
+  effectsQuality?: 'low' | 'high';
   counts: Record<TowerType, number>;
   selectedBuild: TowerType | null;
   selectedTower: TowerSnapshot | null;

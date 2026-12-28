@@ -31,25 +31,38 @@ export interface MotionSubject {
   cooldown: number;
   aimState: 'idle' | 'aiming' | 'ready';
   motionKick?: number;
+  upgradePop?: number;
 }
 
 export function applyTowerMotion(
   t: MotionSubject,
   rig: Pick<R6Rig, 'headPivot' | 'torsoPivot'> | undefined,
   time: number,
-  dt: number
+  dt: number,
+  lowQuality = false
 ): void {
-  // Recoil is set instantly by the weapon; follow it so the kick eases in and settles.
-  const kick = THREE.MathUtils.damp(t.motionKick ?? 0, t.recoil, 28, dt);
+  // Recoil is set instantly by the weapon; follow quickly on kick, settle slower on recovery.
+  const targetKick = t.recoil;
+  const currentKick = t.motionKick ?? 0;
+  const speed = targetKick > currentKick ? 34 : 11;
+  const kick = THREE.MathUtils.damp(currentKick, targetKick, speed, dt);
   t.motionKick = kick;
 
+  // Non-accumulating upgrade gear-change settle bounce
+  let pop = t.upgradePop ?? 0;
+  if (pop > 0) {
+    pop = Math.max(0, pop - dt * 2.4);
+    t.upgradePop = pop;
+  }
+  const popScale = pop > 0 ? Math.sin(pop * Math.PI) * 0.14 : 0;
+
   const squash = kick * (KICK[t.type] ?? 0);
-  const breathe = CREWED.has(t.type) ? Math.sin(time * 2.1 + t.id * 1.7) * 0.012 : 0;
+  const breathe = !lowQuality && CREWED.has(t.type) ? Math.sin(time * 2.0 + t.id * 1.73) * 0.012 : 0;
   const groupBreathe = rig ? 0 : breathe;
   t.group.scale.set(
-    1 + squash * 0.5 - groupBreathe * 0.4,
-    1 - squash + groupBreathe,
-    1 + squash * 0.5 - groupBreathe * 0.4
+    1 + squash * 0.5 - groupBreathe * 0.4 + popScale * 0.6,
+    1 - squash + groupBreathe + popScale,
+    1 + squash * 0.5 - groupBreathe * 0.4 + popScale * 0.6
   );
 
   if (!rig) return;
@@ -61,6 +74,6 @@ export function applyTowerMotion(
     7,
     dt
   );
-  const scanYaw = idle ? Math.sin(time * 0.7 + t.id * 2.3) * 0.45 : 0;
+  const scanYaw = idle && !lowQuality ? Math.sin(time * (0.6 + (t.id % 5) * 0.08) + t.id * 2.3) * 0.42 : 0;
   rig.headPivot.rotation.y = THREE.MathUtils.damp(rig.headPivot.rotation.y, scanYaw, idle ? 3.5 : 8, dt);
 }

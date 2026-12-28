@@ -1,20 +1,597 @@
-export type MusicTrack = 'command' | 'combat' | 'boss';
+export type MusicTrack =
+  | 'command'
+  | 'combat'
+  | 'boss'
+  | 'map_river_crossing'
+  | 'map_desert_outpost'
+  | 'map_military_base'
+  | 'map_desert_insurgent_base'
+  | 'map_harbor'
+  | 'map_scrapyard_yard'
+  | 'map_the_detour'
+  | 'boss_warlord'
+  | 'boss_leviathan'
+  | 'boss_overlord'
+  | 'event_nightmare'
+  | 'event_detour'
+  | 'event_mire'
+  | 'event_harbor'
+  | 'event_void_cave'
+  | 'seasonal_winter'
+  | 'seasonal_halloween'
+  | 'seasonal_lunar';
+
+export type MusicCategory = 'Lobby' | 'Maps' | 'Bosses' | 'Events' | 'Seasonal';
+
+export interface MusicTrackMeta {
+  id: MusicTrack;
+  title: string;
+  category: MusicCategory;
+  bpm: number;
+  mood: string;
+  keyLabel: string;
+}
+
+export const MUSIC_LIBRARY: MusicTrackMeta[] = [
+  { id: 'command', title: 'Forward Operating Base', category: 'Lobby', bpm: 86, mood: 'Grounded tactical march', keyLabel: 'D minor' },
+  { id: 'map_river_crossing', title: 'Bridgehead Watch', category: 'Maps', bpm: 102, mood: 'Steady river crossing', keyLabel: 'G minor' },
+  { id: 'map_desert_outpost', title: 'Red Dune Patrol', category: 'Maps', bpm: 108, mood: 'Arid tension', keyLabel: 'D Phrygian' },
+  { id: 'map_military_base', title: 'Iron Perimeter', category: 'Maps', bpm: 112, mood: 'Armored cadence', keyLabel: 'C minor' },
+  { id: 'map_desert_insurgent_base', title: 'Canyon Ambush', category: 'Maps', bpm: 116, mood: 'Driving percussion', keyLabel: 'E minor' },
+  { id: 'map_harbor', title: 'Cold Harbor', category: 'Maps', bpm: 98, mood: 'Naval horn swell', keyLabel: 'A minor' },
+  { id: 'map_scrapyard_yard', title: 'Salvage Yard', category: 'Maps', bpm: 110, mood: 'Metallic foundry pulse', keyLabel: 'F# minor' },
+  { id: 'map_the_detour', title: 'Ashfall Corridor', category: 'Maps', bpm: 122, mood: 'Urgent thermal siege', keyLabel: 'C Phrygian' },
+  { id: 'boss_warlord', title: 'Iron Warlord', category: 'Bosses', bpm: 128, mood: 'Heavy brass assault', keyLabel: 'C# minor' },
+  { id: 'boss_leviathan', title: 'Abyssal Dreadnought', category: 'Bosses', bpm: 118, mood: 'Deep naval horn terror', keyLabel: 'A minor' },
+  { id: 'boss_overlord', title: 'Overlord Protocol', category: 'Bosses', bpm: 136, mood: 'Relentless double-time', keyLabel: 'F minor' },
+  { id: 'event_nightmare', title: 'Nightmare Protocol', category: 'Events', bpm: 124, mood: 'Dread & field snare', keyLabel: 'D harmonic min' },
+  { id: 'event_detour', title: 'Thermal Breach', category: 'Events', bpm: 126, mood: 'Volcanic pressure', keyLabel: 'B Phrygian' },
+  { id: 'event_mire', title: 'Containment Mire', category: 'Events', bpm: 100, mood: 'Brooding bio-hazard', keyLabel: 'G minor' },
+  { id: 'event_harbor', title: 'Dockside Leviathan', category: 'Events', bpm: 114, mood: 'Stormy dock defense', keyLabel: 'A minor' },
+  { id: 'event_void_cave', title: 'Missing Cave Anomaly', category: 'Events', bpm: 92, mood: 'Hollow sonar pulse', keyLabel: 'Eb minor' },
+  { id: 'seasonal_winter', title: 'Winter Offensive', category: 'Seasonal', bpm: 104, mood: 'Crisp snow march', keyLabel: 'E minor' },
+  { id: 'seasonal_halloween', title: 'Halloween Night', category: 'Seasonal', bpm: 96, mood: 'Field bell & shadows', keyLabel: 'C minor' },
+  { id: 'seasonal_lunar', title: 'Lunar New Year', category: 'Seasonal', bpm: 116, mood: 'Taiko & celebration', keyLabel: 'G pentatonic' },
+];
+
+export const MUSIC_META_MAP: Record<MusicTrack, MusicTrackMeta> = Object.fromEntries(
+  MUSIC_LIBRARY.map((m) => [m.id, m])
+) as Record<MusicTrack, MusicTrackMeta>;
+
+// Legacy fallback labels
+MUSIC_META_MAP.combat = { id: 'combat', title: 'Field Engagement', category: 'Maps', bpm: 112, mood: 'Tactical combat', keyLabel: 'E minor' };
+MUSIC_META_MAP.boss = { id: 'boss', title: 'High-Value Threat', category: 'Bosses', bpm: 128, mood: 'Boss assault', keyLabel: 'C# minor' };
+
+type SongSection = 'intro' | 'verse' | 'build' | 'variation';
+
+interface TrackComposition {
+  stepMs: number;
+  /** Semitone root offset from C2 (65.41 Hz) or explicit Hz helper */
+  rootMidi: number;
+  /** Scale intervals in semitones */
+  scale: number[];
+  /** 16-step chord root degree per 16-step bar (length 4 bars for verse/build/var, 2 for intro) */
+  progVerse: number[];
+  progBuild: number[];
+  progVar: number[];
+  /** 16-step melody degrees (-1 = rest) for each section */
+  leadVerse: number[];
+  leadBuild: number[];
+  leadVar: number[];
+  /** 16-step counter-brass / ostinato degrees (-1 = rest) */
+  brassOst: number[];
+  /** 16-step snare hit intensity (0..1) */
+  snare: number[];
+  /** 16-step field kick / timpani hit intensity (0..1) */
+  kick: number[];
+  /** Radio chatter chance per bar boundary */
+  radioChance: number;
+  /** Lead waveform & filter */
+  leadWave: OscillatorType;
+  leadFilter: number;
+  /** Brass filter warmth */
+  brassFilter: number;
+  /** Percussion brightness & character */
+  percStyle: 'military' | 'naval' | 'industrial' | 'taiko' | 'spooky' | 'winter';
+  isBoss?: boolean;
+  isLobby?: boolean;
+}
+
+const NOTE_BASE_A4 = 440;
+function midiToHz(midi: number): number {
+  return NOTE_BASE_A4 * Math.pow(2, (midi - 69) / 12);
+}
+
+function degToHz(rootMidi: number, scale: number[], degree: number, octaveShift = 0): number {
+  const len = scale.length;
+  const wrapped = ((degree % len) + len) % len;
+  const oct = Math.floor(degree / len) + octaveShift;
+  return midiToHz(rootMidi + scale[wrapped] + oct * 12);
+}
+
+const MINOR = [0, 2, 3, 5, 7, 8, 10];
+const HARM_MIN = [0, 2, 3, 5, 7, 8, 11];
+const PHRYGIAN = [0, 1, 3, 5, 7, 8, 10];
+const DORIAN = [0, 2, 3, 5, 7, 9, 10];
+const PENT_MAJ = [0, 2, 4, 7, 9];
+
+const COMPOSITIONS: Record<MusicTrack, TrackComposition> = {
+  // ── Lobby: Forward Operating Base (D minor calm military readiness) ──────────
+  command: {
+    stepMs: 174, // ~86 BPM 16ths
+    rootMidi: 38, // D2
+    scale: MINOR,
+    progVerse: [0, 0, 5, 6],
+    progBuild: [0, 3, 5, 4],
+    progVar: [0, 6, 5, 4],
+    leadVerse: [4, -1, -1, -1, 5, -1, 4, -1, 2, -1, -1, -1, 3, -1, 1, -1],
+    leadBuild: [4, -1, 4, -1, 7, -1, 6, 5, 4, -1, 3, -1, 2, -1, 1, -1],
+    leadVar: [7, -1, 6, -1, 5, -1, 4, -1, 5, -1, 4, -1, 2, -1, 0, -1],
+    brassOst: [0, -1, -1, -1, -1, -1, 4, -1, 0, -1, -1, -1, 2, -1, -1, -1],
+    snare: [0, 0, 0, 0, 0.35, 0, 0, 0.15, 0, 0, 0, 0, 0.4, 0, 0.2, 0.18],
+    kick: [0.85, 0, 0, 0, 0, 0, 0.45, 0, 0.75, 0, 0, 0, 0, 0, 0.35, 0],
+    radioChance: 0.45,
+    leadWave: 'triangle',
+    leadFilter: 1350,
+    brassFilter: 720,
+    percStyle: 'military',
+    isLobby: true,
+  },
+  // ── Legacy fallback combat ─────────────────────────────────────────────────
+  combat: {
+    stepMs: 134,
+    rootMidi: 40, // E2
+    scale: MINOR,
+    progVerse: [0, 0, 5, 6],
+    progBuild: [0, 3, 4, 6],
+    progVar: [0, 5, 3, 4],
+    leadVerse: [0, -1, 2, -1, 4, -1, 3, 2, 4, -1, -1, 5, 4, -1, 2, -1],
+    leadBuild: [4, 4, -1, 5, 7, -1, 6, -1, 5, -1, 4, -1, 3, 2, 1, -1],
+    leadVar: [7, -1, 4, 5, 6, -1, 5, 4, 3, -1, 2, 4, 5, -1, 4, -1],
+    brassOst: [0, -1, 0, -1, 4, -1, 0, -1, 0, -1, 0, -1, 2, -1, 4, -1],
+    snare: [0, 0, 0.4, 0, 0.9, 0, 0.3, 0.25, 0, 0.2, 0.4, 0, 0.95, 0.25, 0.35, 0.4],
+    kick: [1, 0, 0, 0.6, 0, 0, 0.8, 0, 1, 0, 0, 0.5, 0, 0, 0.7, 0.35],
+    radioChance: 0.32,
+    leadWave: 'sawtooth',
+    leadFilter: 1550,
+    brassFilter: 920,
+    percStyle: 'military',
+  },
+  // ── Legacy fallback boss ───────────────────────────────────────────────────
+  boss: {
+    stepMs: 117,
+    rootMidi: 37, // C#2
+    scale: PHRYGIAN,
+    progVerse: [0, 1, 0, 6],
+    progBuild: [0, 1, 3, 2],
+    progVar: [0, 6, 1, 4],
+    leadVerse: [0, -1, 1, 0, 4, -1, 3, -1, 1, -1, 0, -1, 4, 3, 1, -1],
+    leadBuild: [7, 7, -1, 8, 7, -1, 5, 4, 3, -1, 4, -1, 1, -1, 0, -1],
+    leadVar: [4, 4, 5, 4, 3, -1, 1, -1, 0, 1, 3, 4, 5, -1, 4, -1],
+    brassOst: [0, 0, -1, 0, 1, -1, 0, -1, 0, 0, -1, 4, 3, -1, 1, -1],
+    snare: [0, 0.3, 0.5, 0.3, 1, 0, 0.45, 0.55, 0, 0.35, 0.6, 0.25, 1, 0.4, 0.7, 0.8],
+    kick: [1, 0, 0.7, 0, 0.9, 0.5, 0, 0.6, 1, 0, 0.75, 0, 0.95, 0.6, 0.5, 0],
+    radioChance: 0.25,
+    leadWave: 'sawtooth',
+    leadFilter: 1750,
+    brassFilter: 1080,
+    percStyle: 'industrial',
+    isBoss: true,
+  },
+  // ── Map 1: River Crossing (G minor — Bridgehead Watch) ─────────────────────
+  map_river_crossing: {
+    stepMs: 147, // 102 BPM
+    rootMidi: 43, // G2
+    scale: MINOR,
+    progVerse: [0, 5, 6, 4],
+    progBuild: [0, 3, 5, 6],
+    progVar: [0, 2, 5, 4],
+    leadVerse: [4, -1, 2, -1, 3, -1, 4, -1, 5, -1, 4, 2, 1, -1, -1, -1],
+    leadBuild: [4, -1, 5, -1, 6, -1, 7, -1, 5, 4, 3, -1, 2, -1, 4, -1],
+    leadVar: [7, -1, -1, 6, 5, -1, 4, -1, 3, -1, 4, 2, 1, -1, 0, -1],
+    brassOst: [0, -1, -1, 0, 4, -1, -1, -1, 0, -1, 2, -1, 4, -1, -1, -1],
+    snare: [0, 0, 0.32, 0, 0.85, 0, 0.25, 0.2, 0, 0.15, 0.38, 0, 0.9, 0, 0.4, 0.25],
+    kick: [0.95, 0, 0, 0.5, 0, 0, 0.75, 0, 0.9, 0, 0, 0.4, 0, 0.35, 0.7, 0],
+    radioChance: 0.35,
+    leadWave: 'triangle',
+    leadFilter: 1500,
+    brassFilter: 860,
+    percStyle: 'military',
+  },
+  // ── Map 2: Desert Outpost (D Dorian — Red Dune Patrol) ─────────────────────
+  map_desert_outpost: {
+    stepMs: 139, // 108 BPM
+    rootMidi: 38, // D2
+    scale: DORIAN,
+    progVerse: [0, 0, 3, 6],
+    progBuild: [0, 6, 3, 4],
+    progVar: [0, 1, 3, 0],
+    leadVerse: [0, -1, 4, -1, 3, 2, 0, -1, 4, -1, 5, 4, 2, -1, -1, -1],
+    leadBuild: [4, -1, 5, 6, 5, -1, 4, -1, 3, -1, 4, -1, 2, 1, 0, -1],
+    leadVar: [7, -1, 5, -1, 4, -1, 3, 4, 5, -1, 2, -1, 3, -1, 0, -1],
+    brassOst: [0, -1, 0, 0, -1, 4, -1, -1, 0, -1, 0, -1, 3, -1, 2, -1],
+    snare: [0, 0.2, 0.45, 0, 0.75, 0, 0.4, 0.25, 0, 0.25, 0.5, 0.2, 0.85, 0, 0.45, 0.3],
+    kick: [0.95, 0, 0, 0.65, 0, 0, 0.8, 0, 0.9, 0, 0.5, 0, 0, 0.4, 0.7, 0],
+    radioChance: 0.38,
+    leadWave: 'sawtooth',
+    leadFilter: 1380,
+    brassFilter: 790,
+    percStyle: 'military',
+  },
+  // ── Map 3: Military Base (C minor — Iron Perimeter) ────────────────────────
+  map_military_base: {
+    stepMs: 134, // 112 BPM
+    rootMidi: 36, // C2
+    scale: MINOR,
+    progVerse: [0, 4, 5, 3],
+    progBuild: [0, 5, 6, 4],
+    progVar: [0, 6, 4, 5],
+    leadVerse: [4, -1, 4, 5, 4, -1, 2, -1, 3, -1, 2, 1, 0, -1, 4, -1],
+    leadBuild: [0, -1, 2, 4, 5, -1, 4, -1, 6, -1, 5, 4, 3, -1, 4, -1],
+    leadVar: [7, -1, 7, 6, 5, -1, 4, -1, 4, 5, 6, -1, 5, -1, 4, -1],
+    brassOst: [0, -1, 0, -1, 0, -1, 4, -1, 0, -1, 0, -1, 3, -1, 4, -1],
+    snare: [0, 0.22, 0.45, 0.2, 0.95, 0, 0.35, 0.3, 0, 0.25, 0.5, 0.2, 1, 0.3, 0.55, 0.5],
+    kick: [1, 0, 0.4, 0, 0.85, 0, 0, 0.5, 1, 0, 0.4, 0, 0.85, 0, 0.6, 0],
+    radioChance: 0.4,
+    leadWave: 'sawtooth',
+    leadFilter: 1450,
+    brassFilter: 880,
+    percStyle: 'military',
+  },
+  // ── Map 4: Desert Insurgent Base (E minor — Canyon Ambush) ─────────────────
+  map_desert_insurgent_base: {
+    stepMs: 129, // 116 BPM
+    rootMidi: 40, // E2
+    scale: MINOR,
+    progVerse: [0, 6, 5, 4],
+    progBuild: [0, 3, 5, 6],
+    progVar: [0, 1, 5, 4],
+    leadVerse: [4, 4, -1, 2, 3, -1, 1, -1, 2, -1, 4, -1, 5, 4, 2, -1],
+    leadBuild: [4, -1, 5, -1, 7, -1, 6, 5, 4, -1, 3, 2, 4, -1, 5, -1],
+    leadVar: [7, 6, 5, -1, 4, -1, 2, -1, 3, -1, 5, 4, 2, -1, 0, -1],
+    brassOst: [0, 0, -1, 0, 2, -1, 4, -1, 0, 0, -1, 0, 5, -1, 4, -1],
+    snare: [0, 0, 0.5, 0.25, 0.9, 0, 0.4, 0.3, 0, 0.3, 0.55, 0, 0.95, 0.25, 0.5, 0.45],
+    kick: [1, 0, 0, 0.7, 0, 0, 0.8, 0.4, 1, 0, 0, 0.65, 0, 0, 0.85, 0],
+    radioChance: 0.3,
+    leadWave: 'sawtooth',
+    leadFilter: 1580,
+    brassFilter: 940,
+    percStyle: 'military',
+  },
+  // ── Map 5: Harbor (A minor — Cold Harbor) ──────────────────────────────────
+  map_harbor: {
+    stepMs: 153, // 98 BPM
+    rootMidi: 45, // A2
+    scale: MINOR,
+    progVerse: [0, 5, 3, 4],
+    progBuild: [0, 6, 5, 4],
+    progVar: [0, 2, 5, 6],
+    leadVerse: [0, -1, -1, 2, 4, -1, 3, -1, 2, -1, 1, -1, 0, -1, -1, -1],
+    leadBuild: [4, -1, 4, -1, 5, -1, 7, -1, 6, -1, 5, -1, 4, -1, 3, -1],
+    leadVar: [7, -1, 5, -1, 4, -1, 2, -1, 3, -1, 4, -1, 2, -1, 0, -1],
+    brassOst: [0, -1, -1, -1, 4, -1, -1, -1, 0, -1, -1, -1, 3, -1, 4, -1],
+    snare: [0, 0, 0, 0.25, 0.75, 0, 0, 0.2, 0, 0, 0.3, 0, 0.8, 0, 0.35, 0.25],
+    kick: [1, 0, 0, 0, 0.55, 0, 0.75, 0, 0.9, 0, 0, 0, 0.5, 0, 0.65, 0],
+    radioChance: 0.4,
+    leadWave: 'triangle',
+    leadFilter: 1280,
+    brassFilter: 740,
+    percStyle: 'naval',
+  },
+  // ── Map 6: Scrapyard (F# minor — Salvage Yard) ─────────────────────────────
+  map_scrapyard_yard: {
+    stepMs: 136, // 110 BPM
+    rootMidi: 42, // F#2
+    scale: MINOR,
+    progVerse: [0, 0, 3, 5],
+    progBuild: [0, 4, 5, 6],
+    progVar: [0, 6, 3, 4],
+    leadVerse: [0, -1, 0, 3, 4, -1, 2, -1, 0, -1, 4, -1, 5, -1, 4, -1],
+    leadBuild: [4, 4, -1, 3, 2, -1, 4, -1, 5, -1, 6, -1, 7, -1, 4, -1],
+    leadVar: [7, -1, 4, 3, 2, -1, 0, -1, 3, 4, 5, -1, 4, -1, 2, -1],
+    brassOst: [0, 0, -1, -1, 0, -1, 4, 0, 0, -1, -1, 0, 3, -1, 2, -1],
+    snare: [0, 0.15, 0.5, 0, 0.9, 0.2, 0.45, 0.2, 0, 0.25, 0.55, 0.15, 0.95, 0.3, 0.5, 0.35],
+    kick: [1, 0, 0.55, 0, 0.8, 0, 0, 0.6, 1, 0, 0.55, 0, 0.85, 0, 0.6, 0.4],
+    radioChance: 0.28,
+    leadWave: 'square',
+    leadFilter: 1120,
+    brassFilter: 760,
+    percStyle: 'industrial',
+  },
+  // ── Map 7: The Detour (C Phrygian — Ashfall Corridor) ──────────────────────
+  map_the_detour: {
+    stepMs: 123, // 122 BPM
+    rootMidi: 36, // C2
+    scale: PHRYGIAN,
+    progVerse: [0, 1, 0, 6],
+    progBuild: [0, 1, 4, 1],
+    progVar: [0, 3, 1, 0],
+    leadVerse: [0, -1, 1, -1, 4, 3, 1, -1, 0, -1, 1, 3, 4, -1, 1, -1],
+    leadBuild: [4, -1, 5, -1, 7, -1, 8, -1, 7, 5, 4, -1, 3, 1, 0, -1],
+    leadVar: [7, -1, 4, 5, 4, 3, 1, -1, 0, 1, 3, 4, 5, -1, 1, -1],
+    brassOst: [0, 0, -1, 1, 0, -1, 4, -1, 0, 0, -1, 1, 3, -1, 1, -1],
+    snare: [0, 0.25, 0.55, 0.2, 0.95, 0, 0.45, 0.4, 0, 0.3, 0.6, 0.25, 1, 0.35, 0.6, 0.55],
+    kick: [1, 0, 0.6, 0, 0.9, 0.4, 0, 0.55, 1, 0, 0.65, 0, 0.9, 0.45, 0.5, 0],
+    radioChance: 0.26,
+    leadWave: 'sawtooth',
+    leadFilter: 1520,
+    brassFilter: 980,
+    percStyle: 'industrial',
+  },
+  // ── Boss 1: Iron Warlord ───────────────────────────────────────────────────
+  boss_warlord: {
+    stepMs: 117, // 128 BPM
+    rootMidi: 37, // C#2
+    scale: PHRYGIAN,
+    progVerse: [0, 1, 0, 6],
+    progBuild: [0, 1, 3, 4],
+    progVar: [0, 6, 1, 4],
+    leadVerse: [0, -1, 1, 0, 4, -1, 3, -1, 1, -1, 0, -1, 4, 3, 1, -1],
+    leadBuild: [7, 7, -1, 8, 7, -1, 5, 4, 3, -1, 4, -1, 1, -1, 0, -1],
+    leadVar: [4, 4, 5, 4, 3, -1, 1, -1, 0, 1, 3, 4, 5, -1, 4, -1],
+    brassOst: [0, 0, -1, 0, 1, -1, 0, -1, 0, 0, -1, 4, 3, -1, 1, -1],
+    snare: [0, 0.3, 0.55, 0.3, 1, 0, 0.45, 0.55, 0, 0.35, 0.6, 0.25, 1, 0.4, 0.7, 0.8],
+    kick: [1, 0, 0.7, 0, 0.9, 0.5, 0, 0.6, 1, 0, 0.75, 0, 0.95, 0.6, 0.5, 0],
+    radioChance: 0.22,
+    leadWave: 'sawtooth',
+    leadFilter: 1750,
+    brassFilter: 1080,
+    percStyle: 'industrial',
+    isBoss: true,
+  },
+  // ── Boss 2: Abyssal Dreadnought (Leviathan) ────────────────────────────────
+  boss_leviathan: {
+    stepMs: 127, // 118 BPM
+    rootMidi: 33, // A1 deep naval
+    scale: HARM_MIN,
+    progVerse: [0, 5, 4, 0],
+    progBuild: [0, 3, 5, 4],
+    progVar: [0, 6, 5, 4],
+    leadVerse: [0, -1, -1, 4, 5, -1, 4, -1, 3, -1, 2, -1, 4, -1, 6, -1],
+    leadBuild: [4, -1, 5, -1, 7, -1, 6, 5, 4, -1, 3, -1, 6, -1, 7, -1],
+    leadVar: [7, -1, 6, -1, 5, -1, 4, -1, 3, -1, 2, 1, 4, -1, 0, -1],
+    brassOst: [0, -1, 0, -1, 4, -1, 0, -1, 5, -1, 4, -1, 4, -1, 0, -1],
+    snare: [0, 0, 0.45, 0.2, 0.9, 0, 0.4, 0.35, 0, 0.25, 0.5, 0.2, 1, 0.3, 0.6, 0.65],
+    kick: [1, 0, 0.55, 0, 0.95, 0, 0.5, 0.5, 1, 0, 0.6, 0, 0.95, 0, 0.7, 0.4],
+    radioChance: 0.24,
+    leadWave: 'sawtooth',
+    leadFilter: 1320,
+    brassFilter: 760,
+    percStyle: 'naval',
+    isBoss: true,
+  },
+  // ── Boss 3: Overlord Protocol (Globex / Nightmare Finale) ──────────────────
+  boss_overlord: {
+    stepMs: 110, // 136 BPM
+    rootMidi: 41, // F2
+    scale: HARM_MIN,
+    progVerse: [0, 0, 5, 4],
+    progBuild: [0, 3, 6, 4],
+    progVar: [0, 5, 6, 4],
+    leadVerse: [0, 0, 4, -1, 5, 4, 3, -1, 2, -1, 4, -1, 6, -1, 4, -1],
+    leadBuild: [7, -1, 6, -1, 5, 4, 3, -1, 4, 5, 6, -1, 7, -1, 6, -1],
+    leadVar: [7, 7, 5, 4, 6, -1, 4, 3, 2, 3, 4, 5, 6, -1, 7, -1],
+    brassOst: [0, 0, 4, 0, 0, 0, 5, 4, 0, 0, 3, 0, 4, 4, 6, -1],
+    snare: [0.3, 0.25, 0.6, 0.3, 1, 0.25, 0.55, 0.45, 0.3, 0.35, 0.65, 0.3, 1, 0.45, 0.75, 0.85],
+    kick: [1, 0.5, 0, 0.7, 0.9, 0.5, 0, 0.7, 1, 0.5, 0.6, 0, 1, 0.6, 0.8, 0.45],
+    radioChance: 0.2,
+    leadWave: 'sawtooth',
+    leadFilter: 1850,
+    brassFilter: 1150,
+    percStyle: 'industrial',
+    isBoss: true,
+  },
+  // ── Event: Nightmare Protocol ──────────────────────────────────────────────
+  event_nightmare: {
+    stepMs: 121, // 124 BPM
+    rootMidi: 38, // D2
+    scale: HARM_MIN,
+    progVerse: [0, 5, 4, 0],
+    progBuild: [0, 1, 5, 4],
+    progVar: [0, 6, 4, 5],
+    leadVerse: [4, -1, 3, 2, 4, -1, 6, -1, 5, -1, 4, -1, 6, -1, 4, -1],
+    leadBuild: [7, -1, 6, -1, 5, -1, 4, 3, 2, -1, 3, -1, 4, 5, 6, -1],
+    leadVar: [7, -1, 4, -1, 6, -1, 5, -1, 4, 3, 2, -1, 4, -1, 0, -1],
+    brassOst: [0, 0, -1, 4, 5, -1, 4, -1, 0, -1, 0, -1, 6, -1, 4, -1],
+    snare: [0, 0.25, 0.55, 0.2, 0.95, 0, 0.45, 0.35, 0, 0.3, 0.6, 0.25, 1, 0.35, 0.6, 0.7],
+    kick: [1, 0, 0.55, 0, 0.9, 0.45, 0, 0.55, 1, 0, 0.6, 0, 0.95, 0.5, 0.6, 0],
+    radioChance: 0.3,
+    leadWave: 'sawtooth',
+    leadFilter: 1450,
+    brassFilter: 880,
+    percStyle: 'spooky',
+  },
+  // ── Event: Thermal Breach (The Detour) ─────────────────────────────────────
+  event_detour: {
+    stepMs: 119, // 126 BPM
+    rootMidi: 35, // B1
+    scale: PHRYGIAN,
+    progVerse: [0, 1, 0, 4],
+    progBuild: [0, 3, 1, 4],
+    progVar: [0, 6, 1, 0],
+    leadVerse: [0, -1, 1, 3, 4, -1, 1, -1, 5, -1, 4, 3, 1, -1, 0, -1],
+    leadBuild: [4, -1, 5, -1, 7, 5, 4, -1, 3, -1, 1, 3, 4, -1, 5, -1],
+    leadVar: [7, -1, 5, 4, 3, -1, 1, -1, 4, -1, 3, 1, 0, -1, 1, -1],
+    brassOst: [0, 0, -1, 1, 0, 0, -1, 4, 0, -1, 1, -1, 3, -1, 1, -1],
+    snare: [0, 0.25, 0.5, 0.25, 0.95, 0, 0.4, 0.45, 0, 0.3, 0.6, 0.25, 1, 0.35, 0.65, 0.55],
+    kick: [1, 0, 0.6, 0, 0.9, 0.5, 0, 0.55, 1, 0, 0.65, 0, 0.95, 0.5, 0.65, 0],
+    radioChance: 0.28,
+    leadWave: 'sawtooth',
+    leadFilter: 1580,
+    brassFilter: 960,
+    percStyle: 'industrial',
+  },
+  // ── Event: Containment Mire ────────────────────────────────────────────────
+  event_mire: {
+    stepMs: 150, // 100 BPM
+    rootMidi: 43, // G2
+    scale: MINOR,
+    progVerse: [0, 0, 5, 3],
+    progBuild: [0, 1, 5, 4],
+    progVar: [0, 6, 5, 4],
+    leadVerse: [0, -1, -1, 3, 2, -1, 1, -1, 4, -1, -1, 2, 1, -1, -1, -1],
+    leadBuild: [2, -1, 3, -1, 4, -1, 5, -1, 4, -1, 2, -1, 1, -1, 4, -1],
+    leadVar: [4, -1, 2, -1, 5, -1, 4, -1, 3, -1, 1, -1, 2, -1, 0, -1],
+    brassOst: [0, -1, -1, -1, 3, -1, -1, -1, 0, -1, -1, 2, 5, -1, 4, -1],
+    snare: [0, 0, 0.3, 0, 0.72, 0, 0.25, 0.2, 0, 0.15, 0.35, 0, 0.78, 0, 0.4, 0.25],
+    kick: [0.95, 0, 0, 0.45, 0, 0, 0.7, 0, 0.9, 0, 0, 0.45, 0, 0.3, 0.65, 0],
+    radioChance: 0.34,
+    leadWave: 'triangle',
+    leadFilter: 1180,
+    brassFilter: 660,
+    percStyle: 'spooky',
+  },
+  // ── Event: Dockside Leviathan (Harbor) ─────────────────────────────────────
+  event_harbor: {
+    stepMs: 132, // 114 BPM
+    rootMidi: 45, // A2
+    scale: MINOR,
+    progVerse: [0, 5, 6, 4],
+    progBuild: [0, 3, 5, 4],
+    progVar: [0, 6, 3, 4],
+    leadVerse: [4, -1, 2, 4, 5, -1, 4, -1, 3, -1, 2, -1, 0, -1, 4, -1],
+    leadBuild: [4, -1, 5, -1, 7, -1, 6, 5, 4, -1, 5, -1, 6, -1, 4, -1],
+    leadVar: [7, -1, 5, -1, 4, -1, 2, -1, 5, -1, 4, 2, 3, -1, 0, -1],
+    brassOst: [0, -1, 0, -1, 4, -1, -1, 0, 5, -1, 4, -1, 3, -1, 4, -1],
+    snare: [0, 0, 0.4, 0.2, 0.9, 0, 0.35, 0.25, 0, 0.2, 0.45, 0, 0.95, 0.2, 0.5, 0.4],
+    kick: [1, 0, 0.45, 0, 0.85, 0, 0.6, 0, 1, 0, 0.45, 0, 0.85, 0, 0.7, 0],
+    radioChance: 0.32,
+    leadWave: 'sawtooth',
+    leadFilter: 1420,
+    brassFilter: 840,
+    percStyle: 'naval',
+  },
+  // ── Event: Missing Cave Anomaly ────────────────────────────────────────────
+  event_void_cave: {
+    stepMs: 163, // 92 BPM
+    rootMidi: 39, // Eb2
+    scale: HARM_MIN,
+    progVerse: [0, 0, 5, 6],
+    progBuild: [0, 3, 5, 4],
+    progVar: [0, 4, 5, 6],
+    leadVerse: [4, -1, -1, -1, 6, -1, -1, 4, 2, -1, -1, -1, 3, -1, 1, -1],
+    leadBuild: [4, -1, 5, -1, 6, -1, -1, 5, 4, -1, 3, -1, 2, -1, 6, -1],
+    leadVar: [7, -1, -1, 6, 4, -1, -1, 2, 3, -1, 4, -1, 6, -1, 0, -1],
+    brassOst: [0, -1, -1, -1, -1, -1, 4, -1, 0, -1, -1, -1, 5, -1, -1, -1],
+    snare: [0, 0, 0, 0, 0.4, 0, 0, 0.15, 0, 0, 0.25, 0, 0.45, 0, 0.25, 0.2],
+    kick: [0.9, 0, 0, 0, 0, 0, 0.5, 0, 0.85, 0, 0, 0, 0, 0, 0.45, 0],
+    radioChance: 0.5,
+    leadWave: 'sine',
+    leadFilter: 1600,
+    brassFilter: 640,
+    percStyle: 'spooky',
+  },
+  // ── Seasonal: Winter Offensive ─────────────────────────────────────────────
+  seasonal_winter: {
+    stepMs: 144, // 104 BPM
+    rootMidi: 40, // E2
+    scale: MINOR,
+    progVerse: [0, 5, 3, 4],
+    progBuild: [0, 6, 5, 4],
+    progVar: [0, 2, 5, 4],
+    leadVerse: [7, -1, 4, -1, 5, -1, 4, 2, 3, -1, 2, -1, 4, -1, -1, -1],
+    leadBuild: [4, -1, 5, 6, 7, -1, 6, 5, 4, -1, 3, -1, 2, -1, 4, -1],
+    leadVar: [7, -1, 6, 5, 4, -1, 2, -1, 3, -1, 5, 4, 2, -1, 0, -1],
+    brassOst: [0, -1, 4, -1, 0, -1, 2, -1, 0, -1, 4, -1, 3, -1, 4, -1],
+    snare: [0, 0.18, 0.4, 0.18, 0.8, 0, 0.35, 0.22, 0, 0.18, 0.4, 0.18, 0.85, 0, 0.45, 0.35],
+    kick: [0.95, 0, 0, 0.45, 0, 0, 0.7, 0, 0.9, 0, 0, 0.45, 0, 0.3, 0.65, 0],
+    radioChance: 0.25,
+    leadWave: 'triangle',
+    leadFilter: 2200,
+    brassFilter: 920,
+    percStyle: 'winter',
+  },
+  // ── Seasonal: Halloween Night ──────────────────────────────────────────────
+  seasonal_halloween: {
+    stepMs: 156, // 96 BPM
+    rootMidi: 36, // C2
+    scale: HARM_MIN,
+    progVerse: [0, 1, 5, 4],
+    progBuild: [0, 6, 4, 0],
+    progVar: [0, 3, 5, 4],
+    leadVerse: [0, -1, 2, -1, 4, -1, 6, -1, 5, -1, 4, -1, 1, -1, 0, -1],
+    leadBuild: [4, -1, 6, -1, 7, -1, 6, -1, 5, 4, 3, -1, 2, -1, 6, -1],
+    leadVar: [7, -1, 4, -1, 6, -1, 3, -1, 2, -1, 4, -1, 1, -1, 0, -1],
+    brassOst: [0, -1, -1, 4, 6, -1, -1, -1, 0, -1, -1, 2, 4, -1, -1, -1],
+    snare: [0, 0, 0.28, 0, 0.65, 0, 0.22, 0.18, 0, 0.15, 0.32, 0, 0.7, 0, 0.35, 0.25],
+    kick: [0.9, 0, 0, 0.5, 0, 0, 0.7, 0, 0.85, 0, 0, 0.45, 0, 0.3, 0.6, 0],
+    radioChance: 0.18,
+    leadWave: 'triangle',
+    leadFilter: 1550,
+    brassFilter: 720,
+    percStyle: 'spooky',
+  },
+  // ── Seasonal: Lunar New Year ───────────────────────────────────────────────
+  seasonal_lunar: {
+    stepMs: 129, // 116 BPM
+    rootMidi: 43, // G2
+    scale: PENT_MAJ,
+    progVerse: [0, 3, 2, 0],
+    progBuild: [0, 2, 4, 3],
+    progVar: [0, 4, 3, 2],
+    leadVerse: [0, -1, 2, 3, 4, -1, 3, -1, 2, -1, 4, -1, 5, -1, 4, -1],
+    leadBuild: [4, -1, 5, -1, 7, -1, 6, 5, 4, -1, 3, 2, 4, -1, 5, -1],
+    leadVar: [7, -1, 5, 4, 3, -1, 4, -1, 5, -1, 4, 2, 3, -1, 0, -1],
+    brassOst: [0, -1, 0, -1, 2, -1, 3, -1, 0, -1, 2, -1, 4, -1, 3, -1],
+    snare: [0, 0, 0.55, 0, 0.8, 0, 0.4, 0.3, 0, 0.3, 0.55, 0, 0.85, 0.25, 0.5, 0.45],
+    kick: [1, 0, 0, 0.7, 0, 0.5, 0.8, 0, 1, 0, 0.5, 0, 0.85, 0, 0.65, 0.4],
+    radioChance: 0.08,
+    leadWave: 'triangle',
+    leadFilter: 2400,
+    brassFilter: 1050,
+    percStyle: 'taiko',
+  },
+};
+
+const MUSIC_VOL_KEY = 'vanguard_music_vol';
+const SFX_VOL_KEY = 'vanguard_sfx_vol';
+
+function loadVol(key: string, fallback: number): number {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    const n = Number(raw);
+    if (Number.isFinite(n)) return Math.max(0, Math.min(1, n));
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+function saveVol(key: string, val: number) {
+  try {
+    window.localStorage.setItem(key, String(Math.round(val * 100) / 100));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
   public muted = false;
   public musicMuted = false;
+  public musicVolume = loadVol(MUSIC_VOL_KEY, 0.65);
+  public sfxVolume = loadVol(SFX_VOL_KEY, 0.8);
+  private combatIntensity = false;
+  private previewTrackId: MusicTrack | null = null;
+  private currentTrack: MusicTrack | null = null;
   private lastShotTime = 0;
   private lastFlameTime = 0;
   private musicTimer: number | null = null;
   private musicStep = 0;
-  private currentTrack: MusicTrack | null = null;
-  private musicGain: GainNode | null = null;
+
+  private masterMusicGain: GainNode | null = null;
+  private buildLayerGain: GainNode | null = null;
+  private combatLayerGain: GainNode | null = null;
+  private sfxBusGain: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
@@ -24,16 +601,117 @@ export class GameAudio {
     return this.ctx;
   }
 
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (!this.noiseBuf || this.noiseBuf.sampleRate !== ctx.sampleRate) {
+      const len = ctx.sampleRate;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      this.noiseBuf = buf;
+    }
+    return this.noiseBuf;
+  }
+
+  private getSfxBus(ctx: AudioContext): GainNode {
+    if (!this.sfxBusGain || this.sfxBusGain.context !== ctx) {
+      this.sfxBusGain = ctx.createGain();
+      this.sfxBusGain.gain.value = this.muted ? 0 : this.sfxVolume;
+      this.sfxBusGain.connect(ctx.destination);
+    }
+    return this.sfxBusGain;
+  }
+
+  private ensureMusicBuses(ctx: AudioContext): {
+    master: GainNode;
+    build: GainNode;
+    combat: GainNode;
+  } {
+    if (!this.masterMusicGain || this.masterMusicGain.context !== ctx) {
+      const master = ctx.createGain();
+      master.gain.value = this.muted || this.musicMuted ? 0 : this.musicVolume * 0.34;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3400;
+      master.connect(lp);
+      lp.connect(ctx.destination);
+
+      const build = ctx.createGain();
+      build.gain.value = 1.0;
+      build.connect(master);
+
+      const combat = ctx.createGain();
+      combat.gain.value = this.combatIntensity ? 1.0 : 0.2;
+      combat.connect(master);
+
+      this.masterMusicGain = master;
+      this.buildLayerGain = build;
+      this.combatLayerGain = combat;
+    }
+    return {
+      master: this.masterMusicGain,
+      build: this.buildLayerGain!,
+      combat: this.combatLayerGain!,
+    };
+  }
+
   public unlock() {
     this.ensureContext();
-    if (this.currentTrack && !this.musicMuted && this.musicTimer === null) {
+    const active = this.previewTrackId ?? this.currentTrack;
+    if (active && !this.musicMuted && !this.muted && this.musicTimer === null) {
       this.startMusicLoop();
     }
   }
 
+  public getActiveTrack(): MusicTrack | null {
+    return this.previewTrackId ?? this.currentTrack;
+  }
+
+  public getPreviewTrack(): MusicTrack | null {
+    return this.previewTrackId;
+  }
+
+  public setMusicVolume(vol: number) {
+    this.musicVolume = Math.max(0, Math.min(1, vol));
+    saveVol(MUSIC_VOL_KEY, this.musicVolume);
+    if (this.masterMusicGain && this.ctx) {
+      this.masterMusicGain.gain.setTargetAtTime(
+        this.muted || this.musicMuted ? 0 : this.musicVolume * 0.34,
+        this.ctx.currentTime,
+        0.05
+      );
+    }
+  }
+
+  public setSfxVolume(vol: number) {
+    this.sfxVolume = Math.max(0, Math.min(1, vol));
+    saveVol(SFX_VOL_KEY, this.sfxVolume);
+    if (this.sfxBusGain && this.ctx) {
+      this.sfxBusGain.gain.setTargetAtTime(
+        this.muted ? 0 : this.sfxVolume,
+        this.ctx.currentTime,
+        0.04
+      );
+    }
+  }
+
+  public setCombatIntensity(isCombat: boolean) {
+    if (this.combatIntensity === isCombat) return;
+    this.combatIntensity = isCombat;
+    if (this.ctx && this.buildLayerGain && this.combatLayerGain) {
+      const now = this.ctx.currentTime;
+      const targetCombat = this.previewTrackId ? 1.0 : isCombat ? 1.0 : 0.14;
+      const targetBuild = this.previewTrackId ? 0.9 : isCombat ? 0.85 : 1.0;
+      this.combatLayerGain.gain.setTargetAtTime(targetCombat, now, 0.35);
+      this.buildLayerGain.gain.setTargetAtTime(targetBuild, now, 0.35);
+    }
+  }
+
   public setMusicTrack(track: MusicTrack | null) {
-    if (this.currentTrack === track && (this.musicTimer !== null || this.musicMuted || this.muted)) return;
+    if (this.currentTrack === track && (this.musicTimer !== null || this.musicMuted || this.muted || this.previewTrackId)) {
+      return;
+    }
     this.currentTrack = track;
+    if (this.previewTrackId) return; // keep preview playing until stopped
     this.musicStep = 0;
     if (!track || this.musicMuted || this.muted) {
       this.stopMusicLoop();
@@ -42,12 +720,52 @@ export class GameAudio {
     this.startMusicLoop();
   }
 
+  public previewTrack(track: MusicTrack) {
+    this.previewTrackId = track;
+    this.musicMuted = false;
+    this.muted = false;
+    this.ensureContext();
+    this.musicStep = 0;
+    if (this.ctx) {
+      const { master, build, combat } = this.ensureMusicBuses(this.ctx);
+      const now = this.ctx.currentTime;
+      master.gain.setTargetAtTime(this.musicVolume * 0.34, now, 0.06);
+      build.gain.setTargetAtTime(0.92, now, 0.08);
+      combat.gain.setTargetAtTime(1.0, now, 0.08);
+    }
+    this.startMusicLoop();
+  }
+
+  public stopPreview() {
+    if (!this.previewTrackId) return;
+    this.previewTrackId = null;
+    this.musicStep = 0;
+    if (this.ctx && this.buildLayerGain && this.combatLayerGain) {
+      const now = this.ctx.currentTime;
+      this.combatLayerGain.gain.setTargetAtTime(this.combatIntensity ? 1.0 : 0.14, now, 0.2);
+      this.buildLayerGain.gain.setTargetAtTime(this.combatIntensity ? 0.85 : 1.0, now, 0.2);
+    }
+    if (this.currentTrack && !this.musicMuted && !this.muted) {
+      this.startMusicLoop();
+    } else {
+      this.stopMusicLoop();
+    }
+  }
+
   public setMusicMuted(muted: boolean) {
     this.musicMuted = muted;
     if (muted) {
+      this.previewTrackId = null;
       this.stopMusicLoop();
-    } else if (!this.muted && this.currentTrack) {
+    } else if (!this.muted && (this.previewTrackId ?? this.currentTrack)) {
       this.startMusicLoop();
+    }
+    if (this.masterMusicGain && this.ctx) {
+      this.masterMusicGain.gain.setTargetAtTime(
+        this.muted || this.musicMuted ? 0 : this.musicVolume * 0.34,
+        this.ctx.currentTime,
+        0.05
+      );
     }
   }
 
@@ -66,28 +784,17 @@ export class GameAudio {
     this.ctx = null;
   }
 
-  private getMusicBus(ctx: AudioContext): GainNode {
-    if (!this.musicGain || this.musicGain.context !== ctx) {
-      this.musicGain = ctx.createGain();
-      this.musicGain.gain.value = 0.22;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 2400;
-      this.musicGain.connect(lp);
-      lp.connect(ctx.destination);
-    }
-    return this.musicGain;
-  }
-
   private startMusicLoop() {
     this.stopMusicLoop();
-    if (!this.currentTrack || this.musicMuted || this.muted) return;
-    const stepMs = this.currentTrack === 'boss' ? 145 : this.currentTrack === 'combat' ? 180 : 280;
+    const active = this.previewTrackId ?? this.currentTrack;
+    if (!active || this.musicMuted || this.muted) return;
+    const comp = COMPOSITIONS[active] ?? COMPOSITIONS.command;
     this.musicTimer = window.setInterval(() => {
-      if (this.muted || this.musicMuted || !this.currentTrack) return;
-      if (!this.ctx || this.ctx.state !== 'running') return;
-      this.playMusicStep(this.ctx, this.currentTrack, this.musicStep++);
-    }, stepMs);
+      if (this.muted || this.musicMuted) return;
+      const track = this.previewTrackId ?? this.currentTrack;
+      if (!track || !this.ctx || this.ctx.state !== 'running') return;
+      this.playMusicStep(this.ctx, track, this.musicStep++);
+    }, comp.stepMs);
   }
 
   private playSynthNote(
@@ -97,7 +804,9 @@ export class GameAudio {
     dur: number,
     type: OscillatorType,
     vol: number,
-    filterHz = 1800
+    filterHz = 1800,
+    attack = 0.015,
+    detune = 0
   ) {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -105,82 +814,403 @@ export class GameAudio {
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
+    if (detune) osc.detune.setValueAtTime(detune, now);
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(filterHz, now);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+    gain.gain.linearRampToValueAtTime(vol, now + attack);
     gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(dest);
     osc.start(now);
-    osc.stop(now + dur + 0.02);
+    osc.stop(now + dur + 0.03);
+  }
+
+  private playBrassNote(ctx: AudioContext, dest: AudioNode, freq: number, dur: number, vol: number, filterHz: number) {
+    const now = ctx.currentTime;
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc2.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(freq, now);
+    osc2.frequency.setValueAtTime(freq, now);
+    osc1.detune.value = -5;
+    osc2.detune.value = 5;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.max(180, filterHz * 0.45), now);
+    filter.frequency.exponentialRampToValueAtTime(filterHz, now + Math.min(0.09, dur * 0.35));
+    filter.frequency.exponentialRampToValueAtTime(Math.max(180, filterHz * 0.55), now + dur);
+    filter.Q.value = 1.2;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(vol, now + Math.min(0.045, dur * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+    gain.connect(dest);
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + dur + 0.04);
+    osc2.stop(now + dur + 0.04);
+  }
+
+  private playFieldSnare(ctx: AudioContext, dest: AudioNode, intensity: number, style: TrackComposition['percStyle']) {
+    const now = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = style === 'winter' ? 3200 : style === 'industrial' ? 1400 : style === 'taiko' ? 900 : 1950;
+    bp.Q.value = style === 'winter' ? 1.5 : 0.9;
+    const ng = ctx.createGain();
+    const dur = style === 'taiko' ? 0.14 : style === 'winter' ? 0.055 : 0.085;
+    ng.gain.setValueAtTime(intensity * (style === 'winter' ? 0.11 : 0.16), now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(dest);
+    noise.start(now, Math.random() * 0.5, dur + 0.02);
+
+    // Drum shell body tone
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    const bodyHz = style === 'taiko' ? 125 : style === 'industrial' ? 150 : 195;
+    osc.frequency.setValueAtTime(bodyHz, now);
+    osc.frequency.exponentialRampToValueAtTime(bodyHz * 0.55, now + 0.06);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(intensity * 0.12, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    osc.connect(og);
+    og.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.085);
+  }
+
+  private playFieldKick(ctx: AudioContext, dest: AudioNode, intensity: number, style: TrackComposition['percStyle']) {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const startHz = style === 'taiko' ? 135 : style === 'naval' ? 95 : 120;
+    const endHz = style === 'naval' ? 36 : 42;
+    osc.frequency.setValueAtTime(startHz, now);
+    osc.frequency.exponentialRampToValueAtTime(endHz, now + (style === 'taiko' ? 0.24 : 0.16));
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(intensity * 0.3, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (style === 'taiko' ? 0.28 : 0.19));
+    osc.connect(g);
+    g.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  }
+
+  private playRadioTexture(ctx: AudioContext, dest: AudioNode) {
+    const now = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1450, now);
+    bp.frequency.setValueAtTime(1950, now + 0.09);
+    bp.frequency.setValueAtTime(1250, now + 0.18);
+    bp.Q.value = 3.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.032, now + 0.02);
+    g.gain.setValueAtTime(0.028, now + 0.11);
+    g.gain.setValueAtTime(0.006, now + 0.14);
+    g.gain.setValueAtTime(0.025, now + 0.19);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    noise.connect(bp);
+    bp.connect(g);
+    g.connect(dest);
+    noise.start(now, Math.random() * 0.4, 0.3);
   }
 
   private playMusicStep(ctx: AudioContext, track: MusicTrack, step: number) {
-    const bus = this.getMusicBus(ctx);
+    const comp = COMPOSITIONS[track] ?? COMPOSITIONS.command;
+    const { build, combat } = this.ensureMusicBuses(ctx);
+    const bar = Math.floor(step / 16);
     const barStep = step % 16;
 
-    if (track === 'command') {
-      // Tactical ambient Command Center theme (D minor atmospheric pulse)
-      const bass = [73.42, 0, 0, 0, 73.42, 0, 0, 0, 58.27, 0, 0, 0, 65.41, 0, 0, 0];
-      const arp = [293.66, 0, 349.23, 0, 440.0, 0, 349.23, 0, 233.08, 0, 349.23, 0, 261.63, 0, 392.0, 0];
-      const padStep = step % 32 === 0 || step % 32 === 16;
-      if (bass[barStep] > 0) this.playSynthNote(ctx, bus, bass[barStep], 0.65, 'triangle', 0.24, 420);
-      if (arp[barStep] > 0) this.playSynthNote(ctx, bus, arp[barStep], 0.34, 'sine', 0.11, 1400);
-      if (padStep) {
-        const chord = step % 32 === 0 ? [146.83, 220.0, 261.63] : [116.54, 174.61, 220.0];
-        chord.forEach((f) => this.playSynthNote(ctx, bus, f, 2.8, 'sine', 0.055, 650));
-      }
-      return;
+    // Song form cycle: 14 bars = Intro (2) → Verse (4) → Build (4) → Variation (4)
+    const formBar = bar % 14;
+    let section: SongSection = 'intro';
+    let secBar = 0;
+    if (formBar < 2) {
+      section = 'intro';
+      secBar = formBar;
+    } else if (formBar < 6) {
+      section = 'verse';
+      secBar = formBar - 2;
+    } else if (formBar < 10) {
+      section = 'build';
+      secBar = formBar - 6;
+    } else {
+      section = 'variation';
+      secBar = formBar - 10;
     }
 
-    if (track === 'combat') {
-      // Driving tactical percussion + frontier bassline (E minor groove)
-      const bass = [82.41, 0, 82.41, 0, 98.0, 0, 82.41, 0, 73.42, 0, 73.42, 0, 65.41, 0, 73.42, 0];
-      const lead = [0, 0, 329.63, 0, 392.0, 0, 440.0, 392.0, 0, 0, 293.66, 0, 329.63, 0, 246.94, 0];
-      if (bass[barStep] > 0) this.playSynthNote(ctx, bus, bass[barStep], 0.22, 'sawtooth', 0.16, 480);
-      if (lead[barStep] > 0) this.playSynthNote(ctx, bus, lead[barStep], 0.19, 'triangle', 0.11, 1800);
-      if (barStep % 4 === 0) this.playSynthNote(ctx, bus, 92, 0.12, 'sine', 0.22, 220);
-      if (barStep % 2 === 1) {
-        // Subtle crisp hi-hat tick
-        const now = ctx.currentTime;
-        const len = Math.floor(ctx.sampleRate * 0.025);
-        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.3));
-        const ns = ctx.createBufferSource();
-        ns.buffer = buf;
-        const hp = ctx.createBiquadFilter();
-        hp.type = 'highpass';
-        hp.frequency.value = 5200;
-        const ng = ctx.createGain();
-        ng.gain.setValueAtTime(0.06, now);
-        ng.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
-        ns.connect(hp);
-        hp.connect(ng);
-        ng.connect(bus);
-        ns.start(now);
+    const prog =
+      section === 'build' ? comp.progBuild : section === 'variation' ? comp.progVar : comp.progVerse;
+    const chordDeg = prog[secBar % prog.length];
+    const barDur = (comp.stepMs * 16) / 1000;
+    const stepDur = comp.stepMs / 1000;
+
+    // Subtle radio chatter squelch texture at selected bar transitions
+    if (barStep === 0 && (secBar === 0 || Math.random() < comp.radioChance)) {
+      if (Math.random() < 0.72) {
+        this.playRadioTexture(ctx, build);
       }
-      return;
     }
 
-    // Boss Theme: urgent heavy industrial synth (C# minor / Phrygian tension)
-    const bossBass = [69.3, 69.3, 0, 73.42, 69.3, 0, 82.41, 0, 61.74, 61.74, 0, 69.3, 61.74, 0, 55.0, 0];
-    const bossStab = [277.18, 0, 0, 293.66, 0, 0, 329.63, 0, 246.94, 0, 0, 277.18, 0, 220.0, 0, 0];
-    if (bossBass[barStep] > 0) this.playSynthNote(ctx, bus, bossBass[barStep], 0.16, 'sawtooth', 0.22, 620);
-    if (bossStab[barStep] > 0) this.playSynthNote(ctx, bus, bossStab[barStep], 0.2, 'square', 0.075, 1100);
-    if (barStep % 4 === 0 || barStep === 14) this.playSynthNote(ctx, bus, 108, 0.13, 'sine', 0.28, 260);
+    // ── Build Layer (always audible; carries harmony, strings, pulse & low brass swells) ──
+    if (barStep === 0) {
+      // Strings ensemble pad chord (root + third + fifth)
+      const rootHz = degToHz(comp.rootMidi, comp.scale, chordDeg, 1);
+      const thirdHz = degToHz(comp.rootMidi, comp.scale, chordDeg + 2, 1);
+      const fifthHz = degToHz(comp.rootMidi, comp.scale, chordDeg + 4, 1);
+      const padVol = section === 'intro' ? 0.055 : section === 'build' ? 0.075 : 0.065;
+      this.playSynthNote(ctx, build, rootHz, barDur * 1.05, 'triangle', padVol, 780, 0.22, -4);
+      this.playSynthNote(ctx, build, thirdHz, barDur * 1.05, 'sine', padVol * 0.85, 860, 0.24, 3);
+      this.playSynthNote(ctx, build, fifthHz, barDur * 1.05, 'triangle', padVol * 0.7, 940, 0.26, 5);
+
+      // Low brass sustain on intro/build/variation downbeats
+      if (section !== 'intro' || secBar === 0) {
+        this.playBrassNote(ctx, build, degToHz(comp.rootMidi, comp.scale, chordDeg, 0), barDur * 0.72, 0.085, comp.brassFilter);
+      }
+    }
+
+    // Subtle seasonal bell / gong color on downbeats
+    if (barStep === 0 && comp.percStyle === 'spooky' && formBar % 2 === 0) {
+      this.playSynthNote(ctx, build, degToHz(comp.rootMidi, comp.scale, chordDeg, 3), 1.4, 'sine', 0.07, 2600, 0.008);
+    }
+    if (barStep === 0 && comp.percStyle === 'taiko' && secBar === 0) {
+      this.playSynthNote(ctx, build, degToHz(comp.rootMidi, comp.scale, 0, 2), 1.6, 'triangle', 0.08, 2200, 0.01);
+      this.playSynthNote(ctx, build, degToHz(comp.rootMidi, comp.scale, 4, 2), 1.4, 'sine', 0.05, 2500, 0.01);
+    }
+
+    // Quiet field pulse in build layer so prep phase stays tense
+    if (barStep === 0 || barStep === 8) {
+      const bassHz = degToHz(comp.rootMidi, comp.scale, chordDeg, 0);
+      this.playSynthNote(ctx, build, bassHz, stepDur * 4.5, 'triangle', 0.16, 460, 0.02);
+    }
+    if (barStep === 4 || barStep === 12) {
+      this.playFieldSnare(ctx, build, 0.28, comp.percStyle);
+    }
+
+    // ── Combat Layer (crossfades in during active waves, boss & previews) ──
+    const isIntroQuiet = section === 'intro' && secBar === 0;
+    const kickHit = comp.kick[barStep];
+    if (kickHit > 0 && (!isIntroQuiet || comp.isBoss)) {
+      this.playFieldKick(ctx, combat, kickHit * (section === 'build' ? 1.12 : 1.0), comp.percStyle);
+    }
+
+    let snareHit = comp.snare[barStep];
+    // Military snare roll pickup at end of Build bar 3 into Variation
+    if (section === 'build' && secBar === 3 && barStep >= 12) {
+      snareHit = 0.55 + (barStep - 12) * 0.12;
+    }
+    if (snareHit > 0 && !isIntroQuiet) {
+      this.playFieldSnare(ctx, combat, snareHit * (comp.isLobby ? 0.55 : 1.0), comp.percStyle);
+    }
+
+    // Driving bassline / brass ostinato
+    const ostDeg = comp.brassOst[barStep];
+    if (ostDeg >= 0 && !isIntroQuiet) {
+      const bFreq = degToHz(comp.rootMidi, comp.scale, chordDeg + ostDeg, 0);
+      if (section === 'build' || section === 'variation' || comp.isBoss) {
+        this.playBrassNote(ctx, combat, bFreq, stepDur * 1.9, comp.isBoss ? 0.13 : 0.09, comp.brassFilter);
+      } else {
+        this.playSynthNote(ctx, combat, bFreq, stepDur * 2.1, 'sawtooth', 0.11, 560, 0.01);
+      }
+    }
+
+    // Melodic lead theme across Verse / Build / Variation
+    if (section !== 'intro') {
+      const leadArr =
+        section === 'build' ? comp.leadBuild : section === 'variation' ? comp.leadVar : comp.leadVerse;
+      const deg = leadArr[barStep];
+      if (deg >= 0) {
+        // Subtle second-pass harmony shift during variation bar 3
+        const octShift = section === 'variation' && secBar >= 2 ? 2 : 1;
+        const lFreq = degToHz(comp.rootMidi, comp.scale, deg + (secBar === 3 && section === 'variation' ? 1 : 0), octShift);
+        const lDur = stepDur * (comp.isLobby ? 3.2 : 2.3);
+        const lVol = comp.isLobby ? 0.09 : comp.isBoss ? 0.12 : 0.1;
+        if (comp.isBoss || section === 'build') {
+          this.playBrassNote(ctx, combat, lFreq, lDur, lVol, comp.leadFilter);
+        } else {
+          this.playSynthNote(ctx, combat, lFreq, lDur, comp.leadWave, lVol, comp.leadFilter, 0.02);
+        }
+        // Subtle fifth harmony in Variation
+        if (section === 'variation' && barStep % 4 === 0) {
+          const hFreq = degToHz(comp.rootMidi, comp.scale, deg + 2, octShift);
+          this.playSynthNote(ctx, combat, hFreq, lDur, 'triangle', lVol * 0.55, comp.leadFilter * 0.85, 0.03);
+        }
+      }
+    }
+
+    // Subtle crisp metallic tick / cymbal shimmer on off-beats during combat
+    if (section !== 'intro' && barStep % 2 === 1 && !comp.isLobby) {
+      const now = ctx.currentTime;
+      const ns = ctx.createBufferSource();
+      ns.buffer = this.getNoiseBuffer(ctx);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = comp.percStyle === 'winter' ? 6800 : 5000;
+      const ng = ctx.createGain();
+      const tickVol = section === 'build' ? 0.055 : 0.035;
+      ng.gain.setValueAtTime(tickVol, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.026);
+      ns.connect(hp);
+      hp.connect(ng);
+      ng.connect(combat);
+      ns.start(now, Math.random() * 0.5, 0.032);
+    }
   }
 
+  // ── Military UI Foley (Radio Click, Metal Latch, Ink Stamp, Wave Warning) ──
+  public playUiClick() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    const ns = ctx.createBufferSource();
+    ns.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2400;
+    bp.Q.value = 2.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+    ns.connect(bp);
+    bp.connect(g);
+    g.connect(bus);
+    ns.start(now, Math.random() * 0.2, 0.032);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.025);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.05, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+    osc.connect(og);
+    og.connect(bus);
+    osc.start(now);
+    osc.stop(now + 0.035);
+  }
+
+  public playUiLatch() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    [220, 410].forEach((hz, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      const t = now + i * 0.035;
+      osc.frequency.setValueAtTime(hz, t);
+      osc.frequency.exponentialRampToValueAtTime(hz * 0.6, t + 0.045);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1100;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.05, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.06);
+    });
+  }
+
+  public playUiStamp() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(145, now);
+    thump.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    thump.connect(g);
+    g.connect(bus);
+    thump.start(now);
+    thump.stop(now + 0.18);
+
+    const ns = ctx.createBufferSource();
+    ns.buffer = this.getNoiseBuffer(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 880;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.11, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    ns.connect(lp);
+    lp.connect(ng);
+    ng.connect(bus);
+    ns.start(now, Math.random() * 0.2, 0.1);
+  }
+
+  public playRadioWaveWarning() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    // Brief radio squelch + crisp dual alert tone
+    const ns = ctx.createBufferSource();
+    ns.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1800;
+    bp.Q.value = 2.0;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.055, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    ns.connect(bp);
+    bp.connect(ng);
+    ng.connect(bus);
+    ns.start(now, 0.1, 0.1);
+
+    [520, 660].forEach((hz, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      const t = now + 0.06 + i * 0.11;
+      osc.frequency.setValueAtTime(hz, t);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1200;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.045, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.12);
+    });
+  }
+
+  // ── Existing Combat SFX routed cleanly through sfxBus ──────────────────────
   public playGunshot(heavy = false) {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
     if (now - this.lastShotTime < (heavy ? 0.06 : 0.04)) return;
     this.lastShotTime = now;
 
-    // Punchy low-end kick oscillator
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = heavy ? 'sawtooth' : 'triangle';
@@ -190,20 +1220,13 @@ export class GameAudio {
     gain.gain.setValueAtTime(heavy ? 0.085 : 0.04, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.16 : 0.08));
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(bus);
     osc.start(now);
     osc.stop(now + (heavy ? 0.17 : 0.09));
 
-    // Crisp filtered noise muzzle crack
     const crackDur = heavy ? 0.08 : 0.045;
-    const bufLen = Math.floor(ctx.sampleRate * crackDur);
-    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufLen; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.25));
-    }
     const noise = ctx.createBufferSource();
-    noise.buffer = buf;
+    noise.buffer = this.getNoiseBuffer(ctx);
     const hp = ctx.createBiquadFilter();
     hp.type = 'bandpass';
     hp.frequency.setValueAtTime(heavy ? 950 : 1650 + Math.random() * 300, now);
@@ -213,13 +1236,14 @@ export class GameAudio {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + crackDur);
     noise.connect(hp);
     hp.connect(nGain);
-    nGain.connect(ctx.destination);
-    noise.start(now);
+    nGain.connect(bus);
+    noise.start(now, Math.random() * 0.4, crackDur + 0.01);
   }
 
   public playRocketLaunch() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -230,7 +1254,7 @@ export class GameAudio {
     gain.gain.setValueAtTime(0.06, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(bus);
     osc.start(now);
     osc.stop(now + 0.27);
   }
@@ -238,9 +1262,9 @@ export class GameAudio {
   public playExplosion() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
 
-    // Sub-bass boom
     const boom = ctx.createOscillator();
     const bGain = ctx.createGain();
     boom.type = 'sine';
@@ -249,19 +1273,12 @@ export class GameAudio {
     bGain.gain.setValueAtTime(0.14, now);
     bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     boom.connect(bGain);
-    bGain.connect(ctx.destination);
+    bGain.connect(bus);
     boom.start(now);
     boom.stop(now + 0.31);
 
-    // Filtered noise debris crunch
-    const bufferSize = Math.floor(ctx.sampleRate * 0.28);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
-    }
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    noise.buffer = this.getNoiseBuffer(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(520, now);
@@ -271,13 +1288,14 @@ export class GameAudio {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
-    noise.start(now);
+    gain.connect(bus);
+    noise.start(now, Math.random() * 0.4, 0.3);
   }
 
   public playReloadLock() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
     [320, 560].forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -288,7 +1306,7 @@ export class GameAudio {
       gain.gain.setValueAtTime(0.045, now + i * 0.04);
       gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.055);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(bus);
       osc.start(now + i * 0.04);
       osc.stop(now + i * 0.04 + 0.06);
     });
@@ -297,6 +1315,7 @@ export class GameAudio {
   public playRailShot() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -306,7 +1325,7 @@ export class GameAudio {
     gain.gain.setValueAtTime(0.14, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(bus);
     osc.start(now);
     osc.stop(now + 0.37);
   }
@@ -314,17 +1333,12 @@ export class GameAudio {
   public playFlame() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
     if (now - this.lastFlameTime < 0.14) return;
     this.lastFlameTime = now;
-    const bufferSize = Math.floor(ctx.sampleRate * 0.12);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * 0.6;
-    }
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    noise.buffer = this.getNoiseBuffer(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.value = 650;
@@ -333,40 +1347,42 @@ export class GameAudio {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
-    noise.start(now);
+    gain.connect(bus);
+    noise.start(now, Math.random() * 0.4, 0.13);
   }
 
   public playPlace() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(180, now);
-    osc.frequency.exponentialRampToValueAtTime(85, now + 0.11);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.frequency.setValueAtTime(175, now);
+    osc.frequency.exponentialRampToValueAtTime(72, now + 0.12);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(bus);
     osc.start(now);
-    osc.stop(now + 0.13);
+    osc.stop(now + 0.15);
   }
 
   public playUpgrade() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
-    [392, 523.25, 659.25].forEach((freq, i) => {
+    [330, 440, 554.37].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, now + i * 0.055);
-      gain.gain.setValueAtTime(0.07, now + i * 0.055);
+      gain.gain.setValueAtTime(0.075, now + i * 0.055);
       gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.16);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(bus);
       osc.start(now + i * 0.055);
       osc.stop(now + i * 0.055 + 0.17);
     });
@@ -375,8 +1391,9 @@ export class GameAudio {
   public playSell() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
-    [660, 880].forEach((freq, i) => {
+    [587.33, 880].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
@@ -384,38 +1401,20 @@ export class GameAudio {
       gain.gain.setValueAtTime(0.06, now + i * 0.06);
       gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.14);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(bus);
       osc.start(now + i * 0.06);
       osc.stop(now + i * 0.06 + 0.15);
     });
   }
 
   public playWaveStart() {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    [196, 246.94, 293.66].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now + i * 0.09);
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(1100, now + i * 0.09);
-      filter.frequency.exponentialRampToValueAtTime(380, now + i * 0.09 + 0.42);
-      gain.gain.setValueAtTime(0.04, now + i * 0.09);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.45);
-      osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + i * 0.09);
-      osc.stop(now + i * 0.09 + 0.46);
-    });
+    this.playRadioWaveWarning();
   }
 
   public playJetFlyby() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
     const dur = 1.65;
     const bufLen = Math.floor(ctx.sampleRate * dur);
@@ -423,8 +1422,7 @@ export class GameAudio {
     const data = buf.getChannelData(0);
     for (let i = 0; i < bufLen; i++) {
       const t = i / bufLen;
-      const env = Math.sin(t * Math.PI);
-      data[i] = (Math.random() * 2 - 1) * env;
+      data[i] = (Math.random() * 2 - 1) * Math.sin(t * Math.PI);
     }
     const noise = ctx.createBufferSource();
     noise.buffer = buf;
@@ -439,15 +1437,15 @@ export class GameAudio {
     gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(bus);
     noise.start(now);
   }
 
   public playFireworkBurst() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
-    // Crisp high pop + airy sparkle crackle
     const pop = ctx.createOscillator();
     const pGain = ctx.createGain();
     pop.type = 'sine';
@@ -456,60 +1454,75 @@ export class GameAudio {
     pGain.gain.setValueAtTime(0.08, now);
     pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     pop.connect(pGain);
-    pGain.connect(ctx.destination);
+    pGain.connect(bus);
     pop.start(now);
     pop.stop(now + 0.19);
-
-    const dur = 0.24;
-    const bufLen = Math.floor(ctx.sampleRate * dur);
-    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufLen; i++) {
-      const env = Math.exp(-i / (bufLen * 0.22));
-      const crackle = Math.random() > 0.92 ? 1.8 : 0.7;
-      data[i] = (Math.random() * 2 - 1) * env * crackle;
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1400 + Math.random() * 800, now);
-    filter.Q.value = 0.7;
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.06, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    noise.connect(filter);
-    filter.connect(nGain);
-    nGain.connect(ctx.destination);
-    noise.start(now);
   }
 
   public playVictoryFanfare() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
-    const notes = [392.0, 493.88, 587.33, 783.99]; // G4, B4, D5, G5
-    notes.forEach((freq, i) => {
+    // Original brass & field snare victory stinger (D major resolution)
+    const freqs = [293.66, 369.99, 440.0, 587.33]; // D4, F#4, A4, D5
+    freqs.forEach((f, i) => {
       const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      const t0 = now + i * 0.095;
-      osc.frequency.setValueAtTime(freq, t0);
-      gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.linearRampToValueAtTime(0.09, t0 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.65);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.68);
+      osc.type = 'sawtooth';
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1400;
+      const g = ctx.createGain();
+      const t = now + i * 0.11;
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.085, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.05);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(bus);
+      osc.start(t);
+      osc.stop(t + 1.1);
     });
+    // Final snare flam
+    this.playFieldSnare(ctx, bus, 0.45, 'military');
+    this.playUiStamp();
+  }
+
+  public playDefeatStinger() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    // Somber descending low brass taps (D minor)
+    const freqs = [293.66, 261.63, 220.0, 146.83];
+    freqs.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 640;
+      const g = ctx.createGain();
+      const t = now + i * 0.24;
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.85);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.9);
+    });
+    this.playFieldKick(ctx, bus, 0.42, 'naval');
+    this.playUiStamp();
   }
 
   public playHighNoonDraw() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
-    // Dramatic Western whistle-twang harmonic for High Noon quick-draw
     const notes = [587.33, 440.0, 523.25];
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -521,7 +1534,7 @@ export class GameAudio {
       gain.gain.setValueAtTime(0.055, t0);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.19);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(bus);
       osc.start(t0);
       osc.stop(t0 + 0.2);
     });
@@ -530,6 +1543,7 @@ export class GameAudio {
   public playBountyChime() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
     [880, 1174.66].forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -540,7 +1554,7 @@ export class GameAudio {
       gain.gain.setValueAtTime(0.05, t0);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(bus);
       osc.start(t0);
       osc.stop(t0 + 0.16);
     });
@@ -549,6 +1563,7 @@ export class GameAudio {
   public playShotgunBlast() {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
     const now = ctx.currentTime;
     const boom = ctx.createOscillator();
     const bGain = ctx.createGain();
@@ -558,29 +1573,22 @@ export class GameAudio {
     bGain.gain.setValueAtTime(0.11, now);
     bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     boom.connect(bGain);
-    bGain.connect(ctx.destination);
+    bGain.connect(bus);
     boom.start(now);
     boom.stop(now + 0.25);
 
-    const dur = 0.18;
-    const bufLen = Math.floor(ctx.sampleRate * dur);
-    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufLen; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.22));
-    }
     const noise = ctx.createBufferSource();
-    noise.buffer = buf;
+    noise.buffer = this.getNoiseBuffer(ctx);
     const lp = ctx.createBiquadFilter();
     lp.type = 'bandpass';
     lp.frequency.setValueAtTime(820, now);
     lp.Q.value = 0.65;
     const nGain = ctx.createGain();
     nGain.gain.setValueAtTime(0.12, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     noise.connect(lp);
     lp.connect(nGain);
-    nGain.connect(ctx.destination);
-    noise.start(now);
+    nGain.connect(bus);
+    noise.start(now, Math.random() * 0.3, 0.2);
   }
 }
