@@ -1,0 +1,6 @@
+{
+  "name": "Vanguard TD",
+  "description": "3D military tower defense game featuring blocky pivot-animated units, branching upgrades, gunboats, and barracks squads across three tactical maps.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

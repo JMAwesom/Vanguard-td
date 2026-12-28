@@ -1,0 +1,1912 @@
+import { DEFAULT_KEYBINDS, KeybindConfig, MapId, TowerType } from './types';
+
+export const PROFILE_STORAGE_KEY = 'vanguard_td_profile_v1';
+export const MAX_EQUIPPED_TOWERS = 5;
+
+export function cloneDefaultKeybinds(): KeybindConfig {
+  return {
+    towers: { ...DEFAULT_KEYBINDS.towers },
+    airstrike: DEFAULT_KEYBINDS.airstrike,
+  };
+}
+
+export interface CareerStats {
+  gamesPlayed: number;
+  victories: number;
+  intermediateVictories: number;
+  eliteVictories: number;
+  expertVictories: number;
+  wavesCleared: number;
+  totalKills: number;
+  bossKills: number;
+  sniperKills: number;
+  mortarKills: number;
+  gunslingerKills: number;
+  assassinKills: number;
+  airstrikesUsed: number;
+  totalUpgrades: number;
+  maxEngineerTier: number;
+}
+
+export type DailyMissionMetric = 'kills' | 'waves' | 'victories' | 'boss_kills' | 'bounty_kills' | 'airstrikes' | 'upgrades';
+
+export interface DailyMissionState {
+  id: string;
+  title: string;
+  description: string;
+  metric: DailyMissionMetric;
+  goal: number;
+  progress: number;
+  rewardCredits: number;
+  rewardXp: number;
+  claimed: boolean;
+}
+
+export type FabricationMaterialId = 'mutagen_core' | 'recon_chip' | 'iron_core';
+
+export interface FabricationMaterialInfo {
+  id: FabricationMaterialId;
+  name: string;
+  shortName: string;
+  source: string;
+  color: string;
+}
+
+export const FABRICATION_MATERIALS: Record<FabricationMaterialId, FabricationMaterialInfo> = {
+  mutagen_core: {
+    id: 'mutagen_core',
+    name: 'Mutagen Core',
+    shortName: 'Mutagen',
+    source: 'Clear Project Mire or defeat Subject-09: Bio-Leviathan',
+    color: 'emerald',
+  },
+  recon_chip: {
+    id: 'recon_chip',
+    name: 'Recon Ballistic Chip',
+    shortName: 'Recon Chip',
+    source: 'Drop from Major Bosses in Project Mire, challenges, or special ops',
+    color: 'sky',
+  },
+  iron_core: {
+    id: 'iron_core',
+    name: 'Iron Core Alloy',
+    shortName: 'Iron Alloy',
+    source: 'Defeat any Major Boss in standard, challenge, or special ops',
+    color: 'amber',
+  },
+};
+
+export interface FabricationRecipe {
+  towerType: TowerType;
+  name: string;
+  creditsCost: number;
+  materials: Partial<Record<FabricationMaterialId, number>>;
+  tagline: string;
+  tier6Note: string;
+}
+
+export const FABRICATION_RECIPES: FabricationRecipe[] = [
+  {
+    towerType: 'cobalt_9',
+    name: 'COBALT-9',
+    creditsCost: 2500,
+    materials: {
+      mutagen_core: 2,
+      recon_chip: 2,
+      iron_core: 3,
+    },
+    tagline:
+      'Dual-mode plasma soldier. Fires rapid Assault/Minigun bursts at unarmored foes and automatically shifts to piercing Railgun Mode against armored or radioactive enemies.',
+    tier6Note: 'Tier 6 Apex fabrication blueprint reserved for future foundry expansion.',
+  },
+  {
+    towerType: 'headhunter',
+    name: 'HEADHUNTER',
+    creditsCost: 2000,
+    materials: {
+      mutagen_core: 1,
+      recon_chip: 2,
+      iron_core: 2,
+    },
+    tagline:
+      'One-path Void melee executioner. Splashes nearby foes, deals 2× to enemies with defense, lands a Critical Hit every 5th swing, slows up to 25%, purges resistances, and gains Kill Immunity at max level.',
+    tier6Note: 'Tier 6 Apex fabrication blueprint reserved for future foundry expansion.',
+  },
+];
+
+export interface PlayerProfile {
+  name: string;
+  xp: number;
+  credits: number;
+  unlockedTowers: TowerType[];
+  equippedTowers: TowerType[];
+  unlockedTier6: TowerType[];
+  completedChallenges: string[];
+  completedNightmareChapters: number[];
+  unlockedModifiers: string[];
+  claimedAchievements: string[];
+  claimedContracts: string[];
+  selectedContractTower: TowerType;
+  bossKillsByType: Record<string, number>;
+  towerDamageDealt: Partial<Record<TowerType, number>>;
+  towerKills: Partial<Record<TowerType, number>>;
+  towerBossKills: Partial<Record<TowerType, number>>;
+  towerMastery: Partial<Record<TowerType, number>>;
+  disabledMastery?: Partial<Record<TowerType, boolean>>;
+  selectedMasteryTower: TowerType;
+  earnedBadges: string[];
+  materials: Record<FabricationMaterialId, number>;
+  keybinds: KeybindConfig;
+  dailyMissions: DailyMissionState[];
+  dailyResetAt: number;
+  stats: CareerStats;
+}
+
+export const MIRE_PURIST_BADGE_ID = 'project_mire_sniper_solo';
+export const HARBOR_LEVIATHAN_BADGE_ID = 'harbor_leviathan_slayer';
+export const SCRAPYARD_ELITE_BADGE_ID = 'scrapyard_elite_cleared';
+export const VOID_SAVIOR_BADGE_ID = 'void_miner_missing_cave_savior';
+export const DETOUR_SURVIVOR_BADGE_ID = 'the_detour_meltdown_unlocked';
+export const NIGHTMARE_CONQUEROR_BADGE_ID = 'nightmare_chapter_4_harvester_unlocked';
+export const STRIKE_TEAM_CONTRACTS_REQUIRED = 3;
+
+export interface NightmareChapterDef {
+  chapter: 1 | 2 | 3 | 4;
+  roman: string;
+  title: string;
+  subtitle: string;
+  mapId: MapId;
+  waveCount: number;
+  startCash: number;
+  baseHp: number;
+  rewardCredits: number;
+  modifierName: string;
+  modifierSummary: string;
+  modifiers: ChallengeModifiers;
+  unlocksHarvester?: boolean;
+}
+
+export const NIGHTMARE_CHAPTERS: NightmareChapterDef[] = [
+  {
+    chapter: 1,
+    roman: 'I',
+    title: 'Blackout Perimeter',
+    subtitle: 'EMP storms cripple optics as fast vanguard units rush the desert outpost.',
+    mapId: 'desert_outpost',
+    waveCount: 14,
+    startCash: 1100,
+    baseHp: 220,
+    rewardCredits: 600,
+    modifierName: 'Blackout Surge',
+    modifierSummary: '+15% Enemy HP · +20% Speed · -20% Tower Range (EMP)',
+    modifiers: {
+      enemyHpMult: 1.15,
+      enemySpeedMult: 1.2,
+      empInterference: true,
+    },
+  },
+  {
+    chapter: 2,
+    roman: 'II',
+    title: 'Red Harbor Siege',
+    subtitle: 'Heavy armored columns push the docks under tight supply funding.',
+    mapId: 'harbor',
+    waveCount: 16,
+    startCash: 1200,
+    baseHp: 200,
+    rewardCredits: 900,
+    modifierName: 'Armored Armada',
+    modifierSummary: '+35% Enemy HP · +15% Armor Plating · -15% Wave Cash',
+    modifiers: {
+      enemyHpMult: 1.35,
+      enemyArmorBonus: 0.15,
+      waveCashMult: 0.85,
+    },
+  },
+  {
+    chapter: 3,
+    roman: 'III',
+    title: 'Ironclad Crossing',
+    subtitle: 'Relentless elite waves storm the military base while logistics costs surge.',
+    mapId: 'military_base',
+    waveCount: 18,
+    startCash: 1300,
+    baseHp: 180,
+    rewardCredits: 1250,
+    modifierName: 'Relentless Assault',
+    modifierSummary: '+55% Enemy HP · +25% Speed · +20% Tower Cost',
+    modifiers: {
+      enemyHpMult: 1.55,
+      enemySpeedMult: 1.25,
+      towerCostMult: 1.2,
+    },
+  },
+  {
+    chapter: 4,
+    roman: 'IV',
+    title: 'Harvester Protocol',
+    subtitle: 'Final nightmare incursion. No airstrikes. Clear it to claim HARVESTER.',
+    mapId: 'desert_insurgent_base',
+    waveCount: 20,
+    startCash: 1500,
+    baseHp: 160,
+    rewardCredits: 2000,
+    modifierName: 'Apex Nightmare',
+    modifierSummary: '+80% Enemy HP · +25% Speed · +20% Armor · +20% Cost · No Airstrikes',
+    modifiers: {
+      enemyHpMult: 1.8,
+      enemySpeedMult: 1.25,
+      enemyArmorBonus: 0.2,
+      towerCostMult: 1.2,
+      noAirstrike: true,
+    },
+    unlocksHarvester: true,
+  },
+];
+
+export interface TowerMasteryDef {
+  towerType: TowerType;
+  /** Cumulative damage bonus at Mastery I (%) */
+  t1DmgPct: number;
+  /** Cumulative damage bonus at Mastery II (%) */
+  t2DmgPct: number;
+  /** Cumulative range bonus at Mastery II (%) */
+  t2RangePct: number;
+  /** Optional cumulative range bonus at Mastery III (%) */
+  t3RangeBonusPct?: number;
+  /** Optional cumulative income bonus at Mastery I / II / III (%) */
+  t1IncomePct?: number;
+  t2IncomePct?: number;
+  t3IncomePct?: number;
+  /** Optional cumulative unit HP bonus at Mastery I / II / III (%) */
+  t1UnitHpPct?: number;
+  t2UnitHpPct?: number;
+  t3UnitHpPct?: number;
+  /** Optional cumulative spawn rate bonus at Mastery II / III (%) */
+  t2SpawnRatePct?: number;
+  t3SpawnRatePct?: number;
+  /** Optional extra burst shots/bolts unlocked at Mastery III */
+  t3BurstBonus?: number;
+  t1ReqDmg: number;
+  t1Credits: number;
+  t2ReqDmg: number;
+  t2ReqKills: number;
+  t2Credits: number;
+  t3ReqDmg: number;
+  t3ReqKills: number;
+  t3Credits: number;
+  passiveName: string;
+  passiveDesc: string;
+  /** 'live' = active in combat now; 'pending' = reserved for one-by-one tuning */
+  passiveStatus: 'live' | 'pending';
+}
+
+export const SONIC_SOLDIER_REQUIRED_MASTERIES = 5;
+
+export function getMasteredTowerCount(profile: PlayerProfile): number {
+  let count = 0;
+  for (const val of Object.values(profile.towerMastery ?? {})) {
+    if ((val ?? 0) >= 3) count += 1;
+  }
+  return count;
+}
+
+export const MASTERY_TOWER_ORDER: TowerType[] = [
+  'ranger',
+  'gunboat',
+  'barracks',
+  'recon_sniper',
+  'engineer',
+  'mortar',
+  'aa_gunner',
+  'pmc_base',
+  'gunslinger',
+  'assassin',
+  'supply_truck',
+  'jtac',
+  'drone_operator',
+  'cobalt_9',
+  'headhunter',
+  'leviathan',
+  'scrapyard',
+  'strike_team',
+  'void_miner',
+  'arbalist',
+  'meltdown',
+  'harvester',
+  'contractor',
+  'sonic_soldier',
+  'first_responders',
+  'marksman',
+];
+
+function makePendingMastery(
+  towerType: TowerType,
+  t1DmgPct = 12,
+  t2DmgPct = 22,
+  t2RangePct = 12,
+  scale = 1
+): TowerMasteryDef {
+  return {
+    towerType,
+    t1DmgPct,
+    t2DmgPct,
+    t2RangePct,
+    t1ReqDmg: Math.round(6000 * scale),
+    t1Credits: Math.round(350 * scale),
+    t2ReqDmg: Math.round(18000 * scale),
+    t2ReqKills: Math.round(60 * scale),
+    t2Credits: Math.round(700 * scale),
+    t3ReqDmg: Math.round(40000 * scale),
+    t3ReqKills: Math.round(140 * scale),
+    t3Credits: Math.round(1200 * scale),
+    passiveName: 'Special Passive (Pending)',
+    passiveDesc: 'Reserved slot — we will design and balance this tower\'s unique Mastery III passive next.',
+    passiveStatus: 'pending',
+  };
+}
+
+export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
+  ranger: {
+    towerType: 'ranger',
+    t1DmgPct: 12,
+    t2DmgPct: 22,
+    t2RangePct: 12,
+    t1ReqDmg: 5000,
+    t1Credits: 300,
+    t2ReqDmg: 15000,
+    t2ReqKills: 50,
+    t2Credits: 650,
+    t3ReqDmg: 35000,
+    t3ReqKills: 120,
+    t3Credits: 1100,
+    passiveName: 'Overwatch Burst',
+    passiveDesc: 'Every 5th shot fired by Ranger lands a precision strike dealing +35% bonus damage.',
+    passiveStatus: 'live',
+  },
+  gunboat: {
+    towerType: 'gunboat',
+    t1DmgPct: 12,
+    t2DmgPct: 22,
+    t2RangePct: 12,
+    t1ReqDmg: 6000,
+    t1Credits: 380,
+    t2ReqDmg: 18000,
+    t2ReqKills: 60,
+    t2Credits: 720,
+    t3ReqDmg: 42000,
+    t3ReqKills: 140,
+    t3Credits: 1250,
+    passiveName: 'Deck Spotter',
+    passiveDesc: 'A human spotter with binoculars stands on the bridge, granting innate Hidden Detection starting at Level 1 (0-0).',
+    passiveStatus: 'live',
+  },
+  barracks: {
+    ...makePendingMastery('barracks', 12, 22, 10, 1.0),
+    t3SpawnRatePct: 15,
+    passiveName: 'Rapid Deployment',
+    passiveDesc: 'Units spawn naturally up to +15% faster across all spawner slots.',
+    passiveStatus: 'live',
+  },
+  recon_sniper: {
+    ...makePendingMastery('recon_sniper', 15, 28, 14, 1.25),
+    passiveName: 'Laser Conversion',
+    passiveDesc: 'Grants +20% extra damage and converts shots into armor-piercing Laser beams.',
+    passiveStatus: 'live',
+  },
+  engineer: {
+    ...makePendingMastery('engineer', 12, 22, 12, 1.05),
+    passiveName: 'Tesla Dome',
+    passiveDesc: 'Projects a Tesla Dome that shields nearby towers (35% DMG reduction) and gives turrets +30% chain Tesla arc damage.',
+    passiveStatus: 'live',
+  },
+  mortar: {
+    ...makePendingMastery('mortar', 14, 24, 12, 1.2),
+    passiveName: 'Smart Ordnance',
+    passiveDesc: 'MLRS rockets gain mid-flight homing guidance. White Phosphorus fire pools & burn deal 2× damage.',
+    passiveStatus: 'live',
+  },
+  aa_gunner: {
+    ...makePendingMastery('aa_gunner', 12, 22, 18, 1.1),
+    t3RangeBonusPct: 24,
+    passiveName: 'Skybreaker',
+    passiveDesc: 'Deals 2× damage to air targets (3× at max Tier 5 on both paths) and increases range.',
+    passiveStatus: 'live',
+  },
+  pmc_base: {
+    ...makePendingMastery('pmc_base', 12, 22, 10, 1.2),
+    t3SpawnRatePct: 15,
+    passiveName: 'Rapid Deployment',
+    passiveDesc: 'PMC squads, specialists, and tanks deploy +15% faster across all spawner slots.',
+    passiveStatus: 'live',
+  },
+  gunslinger: {
+    ...makePendingMastery('gunslinger', 14, 24, 12, 1.0),
+    passiveName: 'High Noon',
+    passiveDesc: 'Doubles bounty payouts (2×), deals 2× damage to bounty-marked enemies, and passively switches weapons to match the situation.',
+    passiveStatus: 'live',
+  },
+  assassin: {
+    towerType: 'assassin',
+    t1DmgPct: 14,
+    t2DmgPct: 24,
+    t2RangePct: 12,
+    t1ReqDmg: 6900,
+    t1Credits: 400,
+    t2ReqDmg: 20700,
+    t2ReqKills: 69,
+    t2Credits: 805,
+    t3ReqDmg: 46000,
+    t3ReqKills: 161,
+    t3Credits: 1380,
+    passiveName: 'Shadow Apprentice',
+    passiveDesc: 'Grants permanent Hidden Detection & Cloak (untargetable). Spawns a second Apprentice Assassin beside it that mirrors the opposite upgrade path at 55% damage.',
+    passiveStatus: 'live',
+  },
+  supply_truck: {
+    ...makePendingMastery('supply_truck', 10, 18, 22, 0.9),
+    t3RangeBonusPct: 28,
+    passiveName: 'Mobile Depot',
+    passiveDesc: 'Increases range (+28%), boosts healing & shields (+60%), and heals 35% faster.',
+    passiveStatus: 'live',
+  },
+  jtac: {
+    ...makePendingMastery('jtac', 14, 24, 12, 1.2),
+    passiveName: 'VTOL Gunship',
+    passiveDesc: 'Active ability: Call in a controllable VTOL (25s sortie, 40s CD). Fly with WASD and fire twin autocannons + guided rockets.',
+    passiveStatus: 'live',
+  },
+  drone_operator: {
+    ...makePendingMastery('drone_operator', 12, 22, 12, 1.15),
+    passiveName: 'Autonomous Swarm',
+    passiveDesc: 'Active ability (35s CD): Spawns Robot Dogs & Drone Swarms with infinite range that attack all enemies (Hidden & Flying).',
+    passiveStatus: 'live',
+  },
+  cobalt_9: {
+    ...makePendingMastery('cobalt_9', 15, 26, 12, 1.5),
+    passiveName: 'Instant Swap',
+    passiveDesc: 'Eliminates weapon-switching animation delay so Cobalt-9 instantly toggles between Minigun and Railgun modes.',
+    passiveStatus: 'live',
+  },
+  headhunter: {
+    ...makePendingMastery('headhunter', 14, 24, 10, 1.25),
+    passiveName: 'Crippling Blade',
+    passiveDesc: 'Stronger slow (45%) and +30% faster melee swing speed.',
+    passiveStatus: 'live',
+  },
+  leviathan: {
+    ...makePendingMastery('leviathan', 15, 26, 14, 1.75),
+    passiveName: 'Split Laser',
+    passiveDesc: 'Pick two elements to fire dual beams — split across two enemies or focused onto one target.',
+    passiveStatus: 'live',
+  },
+  scrapyard: {
+    ...makePendingMastery('scrapyard', 12, 22, 10, 1.15),
+    t3SpawnRatePct: 15,
+    passiveName: 'Rapid Deployment',
+    passiveDesc: 'Salvaged vehicles roll out +15% faster from the Scrapyard garage.',
+    passiveStatus: 'live',
+  },
+  strike_team: {
+    towerType: 'strike_team',
+    t1DmgPct: 12,
+    t2DmgPct: 22,
+    t2RangePct: 10,
+    t1ReqDmg: 8000,
+    t1Credits: 480,
+    t2ReqDmg: 24000,
+    t2ReqKills: 80,
+    t2Credits: 950,
+    t3ReqDmg: 52000,
+    t3ReqKills: 160,
+    t3Credits: 1600,
+    passiveName: 'AC-130 Gunship',
+    passiveDesc: 'Call in a controllable AC-130 Gunship (30s sortie, 45s CD). Fly overhead with WASD, aim with your mouse, and fire 25mm Gatling [1], 40mm Bofors [2], and 105mm Howitzer [3] shells like a real gun operator.',
+    passiveStatus: 'live',
+  },
+  void_miner: {
+    ...makePendingMastery('void_miner', 5, 5, 0, 1.15),
+    t1IncomePct: 5,
+    t2IncomePct: 5,
+    t3RangeBonusPct: 13,
+    t3IncomePct: 10,
+    passiveName: 'Void Extraction',
+    passiveDesc: 'Grants +13% range and boosts Void Miner end-of-round income & essence cash to +10% total.',
+    passiveStatus: 'live',
+  },
+  arbalist: {
+    ...makePendingMastery('arbalist', 5, 5, 0, 1.15),
+    t3RangeBonusPct: 7,
+    t3BurstBonus: 1,
+    passiveName: 'Repeating Volley',
+    passiveDesc: 'Grants +7% range and fires +1 extra bolt per volley (+1 Burst).',
+    passiveStatus: 'live',
+  },
+  meltdown: {
+    ...makePendingMastery('meltdown', 15, 25, 12, 1.35),
+    passiveName: 'Salvo & Orbital Overclock',
+    passiveDesc: '1-path tower fires 3 molten projectiles per salvo and lowers Orbital Laser cooldown (75% max HP on Bosses / instakill below Boss).',
+    passiveStatus: 'live',
+  },
+  harvester: {
+    ...makePendingMastery('harvester', 14, 34, 14, 1.3),
+    t3RangeBonusPct: 24,
+    passiveName: 'Apex Siphon',
+    passiveDesc: '1-path tower gains massive bonus damage (+34%) and range (+24%).',
+    passiveStatus: 'live',
+  },
+  contractor: {
+    towerType: 'contractor',
+    t1DmgPct: 0,
+    t2DmgPct: 0,
+    t2RangePct: 0,
+    t1UnitHpPct: 10,
+    t2UnitHpPct: 10,
+    t3UnitHpPct: 50,
+    t2SpawnRatePct: 5,
+    t3SpawnRatePct: 20,
+    t1ReqDmg: 4500,
+    t1Credits: 400,
+    t2ReqDmg: 14000,
+    t2ReqKills: 50,
+    t2Credits: 800,
+    t3ReqDmg: 32000,
+    t3ReqKills: 120,
+    t3Credits: 1400,
+    passiveName: 'Hardened',
+    passiveDesc: 'Hardened squad units spawn 20% faster and gain +50% max HP.',
+    passiveStatus: 'live',
+  },
+  sonic_soldier: {
+    ...makePendingMastery('sonic_soldier', 12, 26, 12, 1.2),
+    t3RangeBonusPct: 20,
+    passiveName: 'Harmonic Overdrive',
+    passiveDesc: '1-path tower gains +20% range, +25% fire rate, and +26% damage.',
+    passiveStatus: 'live',
+  },
+  first_responders: {
+    ...makePendingMastery('first_responders', 0, 0, 10, 1.15),
+    t1UnitHpPct: 20,
+    t2UnitHpPct: 45,
+    passiveName: 'Hardened Response',
+    passiveDesc: 'Massive boost to unit HP (+45%) and healing (+65%) with zero damage increase. Boat spawns only on water maps (Car on land).',
+    passiveStatus: 'live',
+  },
+  marksman: {
+    ...makePendingMastery('marksman', 14, 26, 12, 1.3),
+    passiveName: "Captain's Overwatch",
+    passiveDesc: 'Designate any Marksman as Captain to buff surrounding Marksmen with +25% damage and +20% range.',
+    passiveStatus: 'live',
+  },
+};
+
+export function getUnlockedMasteryTier(profile: PlayerProfile, towerType: TowerType): number {
+  return Math.max(0, Math.min(3, Math.floor(profile.towerMastery?.[towerType] ?? 0)));
+}
+
+export function isMasteryDisabled(profile: PlayerProfile, towerType: TowerType): boolean {
+  return Boolean(profile.disabledMastery?.[towerType]);
+}
+
+export function getMasteryTier(profile: PlayerProfile, towerType: TowerType): number {
+  if (isMasteryDisabled(profile, towerType)) return 0;
+  return getUnlockedMasteryTier(profile, towerType);
+}
+
+export function getMasteryDamageBonusPct(profile: PlayerProfile, towerType: TowerType): number {
+  const tier = getMasteryTier(profile, towerType);
+  if (tier <= 0) return 0;
+  const def = TOWER_MASTERY_DEFS[towerType];
+  return tier >= 2 ? def.t2DmgPct : def.t1DmgPct;
+}
+
+export function getMasteryRangeBonusPct(profile: PlayerProfile, towerType: TowerType): number {
+  const tier = getMasteryTier(profile, towerType);
+  if (tier < 2) return 0;
+  const def = TOWER_MASTERY_DEFS[towerType];
+  if (tier >= 3 && (def.t3RangeBonusPct ?? 0) > 0) return def.t3RangeBonusPct!;
+  return def.t2RangePct;
+}
+
+export function getMasteryIncomeBonusPct(profile: PlayerProfile, towerType: TowerType): number {
+  const tier = getMasteryTier(profile, towerType);
+  if (tier <= 0) return 0;
+  const def = TOWER_MASTERY_DEFS[towerType];
+  if (tier >= 3 && def.t3IncomePct != null) return def.t3IncomePct;
+  if (tier >= 2 && def.t2IncomePct != null) return def.t2IncomePct;
+  return def.t1IncomePct ?? 0;
+}
+
+export function getMasterySpawnRateBonusPct(profile: PlayerProfile, towerType: TowerType): number {
+  const tier = getMasteryTier(profile, towerType);
+  if (tier < 2) return 0;
+  const def = TOWER_MASTERY_DEFS[towerType];
+  if (tier >= 3 && def.t3SpawnRatePct != null) return def.t3SpawnRatePct;
+  return def.t2SpawnRatePct ?? 0;
+}
+
+export function getMasteryUnitHpBonusPct(profile: PlayerProfile, towerType: TowerType): number {
+  const tier = getMasteryTier(profile, towerType);
+  if (tier <= 0) return 0;
+  const def = TOWER_MASTERY_DEFS[towerType];
+  if (tier >= 3 && def.t3UnitHpPct != null) return def.t3UnitHpPct;
+  return tier >= 2 ? (def.t2UnitHpPct ?? 0) : (def.t1UnitHpPct ?? 0);
+}
+
+export function getMasteryBurstBonus(profile: PlayerProfile, towerType: TowerType): number {
+  const tier = getMasteryTier(profile, towerType);
+  if (tier < 3) return 0;
+  return TOWER_MASTERY_DEFS[towerType].t3BurstBonus ?? 0;
+}
+
+export function getMasteryDamageMult(profile: PlayerProfile, towerType: TowerType): number {
+  return 1 + getMasteryDamageBonusPct(profile, towerType) / 100;
+}
+
+export function getMasteryRangeMult(profile: PlayerProfile, towerType: TowerType): number {
+  return 1 + getMasteryRangeBonusPct(profile, towerType) / 100;
+}
+
+export function getMasteryIncomeMult(profile: PlayerProfile, towerType: TowerType): number {
+  return 1 + getMasteryIncomeBonusPct(profile, towerType) / 100;
+}
+
+export function getMasterySpawnRateMult(profile: PlayerProfile, towerType: TowerType): number {
+  return 1 + getMasterySpawnRateBonusPct(profile, towerType) / 100;
+}
+
+export function getMasteryUnitHpMult(profile: PlayerProfile, towerType: TowerType): number {
+  return 1 + getMasteryUnitHpBonusPct(profile, towerType) / 100;
+}
+
+export interface ContractDefinition {
+  id: string;
+  title: string;
+  issuer: string;
+  description: string;
+  goal: number;
+  rewardCredits: number;
+  getValue: (p: PlayerProfile) => number;
+}
+
+export const CONTRACTS: ContractDefinition[] = [
+  {
+    id: 'bounty_headcount',
+    title: 'Dead or Alive',
+    issuer: 'Marshal Boone',
+    description: 'Eliminate 120 hostiles across any operation.',
+    goal: 120,
+    rewardCredits: 320,
+    getValue: (p) => p.stats.totalKills,
+  },
+  {
+    id: 'bounty_gunslinger',
+    title: 'Quick-Draw Justice',
+    issuer: 'The Gunslinger',
+    description: 'Score 45 eliminations using the Gunslinger tower.',
+    goal: 45,
+    rewardCredits: 420,
+    getValue: (p) => p.stats.gunslingerKills,
+  },
+  {
+    id: 'bounty_boss_hunt',
+    title: 'Big Game Bounty',
+    issuer: 'Syndicate Broker',
+    description: 'Take down 3 Boss enemies in live combat.',
+    goal: 3,
+    rewardCredits: 520,
+    getValue: (p) => p.stats.bossKills,
+  },
+  {
+    id: 'bounty_waves',
+    title: 'Hold the Frontier',
+    issuer: 'HQ Dispatch',
+    description: 'Clear 30 waves in standard matches.',
+    goal: 30,
+    rewardCredits: 400,
+    getValue: (p) => p.stats.wavesCleared,
+  },
+  {
+    id: 'bounty_upgrades',
+    title: 'Field Armory',
+    issuer: 'Chief Mechanic',
+    description: 'Purchase 35 tower upgrades during matches.',
+    goal: 35,
+    rewardCredits: 380,
+    getValue: (p) => p.stats.totalUpgrades,
+  },
+  {
+    id: 'bounty_elite',
+    title: 'High-Value Contract',
+    issuer: 'Black-Ops Desk',
+    description: 'Achieve 1 victory on Elite difficulty or higher.',
+    goal: 1,
+    rewardCredits: 750,
+    getValue: (p) => p.stats.eliteVictories + p.stats.expertVictories,
+  },
+];
+
+const BOSS_CONTRACT_ROTATION: { id: string; label: string; goal: number; reward: number }[] = [
+  { id: 'boss', label: 'Juggernaut Boss', goal: 2, reward: 360 },
+  { id: 'pmc_warlord', label: 'PMC Warlord', goal: 2, reward: 460 },
+  { id: 'elite_warlord', label: 'Elite Warlord', goal: 1, reward: 620 },
+  { id: 'globex_overlord', label: 'Globex Overlord', goal: 1, reward: 750 },
+  { id: 'mire_leviathan', label: 'Mire Leviathan', goal: 1, reward: 680 },
+  { id: 'harbor_leviathan', label: 'Abyssal Leviathan', goal: 1, reward: 720 },
+];
+
+export const CONTRACT_UNLOCK_TOWERS: TowerType[] = ['strike_team', 'arbalist'];
+
+export function getUnlockContractsForTower(targetTower: TowerType): ContractDefinition[] {
+  if (targetTower === 'void_miner') {
+    return [
+      {
+        id: 'unlock_void_miner_boss',
+        title: 'Hunt: PMC Warlord',
+        issuer: 'The Gunslinger',
+        description: 'Defeat the PMC Warlord boss 2× in live combat.',
+        goal: 2,
+        rewardCredits: 480,
+        getValue: (p) => p.bossKillsByType?.['pmc_warlord'] ?? 0,
+      },
+      {
+        id: 'unlock_void_miner_dmg',
+        title: 'Recon Sniper Firepower',
+        issuer: 'Marshal Boone',
+        description: 'Deal 30,000 total damage using Recon Sniper.',
+        goal: 30000,
+        rewardCredits: 420,
+        getValue: (p) => Math.round(p.towerDamageDealt?.recon_sniper ?? 0),
+      },
+      {
+        id: 'unlock_void_miner_kills',
+        title: 'Barracks Takedowns',
+        issuer: 'Syndicate Broker',
+        description: 'Score 60 eliminations using Barracks squads.',
+        goal: 60,
+        rewardCredits: 380,
+        getValue: (p) => p.towerKills?.barracks ?? 0,
+      },
+    ];
+  }
+  if (targetTower === 'arbalist') {
+    return [
+      {
+        id: 'unlock_arbalist_boss',
+        title: 'Hunt: Elite Warlord',
+        issuer: 'The Gunslinger',
+        description: 'Defeat the Elite Warlord boss 1× in live combat.',
+        goal: 1,
+        rewardCredits: 620,
+        getValue: (p) => p.bossKillsByType?.['elite_warlord'] ?? 0,
+      },
+      {
+        id: 'unlock_arbalist_dmg',
+        title: 'Mortar Firepower',
+        issuer: 'Marshal Boone',
+        description: 'Deal 28,000 total damage using Mortar.',
+        goal: 28000,
+        rewardCredits: 420,
+        getValue: (p) => Math.round(p.towerDamageDealt?.mortar ?? 0),
+      },
+      {
+        id: 'unlock_arbalist_kills',
+        title: 'Engineer Takedowns',
+        issuer: 'Chief Mechanic',
+        description: 'Score 50 eliminations using Engineer.',
+        goal: 50,
+        rewardCredits: 380,
+        getValue: (p) => p.towerKills?.engineer ?? 0,
+      },
+    ];
+  }
+  // Default: Strike Team
+  return [
+    {
+      id: 'unlock_strike_team_boss',
+      title: 'Hunt: Juggernaut Boss',
+      issuer: 'The Gunslinger',
+      description: 'Defeat the Juggernaut Boss 2× in live combat.',
+      goal: 2,
+      rewardCredits: 380,
+      getValue: (p) => p.bossKillsByType?.['boss'] ?? 0,
+    },
+    {
+      id: 'unlock_strike_team_dmg',
+      title: 'Ranger Firepower',
+      issuer: 'Marshal Boone',
+      description: 'Deal 25,000 total damage using Ranger.',
+      goal: 25000,
+      rewardCredits: 400,
+      getValue: (p) => Math.round(p.towerDamageDealt?.ranger ?? 0),
+    },
+    {
+      id: 'unlock_strike_team_kills',
+      title: 'Gunslinger Bounty',
+      issuer: 'Syndicate Broker',
+      description: 'Score 40 eliminations using Gunslinger.',
+      goal: 40,
+      rewardCredits: 420,
+      getValue: (p) => p.towerKills?.gunslinger ?? 0,
+    },
+  ];
+}
+
+export function getContractsForTower(towerType: TowerType, towerName: string): ContractDefinition[] {
+  if (CONTRACT_UNLOCK_TOWERS.includes(towerType)) {
+    return getUnlockContractsForTower(towerType);
+  }
+  let hash = 0;
+  for (let i = 0; i < towerType.length; i++) hash = (hash * 31 + towerType.charCodeAt(i)) >>> 0;
+  const bossSpec = BOSS_CONTRACT_ROTATION[hash % BOSS_CONTRACT_ROTATION.length];
+  const dmgGoal =
+    towerType === 'void_miner'
+      ? 12000
+      : towerType === 'supply_truck'
+      ? 8000
+      : 35000;
+  const killGoal = towerType === 'void_miner' ? 40 : 85;
+  return [
+    {
+      id: `${towerType}_boss_${bossSpec.id}`,
+      title: `Hunt: ${bossSpec.label}`,
+      issuer: 'The Gunslinger',
+      description: `Defeat ${bossSpec.label} ${bossSpec.goal}× in live combat (any map).`,
+      goal: bossSpec.goal,
+      rewardCredits: bossSpec.reward,
+      getValue: (p) => p.bossKillsByType?.[bossSpec.id] ?? 0,
+    },
+    {
+      id: `${towerType}_dmg`,
+      title: `${towerName} Firepower`,
+      issuer: 'Marshal Boone',
+      description: `Deal ${dmgGoal.toLocaleString()} total damage using ${towerName}.`,
+      goal: dmgGoal,
+      rewardCredits: 420,
+      getValue: (p) => Math.round(p.towerDamageDealt?.[towerType] ?? 0),
+    },
+    {
+      id: `${towerType}_kills`,
+      title: `${towerName} Bounty`,
+      issuer: 'Syndicate Broker',
+      description: `Score ${killGoal} eliminations using ${towerName}.`,
+      goal: killGoal,
+      rewardCredits: 380,
+      getValue: (p) => p.towerKills?.[towerType] ?? 0,
+    },
+  ];
+}
+
+export interface ChallengeModifiers {
+  enemyHpMult?: number;
+  heavyBossHpMult?: number;
+  enemySpeedMult?: number;
+  flyingSpeedMult?: number;
+  startCashMult?: number;
+  waveCashMult?: number;
+  baseHpOverride?: number;
+  extraHidden?: boolean;
+  extraFlying?: boolean;
+  extraElite?: boolean;
+  aggressiveTowers?: boolean;
+  empInterference?: boolean;
+  towerCostMult?: number;
+  enemyArmorBonus?: number;
+  noAirstrike?: boolean;
+}
+
+export interface CustomModifierDef {
+  id: string;
+  name: string;
+  shortTag: string;
+  description: string;
+  bonusPct: number;
+  accent: 'amber' | 'rose' | 'sky' | 'violet' | 'emerald';
+  modifiers: ChallengeModifiers;
+}
+
+export const CUSTOM_MODIFIERS: CustomModifierDef[] = [
+  {
+    id: 'custom_reinforced',
+    name: 'Reinforced Hulls',
+    shortTag: '+35% HP',
+    description: 'All enemies spawn with +35% maximum health.',
+    bonusPct: 15,
+    accent: 'rose',
+    modifiers: { enemyHpMult: 1.35 },
+  },
+  {
+    id: 'custom_forced_march',
+    name: 'Forced March',
+    shortTag: '+25% SPD',
+    description: 'Hostiles advance 25% faster down every lane.',
+    bonusPct: 15,
+    accent: 'amber',
+    modifiers: { enemySpeedMult: 1.25 },
+  },
+  {
+    id: 'custom_nightfall',
+    name: 'Nightfall Ops',
+    shortTag: 'HIDDEN+',
+    description: 'Deploys additional Hidden stealth units across waves.',
+    bonusPct: 15,
+    accent: 'violet',
+    modifiers: { extraHidden: true },
+  },
+  {
+    id: 'custom_air_superiority',
+    name: 'Air Superiority',
+    shortTag: 'AIR+',
+    description: 'Extra flying raids moving 25% faster.',
+    bonusPct: 15,
+    accent: 'sky',
+    modifiers: { extraFlying: true, flyingSpeedMult: 1.25 },
+  },
+  {
+    id: 'custom_war_inflation',
+    name: 'War Inflation',
+    shortTag: '+20% COST',
+    description: 'Tower placements and upgrades cost 20% more cash.',
+    bonusPct: 20,
+    accent: 'amber',
+    modifiers: { towerCostMult: 1.2 },
+  },
+  {
+    id: 'custom_jammed_comms',
+    name: 'Jammed Comms',
+    shortTag: 'NO AIR',
+    description: 'Disables Commander Airstrikes for the entire operation.',
+    bonusPct: 15,
+    accent: 'rose',
+    modifiers: { noAirstrike: true },
+  },
+  {
+    id: 'custom_hardened_plating',
+    name: 'Hardened Plating',
+    shortTag: '-18% DMG',
+    description: 'Enemies reduce non-armor-piercing damage by 18%.',
+    bonusPct: 20,
+    accent: 'violet',
+    modifiers: { enemyArmorBonus: 0.18 },
+  },
+  {
+    id: 'custom_glass_base',
+    name: 'Glass Base',
+    shortTag: '50 HP',
+    description: 'Caps starting Base HP at 50 for zero-error defense.',
+    bonusPct: 25,
+    accent: 'rose',
+    modifiers: { baseHpOverride: 50 },
+  },
+];
+
+export interface CustomChallengePreset {
+  id: string;
+  name: string;
+  subtitle: string;
+  mapId: 'river_crossing' | 'desert_outpost' | 'military_base' | 'desert_insurgent_base' | 'harbor' | 'scrapyard_yard';
+  difficulty: 'easy' | 'intermediate' | 'elite' | 'expert';
+  modifierIds: string[];
+  bonusPct: number;
+}
+
+export const CUSTOM_CHALLENGE_PRESETS: CustomChallengePreset[] = [
+  {
+    id: 'preset_blackout_ironman',
+    name: 'Blackout Ironman',
+    subtitle: 'Nightfall Ops + Jammed Comms + Glass Base',
+    mapId: 'military_base',
+    difficulty: 'intermediate',
+    modifierIds: ['custom_nightfall', 'custom_jammed_comms', 'custom_glass_base'],
+    bonusPct: 55,
+  },
+  {
+    id: 'preset_sky_siege',
+    name: 'Sky Siege',
+    subtitle: 'Air Superiority + Forced March + Reinforced Hulls',
+    mapId: 'desert_insurgent_base',
+    difficulty: 'intermediate',
+    modifierIds: ['custom_air_superiority', 'custom_forced_march', 'custom_reinforced'],
+    bonusPct: 45,
+  },
+  {
+    id: 'preset_economic_crunch',
+    name: 'Economic Crunch',
+    subtitle: 'War Inflation + Hardened Plating + Reinforced Hulls',
+    mapId: 'river_crossing',
+    difficulty: 'elite',
+    modifierIds: ['custom_war_inflation', 'custom_hardened_plating', 'custom_reinforced'],
+    bonusPct: 55,
+  },
+];
+
+export interface ChallengeDefinition {
+  id: string;
+  name: string;
+  unlocksTower: TowerType;
+  allowedTowers: TowerType[];
+  mapId: 'river_crossing' | 'desert_outpost' | 'military_base' | 'desert_insurgent_base' | 'harbor' | 'scrapyard_yard';
+  difficulty: 'easy' | 'intermediate' | 'elite' | 'expert';
+  modifierName: string;
+  modifierSummary: string;
+  rewardCredits: number;
+  modifiers: ChallengeModifiers;
+}
+
+export interface ChallengeLoadoutStatus {
+  canStart: boolean;
+  missingTowers: TowerType[];
+  restrictedTowers: TowerType[];
+  lockedTowers: TowerType[];
+}
+
+export function getChallengeLoadoutStatus(
+  challenge: ChallengeDefinition,
+  profile: PlayerProfile
+): ChallengeLoadoutStatus {
+  const allowed = new Set(challenge.allowedTowers);
+  const equipped = profile.equippedTowers ?? [];
+  const unlocked = new Set(profile.unlockedTowers ?? []);
+  const lockedTowers = challenge.allowedTowers.filter((t) => !unlocked.has(t));
+  const missingTowers = challenge.allowedTowers.filter((t) => !equipped.includes(t));
+  const restrictedTowers = equipped.filter((t) => !allowed.has(t));
+  return {
+    canStart:
+      lockedTowers.length === 0 &&
+      missingTowers.length === 0 &&
+      restrictedTowers.length === 0,
+    missingTowers,
+    restrictedTowers,
+    lockedTowers,
+  };
+}
+
+export const CHALLENGES: ChallengeDefinition[] = [
+  {
+    id: 'bootcamp_endurance',
+    name: 'Bootcamp Endurance',
+    unlocksTower: 'ranger',
+    allowedTowers: ['ranger', 'mortar'],
+    mapId: 'military_base',
+    difficulty: 'easy',
+    modifierName: 'Armored Swarm',
+    modifierSummary: '+40% Enemy HP',
+    rewardCredits: 450,
+    modifiers: { enemyHpMult: 1.4 },
+  },
+  {
+    id: 'naval_blockade',
+    name: 'Naval Blockade',
+    unlocksTower: 'gunboat',
+    allowedTowers: ['gunboat', 'recon_sniper'],
+    mapId: 'river_crossing',
+    difficulty: 'easy',
+    modifierName: 'Swift Surge',
+    modifierSummary: '+25% Enemy Speed · River Crossing',
+    rewardCredits: 500,
+    modifiers: { enemySpeedMult: 1.25 },
+  },
+  {
+    id: 'hold_the_line',
+    name: 'Hold the Line',
+    unlocksTower: 'barracks',
+    allowedTowers: ['barracks', 'engineer'],
+    mapId: 'desert_outpost',
+    difficulty: 'easy',
+    modifierName: 'Tight Budget',
+    modifierSummary: '-30% Wave Cash',
+    rewardCredits: 550,
+    modifiers: { waveCashMult: 0.7 },
+  },
+  {
+    id: 'night_watch',
+    name: 'Night Watch',
+    unlocksTower: 'recon_sniper',
+    allowedTowers: ['marksman'],
+    mapId: 'military_base',
+    difficulty: 'intermediate',
+    modifierName: 'Stealth Ops',
+    modifierSummary: 'Marksman ONLY · Extra Hidden Enemies · -15% Starting Cash',
+    rewardCredits: 540,
+    modifiers: { extraHidden: true, startCashMult: 0.85 },
+  },
+  {
+    id: 'engineers_despair',
+    name: "Engineer's Despair",
+    unlocksTower: 'engineer',
+    allowedTowers: ['engineer', 'aa_gunner'],
+    mapId: 'desert_outpost',
+    difficulty: 'intermediate',
+    modifierName: 'Sky & Steel',
+    modifierSummary: 'Extra Flying Waves · +50% Heavy & Boss HP',
+    rewardCredits: 580,
+    modifiers: { extraFlying: true, heavyBossHpMult: 1.5 },
+  },
+  {
+    id: 'danger_close',
+    name: 'Danger Close',
+    unlocksTower: 'mortar',
+    allowedTowers: ['mortar', 'barracks'],
+    mapId: 'river_crossing',
+    difficulty: 'intermediate',
+    modifierName: 'Relentless Pace',
+    modifierSummary: '+25% Enemy Speed & HP',
+    rewardCredits: 560,
+    modifiers: { enemySpeedMult: 1.25, enemyHpMult: 1.25 },
+  },
+  {
+    id: 'no_fly_zone',
+    name: 'No-Fly Zone',
+    unlocksTower: 'aa_gunner',
+    allowedTowers: ['aa_gunner', 'gunslinger'],
+    mapId: 'military_base',
+    difficulty: 'intermediate',
+    modifierName: 'Aerial Assault',
+    modifierSummary: 'Heavy Flying Swarms · Faster Air Units',
+    rewardCredits: 540,
+    modifiers: { extraFlying: true, flyingSpeedMult: 1.28 },
+  },
+  {
+    id: 'corporate_takeover',
+    name: 'Corporate Takeover',
+    unlocksTower: 'pmc_base',
+    allowedTowers: ['pmc_base', 'mortar'],
+    mapId: 'desert_outpost',
+    difficulty: 'intermediate',
+    modifierName: 'Ironman',
+    modifierSummary: 'Base HP = 50 · +30% Enemy HP',
+    rewardCredits: 650,
+    modifiers: { baseHpOverride: 50, enemyHpMult: 1.3 },
+  },
+  {
+    id: 'high_noon_showdown',
+    name: 'High Noon Showdown',
+    unlocksTower: 'gunslinger',
+    allowedTowers: ['gunslinger', 'recon_sniper'],
+    mapId: 'desert_outpost',
+    difficulty: 'intermediate',
+    modifierName: 'High Stakes',
+    modifierSummary: '-20% Starting Cash · +35% Enemy HP',
+    rewardCredits: 420,
+    modifiers: { startCashMult: 0.8, enemyHpMult: 1.35 },
+  },
+  {
+    id: 'silent_contract',
+    name: 'Silent Contract',
+    unlocksTower: 'assassin',
+    allowedTowers: ['assassin', 'gunslinger'],
+    mapId: 'military_base',
+    difficulty: 'intermediate',
+    modifierName: 'Stealth Ops',
+    modifierSummary: 'Extra Hidden & Elite Enemies',
+    rewardCredits: 550,
+    modifiers: { extraHidden: true, extraElite: true },
+  },
+  {
+    id: 'supply_line_siege',
+    name: 'Supply Line Siege',
+    unlocksTower: 'supply_truck',
+    allowedTowers: ['supply_truck', 'ranger', 'barracks'],
+    mapId: 'military_base',
+    difficulty: 'elite',
+    modifierName: 'Globex Vanguard',
+    modifierSummary: 'Aggressive Tower-Targeting · Extra Heavy Armor',
+    rewardCredits: 750,
+    modifiers: { aggressiveTowers: true, heavyBossHpMult: 1.45, extraElite: true },
+  },
+  {
+    id: 'danger_close_airspace',
+    name: 'Danger Close Airspace',
+    unlocksTower: 'jtac',
+    allowedTowers: ['jtac', 'aa_gunner', 'ranger'],
+    mapId: 'desert_insurgent_base',
+    difficulty: 'intermediate',
+    modifierName: 'Air-Raid Turbulence',
+    modifierSummary: '+25% Enemy Speed · Extra Flying Waves',
+    rewardCredits: 620,
+    modifiers: { enemySpeedMult: 1.25, extraFlying: true },
+  },
+  {
+    id: 'drone_blackout',
+    name: 'Drone Blackout',
+    unlocksTower: 'drone_operator',
+    allowedTowers: ['drone_operator', 'engineer', 'supply_truck'],
+    mapId: 'military_base',
+    difficulty: 'intermediate',
+    modifierName: 'EMP Interference',
+    modifierSummary: '-20% Tower Range · +20% Reload Time',
+    rewardCredits: 660,
+    modifiers: { empInterference: true },
+  },
+];
+
+export function getModifierBonusPct(modifierIds: string[]): number {
+  let total = 0;
+  for (const id of modifierIds) {
+    const custom = CUSTOM_MODIFIERS.find((c) => c.id === id);
+    if (custom) total += custom.bonusPct;
+    else if (CHALLENGES.some((c) => c.id === id)) total += 15;
+  }
+  return total;
+}
+
+export function combineChallengeModifiers(modifierIds: string[]): ChallengeModifiers | null {
+  const sources: ChallengeModifiers[] = [
+    ...CHALLENGES.filter((c) => modifierIds.includes(c.id)).map((c) => c.modifiers),
+    ...CUSTOM_MODIFIERS.filter((c) => modifierIds.includes(c.id)).map((c) => c.modifiers),
+  ];
+  if (sources.length === 0) return null;
+  const merged: ChallengeModifiers = {};
+  for (const m of sources) {
+    if (m.enemyHpMult) merged.enemyHpMult = (merged.enemyHpMult ?? 1) * m.enemyHpMult;
+    if (m.heavyBossHpMult) merged.heavyBossHpMult = (merged.heavyBossHpMult ?? 1) * m.heavyBossHpMult;
+    if (m.enemySpeedMult) merged.enemySpeedMult = (merged.enemySpeedMult ?? 1) * m.enemySpeedMult;
+    if (m.flyingSpeedMult) merged.flyingSpeedMult = (merged.flyingSpeedMult ?? 1) * m.flyingSpeedMult;
+    if (m.startCashMult) merged.startCashMult = (merged.startCashMult ?? 1) * m.startCashMult;
+    if (m.waveCashMult) merged.waveCashMult = (merged.waveCashMult ?? 1) * m.waveCashMult;
+    if (m.towerCostMult) merged.towerCostMult = (merged.towerCostMult ?? 1) * m.towerCostMult;
+    if (m.enemyArmorBonus) merged.enemyArmorBonus = Math.min(0.45, (merged.enemyArmorBonus ?? 0) + m.enemyArmorBonus);
+    if (m.baseHpOverride !== undefined) {
+      merged.baseHpOverride = merged.baseHpOverride !== undefined ? Math.min(merged.baseHpOverride, m.baseHpOverride) : m.baseHpOverride;
+    }
+    if (m.extraHidden) merged.extraHidden = true;
+    if (m.extraFlying) merged.extraFlying = true;
+    if (m.extraElite) merged.extraElite = true;
+    if (m.aggressiveTowers) merged.aggressiveTowers = true;
+    if (m.empInterference) merged.empInterference = true;
+    if (m.noAirstrike) merged.noAirstrike = true;
+  }
+  return merged;
+}
+
+export interface ShopItem {
+  type: TowerType;
+  cost: number;
+  tagline: string;
+  requiredMasteredTowers?: number;
+}
+
+export interface AchievementDefinition {
+  id: string;
+  title: string;
+  description: string;
+  reward: number;
+  goal: number;
+  getValue: (profile: PlayerProfile) => number;
+}
+
+export const ACHIEVEMENTS: AchievementDefinition[] = [
+  {
+    id: 'first_blood',
+    title: 'First Blood',
+    description: 'Eliminate 25 hostiles across standard matches.',
+    reward: 60,
+    goal: 25,
+    getValue: (p) => p.stats.totalKills,
+  },
+  {
+    id: 'first_victory',
+    title: 'First Victory',
+    description: 'Win a standard match on any map.',
+    reward: 150,
+    goal: 1,
+    getValue: (p) => p.stats.victories,
+  },
+  {
+    id: 'sniper_elite',
+    title: 'Sniper Elite',
+    description: 'Score 100 eliminations with the Recon Sniper.',
+    reward: 180,
+    goal: 100,
+    getValue: (p) => p.stats.sniperKills,
+  },
+  {
+    id: 'master_engineer',
+    title: 'Master Engineer',
+    description: 'Upgrade an Engineer tower to Tier 5 in a standard match.',
+    reward: 180,
+    goal: 5,
+    getValue: (p) => p.stats.maxEngineerTier,
+  },
+  {
+    id: 'artillery_commander',
+    title: 'Artillery Commander',
+    description: 'Score 75 eliminations with the Mortar Team.',
+    reward: 180,
+    goal: 75,
+    getValue: (p) => p.stats.mortarKills,
+  },
+  {
+    id: 'pmc_breaker',
+    title: 'PMC Breaker',
+    description: 'Defeat the Rogue PMC Invasion on Intermediate difficulty.',
+    reward: 260,
+    goal: 1,
+    getValue: (p) => p.stats.intermediateVictories,
+  },
+  {
+    id: 'veteran_commander',
+    title: 'Veteran Commander',
+    description: 'Clear 50 total waves across standard matches.',
+    reward: 220,
+    goal: 50,
+    getValue: (p) => p.stats.wavesCleared,
+  },
+  {
+    id: 'full_arsenal',
+    title: 'Full Arsenal',
+    description: 'Unlock all 11 towers in the Tower Shop.',
+    reward: 400,
+    goal: 11,
+    getValue: (p) => p.unlockedTowers.length,
+  },
+  {
+    id: 'apex_marksman',
+    title: 'Apex Marksman',
+    description: 'Score 350 eliminations with the Recon Sniper.',
+    reward: 320,
+    goal: 350,
+    getValue: (p) => p.stats.sniperKills,
+  },
+  {
+    id: 'gunslinger_ace',
+    title: 'Frontier Legend',
+    description: 'Score 120 eliminations with the Gunslinger.',
+    reward: 200,
+    goal: 120,
+    getValue: (p) => p.stats.gunslingerKills,
+  },
+  {
+    id: 'silent_blade',
+    title: 'Silent Blade',
+    description: 'Score 150 eliminations with the Assassin.',
+    reward: 280,
+    goal: 150,
+    getValue: (p) => p.stats.assassinKills,
+  },
+  {
+    id: 'boss_hunter',
+    title: 'Boss Hunter',
+    description: 'Eliminate 10 Boss hostiles across standard matches.',
+    reward: 250,
+    goal: 10,
+    getValue: (p) => p.stats.bossKills,
+  },
+  {
+    id: 'field_logistician',
+    title: 'Field Logistician',
+    description: 'Purchase 50 tower upgrades in standard matches.',
+    reward: 160,
+    goal: 50,
+    getValue: (p) => p.stats.totalUpgrades,
+  },
+  {
+    id: 'air_superiority',
+    title: 'Air Superiority',
+    description: 'Call in 10 Commander Airstrikes.',
+    reward: 180,
+    goal: 10,
+    getValue: (p) => p.stats.airstrikesUsed,
+  },
+  {
+    id: 'apex_warlord',
+    title: 'Thousand Strong',
+    description: 'Eliminate 1,000 hostiles across standard matches.',
+    reward: 350,
+    goal: 1000,
+    getValue: (p) => p.stats.totalKills,
+  },
+  {
+    id: 'juggernaut_slayer',
+    title: 'War Machine Breaker',
+    description: 'Eliminate 3,000 hostiles across standard matches.',
+    reward: 600,
+    goal: 3000,
+    getValue: (p) => p.stats.totalKills,
+  },
+  {
+    id: 'frontline_legend',
+    title: 'Frontline Legend',
+    description: 'Clear 150 total waves across standard matches.',
+    reward: 400,
+    goal: 150,
+    getValue: (p) => p.stats.wavesCleared,
+  },
+  {
+    id: 'apex_ascendant',
+    title: 'Apex Ascendant',
+    description: 'Unlock your first Tier 6 Apex Upgrade.',
+    reward: 300,
+    goal: 1,
+    getValue: (p) => p.unlockedTier6.length,
+  },
+  {
+    id: 'challenge_master',
+    title: 'Challenge Master',
+    description: 'Complete 4 Tier 6 Mastery Challenges.',
+    reward: 450,
+    goal: 4,
+    getValue: (p) => p.completedChallenges.length,
+  },
+  {
+    id: 'elite_survivor',
+    title: 'Elite Survivor',
+    description: 'Survive and win on Elite difficulty.',
+    reward: 500,
+    goal: 1,
+    getValue: (p) => p.stats.eliteVictories,
+  },
+  {
+    id: 'globex_vanquisher',
+    title: 'Globex Vanquisher',
+    description: 'Defeat the Globex Coalition on Expert difficulty.',
+    reward: 850,
+    goal: 1,
+    getValue: (p) => p.stats.expertVictories,
+  },
+  {
+    id: 'grand_marshal',
+    title: 'Grand Marshal',
+    description: 'Reach Commander Level 10.',
+    reward: 500,
+    goal: 10,
+    getValue: (p) => getLevelFromXp(p.xp).level,
+  },
+];
+
+export const DAILY_RESET_MS = 24 * 60 * 60 * 1000;
+
+interface DailyMissionTemplate {
+  id: string;
+  title: string;
+  description: string;
+  metric: DailyMissionMetric;
+  goal: number;
+  rewardCredits: number;
+  rewardXp: number;
+}
+
+const DAILY_MISSION_POOL: DailyMissionTemplate[] = [
+  {
+    id: 'daily_elim_60',
+    title: 'Sector Sweep',
+    description: 'Eliminate 60 hostiles in standard matches.',
+    metric: 'kills',
+    goal: 60,
+    rewardCredits: 85,
+    rewardXp: 110,
+  },
+  {
+    id: 'daily_elim_120',
+    title: 'Heavy Attrition',
+    description: 'Eliminate 120 hostiles across standard matches.',
+    metric: 'kills',
+    goal: 120,
+    rewardCredits: 135,
+    rewardXp: 165,
+  },
+  {
+    id: 'daily_waves_10',
+    title: 'Hold the Line',
+    description: 'Clear 10 waves in standard matches.',
+    metric: 'waves',
+    goal: 10,
+    rewardCredits: 90,
+    rewardXp: 120,
+  },
+  {
+    id: 'daily_waves_18',
+    title: 'Sustained Defense',
+    description: 'Clear 18 waves in standard matches.',
+    metric: 'waves',
+    goal: 18,
+    rewardCredits: 145,
+    rewardXp: 180,
+  },
+  {
+    id: 'daily_upgrades_8',
+    title: 'Field Logistics',
+    description: 'Purchase 8 tower upgrades in standard matches.',
+    metric: 'upgrades',
+    goal: 8,
+    rewardCredits: 75,
+    rewardXp: 95,
+  },
+  {
+    id: 'daily_airstrike_2',
+    title: 'Close Air Support',
+    description: 'Call in 2 Commander Airstrikes.',
+    metric: 'airstrikes',
+    goal: 2,
+    rewardCredits: 80,
+    rewardXp: 100,
+  },
+  {
+    id: 'daily_bounty_12',
+    title: 'Frontier Justice',
+    description: 'Score 12 eliminations with the Gunslinger.',
+    metric: 'bounty_kills',
+    goal: 12,
+    rewardCredits: 115,
+    rewardXp: 140,
+  },
+  {
+    id: 'daily_victory_1',
+    title: 'Operation Complete',
+    description: 'Win 1 standard match on any map.',
+    metric: 'victories',
+    goal: 1,
+    rewardCredits: 150,
+    rewardXp: 200,
+  },
+  {
+    id: 'daily_boss_1',
+    title: 'High-Value Target',
+    description: 'Eliminate 1 Boss hostile in a standard match.',
+    metric: 'boss_kills',
+    goal: 1,
+    rewardCredits: 140,
+    rewardXp: 175,
+  },
+];
+
+export function generateDailyMissions(now = Date.now()): { missions: DailyMissionState[]; resetAt: number } {
+  const daySeed = Math.floor(now / DAILY_RESET_MS);
+  const picked: DailyMissionTemplate[] = [];
+  const pool = [...DAILY_MISSION_POOL];
+  let seed = daySeed * 2654435761;
+  while (picked.length < 3 && pool.length > 0) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const idx = seed % pool.length;
+    picked.push(pool.splice(idx, 1)[0]);
+  }
+  const resetAt = (daySeed + 1) * DAILY_RESET_MS;
+  return {
+    missions: picked.map((t) => ({
+      ...t,
+      progress: 0,
+      claimed: false,
+    })),
+    resetAt,
+  };
+}
+
+export function ensureDailyMissionsFresh(profile: PlayerProfile, now = Date.now()): boolean {
+  if (!Array.isArray(profile.dailyMissions) || profile.dailyMissions.length === 0 || now >= (profile.dailyResetAt || 0)) {
+    const fresh = generateDailyMissions(now);
+    profile.dailyMissions = fresh.missions;
+    profile.dailyResetAt = fresh.resetAt;
+    return true;
+  }
+  return false;
+}
+
+export const TOWER_SHOP_ITEMS: ShopItem[] = [
+  {
+    type: 'ranger',
+    cost: 0,
+    tagline: 'Starter infantry tower. Learn magazine ammo, reloads, and branching upgrades.',
+  },
+  {
+    type: 'barracks',
+    cost: 450,
+    tagline: 'Early Tier · Deploys squads onto the road. Scales into Railtroopers, Shielders, or Flamethrower.',
+  },
+  {
+    type: 'recon_sniper',
+    cost: 620,
+    tagline: 'Early Tier · Cliff / Elevated only. Anti-Materiel heavy sniper or Recon Semi-Auto reveal rounds.',
+  },
+  {
+    type: 'gunslinger',
+    cost: 700,
+    tagline: 'Early Tier · Revolver quick-draw Bounty Hunter, Shotgun, Dual Revolvers & Antique Rifle.',
+  },
+  {
+    type: 'engineer',
+    cost: 1100,
+    tagline: 'Mid Tier · Land only. Deploys Rocket Sentries or a Repair Drone with Thermite fire pools.',
+  },
+  {
+    type: 'gunboat',
+    cost: 1350,
+    tagline: 'Mid Tier · Water-only river patrol vessel. Upgrades into rocket salvos or Greek Fire DoT.',
+  },
+  {
+    type: 'aa_gunner',
+    cost: 1550,
+    tagline: 'Mid Tier · Land only. Anti-Air priority (+50% vs Flying), homing SAMs or Radar Flak aura.',
+  },
+  {
+    type: 'mortar',
+    cost: 2250,
+    tagline: 'High Tier · Land only. High-arc AoE artillery scaling into Skyburst MLRS or Incendiary Siege Battery.',
+  },
+  {
+    type: 'pmc_base',
+    cost: 2850,
+    tagline: 'High Tier · Land only. Spawns PMC squads, Dual-Weapon Specialists & Battle Tanks.',
+  },
+  {
+    type: 'assassin',
+    cost: 3400,
+    tagline: 'Endgame Tier · Explosive Sniper + Stealth Rifle/Sniper ops OR Cloaked Pistol + loyal Knife/Pistol Assassins.',
+  },
+  {
+    type: 'supply_truck',
+    cost: 1850,
+    tagline: 'Mid-High Support · Reload, repair & morale aura convoy. Essential against Globex!',
+  },
+  {
+    type: 'jtac',
+    cost: 2450,
+    tagline: 'Mid-High Tier · Land & Cliff. Calls A-10 Warthog strikes or Napalm & Illumination Flares.',
+  },
+  {
+    type: 'drone_operator',
+    cost: 2300,
+    tagline: 'Mid-High Tier · Land & Cliff. Commands FPV Strike Gunships or Thermal Incendiary Drones with Hidden Aura.',
+  },
+  {
+    type: 'contractor',
+    cost: 1650,
+    tagline: 'Intermediate · Sends prisoners & trained killers down the path while firing a rapid machine pistol. M3 unlocks a 36 DMG burst Laser Pistol.',
+  },
+  {
+    type: 'sonic_soldier',
+    cost: 5000,
+    tagline: 'Advanced · Requires 5 fully mastered (Rank 3) towers. Fires piercing, slowing soundwaves and overcharged sticky Sonic Booms (cap 3/enemy).',
+    requiredMasteredTowers: SONIC_SOLDIER_REQUIRED_MASTERIES,
+  },
+  {
+    type: 'first_responders',
+    cost: 1200,
+    tagline: 'Amphibious Spawner (Land/Water/Cliff) · Spawns Police, fast Riot Shielders, SWAT (Air+Hidden), Laser-Gun Medics (revives once at max), & mid-map Boats. Rescues drowned units for cash.',
+  },
+];
+
+export interface UnobtainableTowerInfo {
+  type: TowerType;
+  badge: string;
+  unlockTitle: string;
+  unlockRequirement: string;
+  tagline: string;
+  accent: 'amber' | 'rose';
+}
+
+export const UNOBTAINABLE_TOWERS: UnobtainableTowerInfo[] = [];
+
+export const UNOBTAINABLE_TOWER_TYPES: ReadonlySet<TowerType> = new Set<TowerType>(
+  UNOBTAINABLE_TOWERS.map((t) => t.type)
+);
+
+export function createDefaultProfile(): PlayerProfile {
+  const fresh = generateDailyMissions();
+  return {
+    name: 'Commander',
+    xp: 0,
+    credits: 0,
+    unlockedTowers: ['ranger'],
+    equippedTowers: ['ranger'],
+    unlockedTier6: [],
+    completedChallenges: [],
+    completedNightmareChapters: [],
+    unlockedModifiers: [],
+    claimedAchievements: [],
+    claimedContracts: [],
+    selectedContractTower: 'strike_team',
+    bossKillsByType: {},
+    towerDamageDealt: {},
+    towerKills: {},
+    towerBossKills: {},
+    towerMastery: {},
+    disabledMastery: {},
+    selectedMasteryTower: 'ranger',
+    earnedBadges: [],
+    materials: {
+      mutagen_core: 0,
+      recon_chip: 0,
+      iron_core: 0,
+    },
+    keybinds: cloneDefaultKeybinds(),
+    dailyMissions: fresh.missions,
+    dailyResetAt: fresh.resetAt,
+    stats: {
+      gamesPlayed: 0,
+      victories: 0,
+      intermediateVictories: 0,
+      eliteVictories: 0,
+      expertVictories: 0,
+      wavesCleared: 0,
+      totalKills: 0,
+      bossKills: 0,
+      sniperKills: 0,
+      mortarKills: 0,
+      gunslingerKills: 0,
+      assassinKills: 0,
+      airstrikesUsed: 0,
+      totalUpgrades: 0,
+      maxEngineerTier: 0,
+    },
+  };
+}
+
+export function getLevelFromXp(xp: number): { level: number; currentXp: number; nextLevelXp: number; progress: number } {
+  let level = 1;
+  let remaining = Math.max(0, Math.floor(xp));
+  let needed = 200;
+  while (remaining >= needed) {
+    remaining -= needed;
+    level += 1;
+    needed = Math.round(200 + (level - 1) * 90);
+  }
+  return {
+    level,
+    currentXp: remaining,
+    nextLevelXp: needed,
+    progress: Math.max(0, Math.min(1, remaining / needed)),
+  };
+}
+
+export function loadProfile(): PlayerProfile {
+  try {
+    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (!raw) return createDefaultProfile();
+    const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+    const validTowers: TowerType[] = ['ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman'];
+    const unlocked = Array.isArray(parsed.unlockedTowers)
+      ? Array.from(
+          new Set([
+            'ranger',
+            ...parsed.unlockedTowers.filter(
+              (t): t is TowerType => validTowers.includes(t) && !UNOBTAINABLE_TOWER_TYPES.has(t)
+            ),
+          ])
+        )
+      : ['ranger'];
+    const equippedTowers = Array.isArray(parsed.equippedTowers)
+      ? Array.from(
+          new Set(
+            parsed.equippedTowers.filter(
+              (t): t is TowerType => validTowers.includes(t) && (unlocked as TowerType[]).includes(t)
+            )
+          )
+        ).slice(0, MAX_EQUIPPED_TOWERS)
+      : (unlocked as TowerType[]).slice(0, MAX_EQUIPPED_TOWERS);
+    const keybinds = cloneDefaultKeybinds();
+    if (parsed.keybinds && typeof parsed.keybinds === 'object') {
+      const kb = parsed.keybinds as Partial<KeybindConfig>;
+      if (kb.towers && typeof kb.towers === 'object') {
+        for (const t of validTowers) {
+          const val = kb.towers[t];
+          if (typeof val === 'string' && val.trim()) {
+            keybinds.towers[t] = val;
+          }
+        }
+      }
+      if (typeof kb.airstrike === 'string' && kb.airstrike.trim()) {
+        keybinds.airstrike = kb.airstrike;
+      }
+    }
+    const unlockedTier6 = Array.isArray(parsed.unlockedTier6)
+      ? Array.from(new Set(parsed.unlockedTier6.filter((t): t is TowerType => validTowers.includes(t))))
+      : [];
+    const completedChallenges = Array.isArray(parsed.completedChallenges)
+      ? Array.from(new Set(parsed.completedChallenges.filter((id): id is string => typeof id === 'string')))
+      : [];
+    const unlockedModifiers = Array.from(
+      new Set([
+        ...completedChallenges,
+        ...(Array.isArray(parsed.unlockedModifiers)
+          ? parsed.unlockedModifiers.filter((id): id is string => typeof id === 'string')
+          : []),
+      ])
+    );
+    const claimed = Array.isArray(parsed.claimedAchievements)
+      ? Array.from(new Set(parsed.claimedAchievements.filter((id): id is string => typeof id === 'string')))
+      : [];
+    const now = Date.now();
+    const hasValidDaily =
+      Array.isArray(parsed.dailyMissions) &&
+      parsed.dailyMissions.length > 0 &&
+      typeof parsed.dailyResetAt === 'number' &&
+      now < parsed.dailyResetAt;
+    const daily = hasValidDaily
+      ? { missions: parsed.dailyMissions as DailyMissionState[], resetAt: parsed.dailyResetAt as number }
+      : generateDailyMissions(now);
+    return {
+      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim().slice(0, 20) : 'Commander',
+      xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? Math.max(0, Math.floor(parsed.xp)) : 0,
+      credits: typeof parsed.credits === 'number' && Number.isFinite(parsed.credits) ? Math.max(0, Math.floor(parsed.credits)) : 0,
+      unlockedTowers: unlocked as TowerType[],
+      equippedTowers,
+      unlockedTier6,
+      completedChallenges,
+      completedNightmareChapters: Array.isArray(parsed.completedNightmareChapters)
+        ? Array.from(
+            new Set(
+              parsed.completedNightmareChapters.filter(
+                (n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 4
+              )
+            )
+          ).sort((a, b) => a - b)
+        : [],
+      unlockedModifiers,
+      claimedAchievements: claimed,
+      claimedContracts: Array.isArray(parsed.claimedContracts)
+        ? Array.from(new Set(parsed.claimedContracts.filter((id): id is string => typeof id === 'string')))
+        : [],
+      selectedContractTower:
+        typeof parsed.selectedContractTower === 'string' && CONTRACT_UNLOCK_TOWERS.includes(parsed.selectedContractTower as TowerType)
+          ? (parsed.selectedContractTower as TowerType)
+          : 'strike_team',
+      bossKillsByType:
+        parsed.bossKillsByType && typeof parsed.bossKillsByType === 'object' ? parsed.bossKillsByType : {},
+      towerDamageDealt:
+        parsed.towerDamageDealt && typeof parsed.towerDamageDealt === 'object' ? parsed.towerDamageDealt : {},
+      towerKills:
+        parsed.towerKills && typeof parsed.towerKills === 'object' ? parsed.towerKills : {},
+      towerBossKills:
+        parsed.towerBossKills && typeof parsed.towerBossKills === 'object' ? parsed.towerBossKills : {},
+      towerMastery:
+        parsed.towerMastery && typeof parsed.towerMastery === 'object' ? parsed.towerMastery : {},
+      disabledMastery:
+        parsed.disabledMastery && typeof parsed.disabledMastery === 'object' ? parsed.disabledMastery : {},
+      selectedMasteryTower:
+        typeof parsed.selectedMasteryTower === 'string' && validTowers.includes(parsed.selectedMasteryTower as TowerType)
+          ? (parsed.selectedMasteryTower as TowerType)
+          : 'ranger',
+      earnedBadges: Array.isArray(parsed.earnedBadges)
+        ? parsed.earnedBadges.filter((id): id is string => typeof id === 'string')
+        : [],
+      materials: {
+        mutagen_core: Math.max(0, Math.floor(parsed.materials?.mutagen_core ?? 0)),
+        recon_chip: Math.max(0, Math.floor(parsed.materials?.recon_chip ?? 0)),
+        iron_core: Math.max(0, Math.floor(parsed.materials?.iron_core ?? 0)),
+      },
+      keybinds,
+      dailyMissions: daily.missions.map((m) => ({
+        ...m,
+        progress: Math.max(0, Math.min(m.goal, Math.floor(m.progress ?? 0))),
+        claimed: !!m.claimed,
+      })),
+      dailyResetAt: daily.resetAt,
+      stats: {
+        gamesPlayed: Math.max(0, Math.floor(parsed.stats?.gamesPlayed ?? 0)),
+        victories: Math.max(0, Math.floor(parsed.stats?.victories ?? 0)),
+        intermediateVictories: Math.max(0, Math.floor(parsed.stats?.intermediateVictories ?? 0)),
+        eliteVictories: Math.max(0, Math.floor(parsed.stats?.eliteVictories ?? 0)),
+        expertVictories: Math.max(0, Math.floor(parsed.stats?.expertVictories ?? 0)),
+        wavesCleared: Math.max(0, Math.floor(parsed.stats?.wavesCleared ?? 0)),
+        totalKills: Math.max(0, Math.floor(parsed.stats?.totalKills ?? 0)),
+        bossKills: Math.max(0, Math.floor(parsed.stats?.bossKills ?? 0)),
+        sniperKills: Math.max(0, Math.floor(parsed.stats?.sniperKills ?? 0)),
+        mortarKills: Math.max(0, Math.floor(parsed.stats?.mortarKills ?? 0)),
+        gunslingerKills: Math.max(0, Math.floor(parsed.stats?.gunslingerKills ?? 0)),
+        assassinKills: Math.max(0, Math.floor(parsed.stats?.assassinKills ?? 0)),
+        airstrikesUsed: Math.max(0, Math.floor(parsed.stats?.airstrikesUsed ?? 0)),
+        totalUpgrades: Math.max(0, Math.floor(parsed.stats?.totalUpgrades ?? 0)),
+        maxEngineerTier: Math.max(0, Math.floor(parsed.stats?.maxEngineerTier ?? 0)),
+      },
+    };
+  } catch {
+    return createDefaultProfile();
+  }
+}
+
+export function saveProfile(profile: PlayerProfile): void {
+  try {
+    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function resetProfile(): PlayerProfile {
+  try {
+    window.localStorage.removeItem(PROFILE_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+  return createDefaultProfile();
+}
