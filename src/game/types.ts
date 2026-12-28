@@ -1148,7 +1148,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   ranger: {
     type: 'ranger',
     name: 'Ranger',
-    cost: 260,
+    cost: 380,
     limit: 8,
     placement: 'land',
     range: 10.5,
@@ -1181,7 +1181,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   recon_sniper: {
     type: 'recon_sniper',
     name: 'Recon Sniper',
-    cost: 580,
+    cost: 800,
     limit: 4,
     placement: 'cliff',
     range: 22.5,
@@ -1203,7 +1203,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   mortar: {
     type: 'mortar',
     name: 'Mortar Team',
-    cost: 540,
+    cost: 780,
     limit: 3,
     placement: 'land',
     range: 24.0,
@@ -1269,7 +1269,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   jtac: {
     type: 'jtac',
     name: 'JTAC',
-    cost: 580,
+    cost: 850,
     limit: 3,
     placement: 'both',
     range: 14.5,
@@ -1280,7 +1280,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   drone_operator: {
     type: 'drone_operator',
     name: 'Drone Operator',
-    cost: 560,
+    cost: 800,
     limit: 3,
     placement: 'both',
     range: 15.0,
@@ -1291,7 +1291,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   cobalt_9: {
     type: 'cobalt_9',
     name: 'Cobalt-9',
-    cost: 1850,
+    cost: 2600,
     limit: 4,
     placement: 'both',
     range: 24.0,
@@ -5164,7 +5164,8 @@ export interface EnemyStats {
   hidden?: boolean;
   flying?: boolean;
   isBoss?: boolean;
-  lightFireResist?: number; // multiplier on non-rocket/non-rail hits below 38 dmg
+  lightFireResist?: number; // multiplier on bullet hits below 38 dmg
+  explosiveResist?: number; // multiplier on rocket and airstrike hits
   radioactiveResist?: number; // multiplier on non-rail hits against radioactive mutants
   burstResist?: boolean; // caps single burst hits and mitigates airstrike burst
   empPulse?: boolean;
@@ -5418,7 +5419,8 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
     baseDamage: 28,
     firstWave: 12,
     lightFireResist: 0.68,
-    ability: '8-wheel armored personnel carrier with heavy armor and turret autocannon.',
+    explosiveResist: 0.78,
+    ability: '8-wheel armored personnel carrier resists explosives and fields a turret autocannon.',
     canShootUnits: true,
     shootRange: 10.0,
     shootDamage: 28,
@@ -5459,8 +5461,9 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
     firstWave: 24,
     isBoss: true,
     lightFireResist: 0.68,
+    explosiveResist: 0.72,
     burstResist: true,
-    ability: 'PMC Warlord mech with reinforced armor, heavy cannon, and burst/airstrike resistance.',
+    ability: 'PMC Warlord mech with reinforced armor, explosive and burst resistance, and a heavy cannon.',
     canShootUnits: true,
     shootRange: 13.5,
     shootDamage: 62,
@@ -5565,8 +5568,9 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
     baseDamage: 55,
     firstWave: 15,
     lightFireResist: 0.48,
+    explosiveResist: 0.72,
     burstResist: true,
-    ability: 'Colossal siege walker with heavy tower-shredding cannon fire.',
+    ability: 'Colossal siege walker resists explosives and delivers heavy tower-shredding cannon fire.',
     canShootUnits: true,
     canShootTowers: true,
     towerShootDamage: 68,
@@ -5633,8 +5637,9 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
     firstWave: 30,
     isBoss: true,
     lightFireResist: 0.55,
+    explosiveResist: 0.72,
     burstResist: true,
-    ability: 'Syndicate Triumvirate supreme boss with devastating tower-targeting barrage.',
+    ability: 'Syndicate Triumvirate supreme boss resists explosives and unleashes a devastating tower-targeting barrage.',
     canShootUnits: true,
     canShootTowers: true,
     towerShootDamage: 120,
@@ -5744,6 +5749,7 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
     firstWave: 14,
     ability: 'Heavily plated main battle tank firing punishing shells at placed towers.',
     lightFireResist: 0.5,
+    explosiveResist: 0.72,
     canShootUnits: true,
     canShootTowers: true,
     towerShootDamage: 72,
@@ -5764,10 +5770,11 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
     reward: 5000,
     baseDamage: 260,
     firstWave: 35,
-    ability: 'Wave 35 Boss · Relentless hyper-armored warlord with devastating tower-targeting barrages & EMP pulses.',
+    ability: 'Wave 35 Boss · Relentless hyper-armored warlord resists explosives and unleashes tower-targeting barrages & EMP pulses.',
     isBoss: true,
     burstResist: true,
     lightFireResist: 0.45,
+    explosiveResist: 0.68,
     empPulse: true,
     empRadius: 11.5,
     empCooldown: 9.0,
