@@ -3663,7 +3663,7 @@ export default function App() {
           <header className={`${snap.ac130?.active || snap.saviorCutscene?.active || snap.detour?.cutsceneActive ? 'hidden ' : ''}fob-panel hud-slide-down pointer-events-auto absolute left-2 right-2 top-2 z-10 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 sm:left-3 sm:right-3 sm:top-2.5 sm:flex-nowrap sm:gap-3 sm:px-3.5`}>
             {/* Grouped Combat Status Block */}
             <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
-              <span className="font-stencil hidden shrink-0 whitespace-nowrap text-xl leading-none font-extrabold text-[#ede7d5] sm:inline">
+              <span className="font-stencil hidden shrink-0 whitespace-nowrap text-xl leading-none font-extrabold text-[#ede7d5] md:inline">
                 VANGUARD
               </span>
 
@@ -3726,7 +3726,7 @@ export default function App() {
             </div>
 
             {/* Right Control Cluster — Prominent Wave Button + All Battle Controls */}
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:flex-nowrap sm:shrink-0">
               <span className="hidden shrink-0 whitespace-nowrap border-r border-[#4c564e] pr-2 font-mono text-[10px] uppercase text-[#c9c0a8] lg:inline">
                 {currentMap.name} ·{' '}
                 {snap.isSandbox ? (
@@ -3810,7 +3810,7 @@ export default function App() {
                 title="Pause / Resume (P)"
               >
                 {snap.paused ? <Play className="h-3.5 w-3.5 fill-current" /> : <Pause className="h-3.5 w-3.5" />}
-                <span className="hidden sm:inline">{snap.paused ? 'RESUME' : 'PAUSE'}</span>
+                <span className="hidden lg:inline">{snap.paused ? 'RESUME' : 'PAUSE'}</span>
               </button>
 
               <button
@@ -3836,7 +3836,7 @@ export default function App() {
                 title="Quick Restart"
               >
                 <RotateCcw className="h-3.5 w-3.5 text-[#f0ad42]" />
-                <span className="hidden md:inline">RESTART</span>
+                <span className="hidden lg:inline">RESTART</span>
               </button>
 
               <button
@@ -3852,7 +3852,7 @@ export default function App() {
                 title="Toggle Effects Quality"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{(snap.effectsQuality ?? 'high') === 'low' ? 'FX LOW' : 'FX HIGH'}</span>
+                <span className="hidden lg:inline">{(snap.effectsQuality ?? 'high') === 'low' ? 'FX LOW' : 'FX HIGH'}</span>
               </button>
 
               <button
@@ -3888,14 +3888,14 @@ export default function App() {
                 title="Return to Main Menu"
               >
                 <Home className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">MENU</span>
+                <span className="hidden lg:inline">MENU</span>
               </button>
             </div>
           </header>
 
           {/* Radio-style wave & boss warning message */}
           {waveRadio && !snap.ac130?.active && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
-            <div className="pointer-events-none absolute inset-x-0 top-[64px] z-10 px-3 sm:top-[60px]">
+            <div className="pointer-events-none absolute inset-x-0 top-[112px] z-10 px-3 sm:top-[64px]">
               <RadioWaveBanner
                 message={waveRadio.message}
                 isBoss={waveRadio.isBoss}
