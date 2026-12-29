@@ -47,7 +47,7 @@ export interface BuiltMap {
   isLandPlaceable: (x: number, z: number, footprint: number) => boolean;
   isWaterPlaceable: (x: number, z: number, footprint: number) => boolean;
   isCliffPlaceable: (x: number, z: number, footprint: number, extraMargin?: number) => { ok: boolean; y: number };
-  getWaterStationPoint: (nearX: number, nearZ: number, footprint?: number) => Vec2 | null;
+  getWaterStationPoint: (nearX: number, nearZ: number, footprint?: number, avoid?: Vec2[], avoidRadius?: number) => Vec2 | null;
   getWaterPatrolPoints: (station: Vec2, footprint?: number) => [Vec2, Vec2];
   setCliffHighlightsVisible: (visible: boolean) => void;
   dispose: () => void;
@@ -1668,7 +1668,7 @@ export function buildMap(
     riverDistance: getDistanceToRiver,
   });
 
-  const getWaterStationPoint = (nearX: number, nearZ: number, footprint = 2.2): Vec2 | null => {
+  const getWaterStationPoint = (nearX: number, nearZ: number, footprint = 2.2, avoid: Vec2[] = [], avoidRadius = 8): Vec2 | null => {
     if (!def.hasWater || !def.riverPoints || def.riverPoints.length < 2 || !def.riverHalfWidth) {
       return null;
     }
@@ -1691,6 +1691,7 @@ export function buildMap(
           const cx = bx + nx * off;
           const cz = bz + nz * off;
           if (!isWaterPlaceable(cx, cz, footprint)) continue;
+          if (avoid.some((p) => Math.hypot(p.x - cx, p.z - cz) < avoidRadius)) continue;
           const dSq = (cx - nearX) * (cx - nearX) + (cz - nearZ) * (cz - nearZ);
           if (dSq < bestDistSq) {
             bestDistSq = dSq;

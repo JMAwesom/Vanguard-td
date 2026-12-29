@@ -589,6 +589,7 @@ interface UnitEntity {
   frBoatDamageMult?: number;
   frBoatAnchored?: boolean;
   frResponseCar?: boolean;
+  frSlot?: number; // parking slot along the road so several First Responders vehicles don't stack
   waterStationX?: number;
   waterStationZ?: number;
   waterPatrolAx?: number;
@@ -5532,7 +5533,12 @@ export class VanguardEngine {
       const floatY = this.isSubmerged ? Math.max(0, this.floodCurrentY + 0.14) : 0.08;
       y = floatY;
       if (this.builtMap.definition.hasWater) {
-        const station = this.builtMap.getWaterStationPoint(owner.x, owner.z, 2.2);
+        const takenStations = this.units
+          .filter((o) => o.type === 'response_boat' && o.hp > 0 && o.waterStationX !== undefined && o.waterStationZ !== undefined)
+          .map((o) => ({ x: o.waterStationX as number, z: o.waterStationZ as number }));
+        const station =
+          this.builtMap.getWaterStationPoint(owner.x, owner.z, 2.2, takenStations) ??
+          this.builtMap.getWaterStationPoint(owner.x, owner.z, 2.2);
         if (station) {
           waterStationX = station.x;
           waterStationZ = station.z;
@@ -5668,6 +5674,7 @@ export class VanguardEngine {
       category,
       betrayalCheckTimer: 4.5 + Math.random() * 3.5,
       betrayalRolled: false,
+      frSlot: (type === 'police_car' || type === 'ambulance') ? this.units.filter((o) => (o.type === 'police_car' || o.type === 'ambulance') && o.hp > 0).length : 0,
       hitProxy,
     });
   }
@@ -8138,10 +8145,13 @@ export class VanguardEngine {
       arcMat.opacity = frac * 0.85;
       rig.slashArc.rotation.z = (1 - frac) * 1.45 * (t.slashSwingDir ?? 1);
       rig.slashArc.scale.setScalar(1 + (1 - frac) * 0.25);
-      rig.rightArmPivot.rotation.set(
-        -Math.PI * 0.42,
-        -0.55 * (t.slashSwingDir ?? 1) * (1 - frac * 0.8),
-        -0.38 * (t.slashSwingDir ?? 1)
+      // Ease into the swing (about 2-3 frames) instead of snapping ~40 degrees in a single frame
+      const swingK = 1 - Math.exp(-34 * dt);
+      const arm = rig.rightArmPivot.rotation;
+      arm.set(
+        THREE.MathUtils.lerp(arm.x, -Math.PI * 0.42, swingK),
+        THREE.MathUtils.lerp(arm.y, -0.55 * (t.slashSwingDir ?? 1) * (1 - frac * 0.8), swingK),
+        THREE.MathUtils.lerp(arm.z, -0.38 * (t.slashSwingDir ?? 1), swingK)
       );
       rig.torsoPivot.rotation.x = 0.14 * frac;
     } else {
@@ -12406,6 +12416,22 @@ export class VanguardEngine {
     }
   }
 
+  // Slide toward the lane point instead of snapping: at sharp road corners the lateral
+  // offset swings across the new heading and used to teleport units up to ~2.4 world units in one frame.
+  private followLaneSmooth(u: UnitEntity, tx: number, tz: number, dt: number) {
+    const dx = tx - u.x;
+    const dz = tz - u.z;
+    const d = Math.hypot(dx, dz);
+    const maxStep = Math.max(u.speed * dt * 1.6, d * (1 - Math.exp(-14 * dt)));
+    if (d <= maxStep || d < 1e-5) {
+      u.x = tx;
+      u.z = tz;
+    } else {
+      u.x += (dx / d) * maxStep;
+      u.z += (dz / d) * maxStep;
+    }
+  }
+
   private updateUnits(dt: number) {
     for (const u of this.units) {
       if (u.hp <= 0) continue;
@@ -12581,8 +12607,7 @@ export class VanguardEngine {
           }
         }
         u.lateralOffset = THREE.MathUtils.clamp(u.lateralOffset + sepLat * dt, -1.65, 1.65);
-        u.x = _vecA.x + rightX * u.lateralOffset;
-        u.z = _vecA.z + rightZ * u.lateralOffset;
+        this.followLaneSmooth(u, _vecA.x + rightX * u.lateralOffset, _vecA.z + rightZ * u.lateralOffset, dt);
         u.rig.rootPivot.position.set(u.x, 0, u.z);
         const retreatAngle = Math.atan2(_vecB.x, _vecB.z);
         u.rig.rootPivot.rotation.y = lerpAngle(u.rig.rootPivot.rotation.y, retreatAngle, 1 - Math.exp(-10 * dt));
@@ -12654,7 +12679,7 @@ export class VanguardEngine {
           u.shadowMesh.position.set(u.x, floatY + 0.02, u.z);
         } else {
           // Road vehicle (Police Car / Ambulance): drives on the road to mid-map, stays flat, spins wheels!
-          const midDist = this.builtMap.totalLength * 0.5;
+          const midDist = Math.min(this.builtMap.totalLength - 8, this.builtMap.totalLength * 0.5 + (u.frSlot ?? 0) * 3.8);
           if (!u.frBoatAnchored && u.dist > midDist) {
             u.dist = Math.max(midDist, u.dist - u.speed * dt);
             this.builtMap.getPointAtDistance(u.dist, _vecA, _vecB);
@@ -12964,8 +12989,7 @@ export class VanguardEngine {
           }
         }
         u.lateralOffset = THREE.MathUtils.clamp(u.lateralOffset + sepLat * dt, -1.65, 1.65);
-        u.x = _vecA.x + rightX * u.lateralOffset;
-        u.z = _vecA.z + rightZ * u.lateralOffset;
+        this.followLaneSmooth(u, _vecA.x + rightX * u.lateralOffset, _vecA.z + rightZ * u.lateralOffset, dt);
         u.rig.rootPivot.position.set(u.x, 0, u.z);
 
         const moveAngle = Math.atan2(-_vecB.x, -_vecB.z);
