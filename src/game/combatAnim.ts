@@ -99,6 +99,7 @@ export interface EnemyAnimSubject {
   rig: R6Rig;
   walkPhase: number;
   hitFlinch?: number;
+  shootRecoil?: number;
   lastYaw?: number;
   bankRoll?: number;
   entranceAge?: number;
@@ -114,6 +115,7 @@ export interface EnemyAnimSubject {
  *  - Wheeled vehicles: rolling wheels + terrain suspension shake scaled to speed
  *  - Aircraft / drones: rotor spin + forward pitch + turn banking
  * Step speed strictly tracks `realSpeed` (slowed enemies step slower; stunned/frozen enemies freeze).
+ * All pose transitions are smoothly damped so speed/state changes never snap.
  */
 export function applyEnemyLocomotion(
   e: EnemyAnimSubject,
@@ -125,9 +127,13 @@ export function applyEnemyLocomotion(
   quality: EffectsQuality,
   isBossOverride?: boolean
 ): void {
-  // Decay non-accumulating hit flinch cleanly back to 0
-  const flinch = THREE.MathUtils.damp(e.hitFlinch ?? 0, 0, 14, dt);
+  const safeDt = Math.min(0.05, Math.max(0.0001, dt));
+
+  // Decay non-accumulating hit flinch & shooting recoil cleanly back to 0
+  const flinch = THREE.MathUtils.damp(e.hitFlinch ?? 0, 0, 14, safeDt);
   e.hitFlinch = flinch < 0.005 ? 0 : flinch;
+  const shotRec = THREE.MathUtils.damp(e.shootRecoil ?? 0, 0, 13, safeDt);
+  e.shootRecoil = shotRec < 0.005 ? 0 : shotRec;
 
   // Compute yaw turn rate for aircraft banking
   const prevYaw = e.lastYaw ?? moveYaw;
@@ -139,7 +145,7 @@ export function applyEnemyLocomotion(
   // Boss entrance settle (first 1.1s on spawn)
   const isBoss = isBossOverride ?? e.isBoss;
   if (isBoss && (e.entranceAge ?? 2) < 1.1) {
-    e.entranceAge = (e.entranceAge ?? 0) + dt;
+    e.entranceAge = (e.entranceAge ?? 0) + safeDt;
     const p = Math.min(1, e.entranceAge / 1.1);
     const ease = 1 - Math.pow(1 - p, 3);
     const baseS = e.rig.rootPivot.userData.baseScale ?? e.rig.rootPivot.scale.y;
@@ -148,17 +154,35 @@ export function applyEnemyLocomotion(
     e.rig.rootPivot.scale.setScalar(s);
   }
 
+  const blend = 1 - Math.exp(-(isDistant ? 10 : 15) * safeDt);
+
   // Wheeled vehicles
   if (e.rig.wheels) {
-    for (const w of e.rig.wheels) w.rotation.x += dt * realSpeed * 2.2;
+    for (const w of e.rig.wheels) w.rotation.x += safeDt * realSpeed * 2.2;
     if (!isDistant && quality === 'high' && realSpeed > 0.05) {
       const rumble = Math.min(1, realSpeed / 4.5);
-      e.rig.torsoPivot.rotation.x = Math.sin(time * 16 + e.id) * 0.018 * rumble - flinch * 0.06;
-      e.rig.torsoPivot.rotation.z = Math.cos(time * 11 + e.id * 1.3) * 0.024 * rumble;
-      e.rig.torsoPivot.position.y = Math.abs(Math.sin(time * 14 + e.id)) * 0.045 * rumble;
+      e.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(
+        e.rig.torsoPivot.rotation.x,
+        Math.sin(time * 16 + e.id) * 0.018 * rumble - flinch * 0.06 - shotRec * 0.045,
+        blend
+      );
+      e.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(
+        e.rig.torsoPivot.rotation.z,
+        Math.cos(time * 11 + e.id * 1.3) * 0.024 * rumble,
+        blend
+      );
+      e.rig.torsoPivot.position.y = THREE.MathUtils.lerp(
+        e.rig.torsoPivot.position.y,
+        Math.abs(Math.sin(time * 14 + e.id)) * 0.045 * rumble,
+        blend
+      );
     } else {
-      e.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.x, -flinch * 0.05, 1 - Math.exp(-12 * dt));
-      e.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.z, 0, 1 - Math.exp(-12 * dt));
+      e.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(
+        e.rig.torsoPivot.rotation.x,
+        -flinch * 0.05 - shotRec * 0.04,
+        1 - Math.exp(-12 * safeDt)
+      );
+      e.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.z, 0, 1 - Math.exp(-12 * safeDt));
     }
     return;
   }
@@ -166,15 +190,20 @@ export function applyEnemyLocomotion(
   // Aircraft / Drones / Gunships
   if (e.rig.rotors) {
     const rotorSpd = realSpeed > 0.01 ? 18 : 6;
-    for (const r of e.rig.rotors) r.rotation.y += dt * rotorSpd;
+    for (const r of e.rig.rotors) r.rotation.y += safeDt * rotorSpd;
     const baseY =
       e.type === 'emp_drone' ? 3.85 : e.type === 'vulture_gunship' ? 3.75 : e.type === 'pmc_gunship' ? 3.7 : 3.6;
     const bob = quality === 'low' && isDistant ? 0 : Math.sin(time * 3.5 + e.id) * 0.16;
-    e.rig.torsoPivot.position.y = baseY + bob;
+    e.rig.torsoPivot.position.y = THREE.MathUtils.damp(e.rig.torsoPivot.position.y, baseY + bob, 8, safeDt);
     const pitchTarget = realSpeed > 0.1 ? Math.min(0.18, realSpeed * 0.032) : 0;
     const bankTarget = THREE.MathUtils.clamp(-yawDiff * 4.5, -0.34, 0.34);
-    e.bankRoll = THREE.MathUtils.damp(e.bankRoll ?? 0, bankTarget, 7, dt);
-    e.rig.torsoPivot.rotation.x = THREE.MathUtils.damp(e.rig.torsoPivot.rotation.x, pitchTarget - flinch * 0.12, 8, dt);
+    e.bankRoll = THREE.MathUtils.damp(e.bankRoll ?? 0, bankTarget, 7, safeDt);
+    e.rig.torsoPivot.rotation.x = THREE.MathUtils.damp(
+      e.rig.torsoPivot.rotation.x,
+      pitchTarget - flinch * 0.12 - shotRec * 0.08,
+      8,
+      safeDt
+    );
     e.rig.torsoPivot.rotation.z = e.bankRoll;
     return;
   }
@@ -184,58 +213,114 @@ export function applyEnemyLocomotion(
   const frozen = realSpeed <= 0.01;
   if (!frozen) {
     const freq = gait === 'scout' ? 5.2 : gait === 'heavy' ? 2.8 : gait === 'infected' ? 3.4 : 4.1;
-    e.walkPhase += dt * realSpeed * freq;
+    e.walkPhase += safeDt * realSpeed * freq;
   }
   const s = Math.sin(e.walkPhase);
   const c = Math.cos(e.walkPhase);
+  const recoilScale = gait === 'heavy' ? 0.45 : 1.0;
   const flinchPitch = -flinch * (gait === 'heavy' ? 0.11 : 0.24);
+  const recTorsoPitch = -shotRec * 0.11 * recoilScale;
 
   if (gait === 'scout') {
     const swing = s * 0.88;
-    e.rig.leftLegPivot.rotation.x = swing;
-    e.rig.rightLegPivot.rotation.x = -swing;
-    e.rig.leftArmPivot.rotation.x = -swing * 0.92;
-    if (e.rig.weaponKind !== 'two_handed') e.rig.rightArmPivot.rotation.x = swing * 0.78;
-    e.rig.torsoPivot.rotation.x = (frozen ? 0.18 : 0.24) + flinchPitch;
-    e.rig.torsoPivot.rotation.z = s * 0.065;
-    e.rig.torsoPivot.rotation.y = isDistant ? 0 : s * 0.14;
-    e.rig.torsoPivot.position.y = 1.22 + Math.abs(s) * 0.11;
-    e.rig.headPivot.rotation.x = -0.18;
+    e.rig.leftLegPivot.rotation.x = THREE.MathUtils.lerp(e.rig.leftLegPivot.rotation.x, swing, blend);
+    e.rig.rightLegPivot.rotation.x = THREE.MathUtils.lerp(e.rig.rightLegPivot.rotation.x, -swing, blend);
+    e.rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(e.rig.leftArmPivot.rotation.x, -swing * 0.92, blend);
+    if (e.rig.weaponKind !== 'two_handed') {
+      e.rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(
+        e.rig.rightArmPivot.rotation.x,
+        swing * 0.78 + shotRec * 0.18,
+        blend
+      );
+    }
+    e.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(
+      e.rig.torsoPivot.rotation.x,
+      (frozen ? 0.18 : 0.24) + flinchPitch + recTorsoPitch,
+      blend
+    );
+    e.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.z, s * 0.065, blend);
+    e.rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.y, isDistant ? 0 : s * 0.14, blend);
+    e.rig.torsoPivot.position.y = THREE.MathUtils.lerp(
+      e.rig.torsoPivot.position.y,
+      1.22 + Math.abs(s) * 0.11 - shotRec * 0.02,
+      blend
+    );
+    e.rig.headPivot.rotation.x = THREE.MathUtils.lerp(e.rig.headPivot.rotation.x, -0.18 - recTorsoPitch * 0.5, blend);
+    e.rig.headPivot.rotation.z = THREE.MathUtils.lerp(e.rig.headPivot.rotation.z, 0, blend);
   } else if (gait === 'heavy') {
     const swing = s * 0.42;
-    e.rig.leftLegPivot.rotation.x = swing;
-    e.rig.rightLegPivot.rotation.x = -swing;
-    e.rig.leftArmPivot.rotation.x = -swing * 0.45;
-    e.rig.torsoPivot.rotation.x = Math.abs(c) * 0.04 + flinchPitch;
-    e.rig.torsoPivot.rotation.z = s * 0.115;
-    e.rig.torsoPivot.rotation.y = isDistant ? 0 : s * 0.07;
+    e.rig.leftLegPivot.rotation.x = THREE.MathUtils.lerp(e.rig.leftLegPivot.rotation.x, swing, blend);
+    e.rig.rightLegPivot.rotation.x = THREE.MathUtils.lerp(e.rig.rightLegPivot.rotation.x, -swing, blend);
+    e.rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(e.rig.leftArmPivot.rotation.x, -swing * 0.45, blend);
+    e.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(
+      e.rig.torsoPivot.rotation.x,
+      Math.abs(c) * 0.04 + flinchPitch + recTorsoPitch,
+      blend
+    );
+    e.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.z, s * 0.115, blend);
+    e.rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.y, isDistant ? 0 : s * 0.07, blend);
     // Heavy foot-plant dip on each step
-    e.rig.torsoPivot.position.y = 1.23 + Math.abs(s) * 0.055;
-    e.rig.headPivot.rotation.x = 0;
+    e.rig.torsoPivot.position.y = THREE.MathUtils.lerp(
+      e.rig.torsoPivot.position.y,
+      1.23 + Math.abs(s) * 0.055 - shotRec * 0.015,
+      blend
+    );
+    e.rig.headPivot.rotation.x = THREE.MathUtils.lerp(e.rig.headPivot.rotation.x, -recTorsoPitch * 0.4, blend);
+    e.rig.headPivot.rotation.z = THREE.MathUtils.lerp(e.rig.headPivot.rotation.z, 0, blend);
   } else if (gait === 'infected') {
     // Uneven lurching shamble with outstretched arms
     const limp = Math.sin(e.walkPhase * 0.5) * 0.18;
-    e.rig.leftLegPivot.rotation.x = s * 0.56 + limp;
-    e.rig.rightLegPivot.rotation.x = -s * 0.44 - limp * 0.6;
-    e.rig.leftArmPivot.rotation.x = -1.25 + s * 0.26;
-    e.rig.rightArmPivot.rotation.x = -1.18 - s * 0.22;
-    e.rig.torsoPivot.rotation.x = 0.28 + Math.abs(c) * 0.08 + flinchPitch;
-    e.rig.torsoPivot.rotation.z = s * 0.15 + limp * 0.35;
-    e.rig.torsoPivot.rotation.y = isDistant ? 0 : c * 0.12;
-    e.rig.torsoPivot.position.y = 1.18 + Math.abs(s) * 0.065;
-    e.rig.headPivot.rotation.x = -0.14;
-    e.rig.headPivot.rotation.z = s * 0.16;
+    e.rig.leftLegPivot.rotation.x = THREE.MathUtils.lerp(e.rig.leftLegPivot.rotation.x, s * 0.56 + limp, blend);
+    e.rig.rightLegPivot.rotation.x = THREE.MathUtils.lerp(e.rig.rightLegPivot.rotation.x, -s * 0.44 - limp * 0.6, blend);
+    e.rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(e.rig.leftArmPivot.rotation.x, -1.25 + s * 0.26, blend);
+    e.rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(
+      e.rig.rightArmPivot.rotation.x,
+      -1.18 - s * 0.22 + shotRec * 0.22,
+      blend
+    );
+    e.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(
+      e.rig.torsoPivot.rotation.x,
+      0.28 + Math.abs(c) * 0.08 + flinchPitch + recTorsoPitch,
+      blend
+    );
+    e.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.z, s * 0.15 + limp * 0.35, blend);
+    e.rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.y, isDistant ? 0 : c * 0.12, blend);
+    e.rig.torsoPivot.position.y = THREE.MathUtils.lerp(e.rig.torsoPivot.position.y, 1.18 + Math.abs(s) * 0.065, blend);
+    e.rig.headPivot.rotation.x = THREE.MathUtils.lerp(e.rig.headPivot.rotation.x, -0.14 - recTorsoPitch * 0.4, blend);
+    e.rig.headPivot.rotation.z = THREE.MathUtils.lerp(e.rig.headPivot.rotation.z, s * 0.16, blend);
   } else {
     // Regular military march: planted stride, subtle step bob, level head
     const swing = s * 0.62;
-    e.rig.leftLegPivot.rotation.x = swing;
-    e.rig.rightLegPivot.rotation.x = -swing;
-    e.rig.leftArmPivot.rotation.x = -swing * 0.62;
-    e.rig.torsoPivot.rotation.x = 0.04 + flinchPitch;
-    e.rig.torsoPivot.rotation.z = s * 0.065;
-    e.rig.torsoPivot.rotation.y = isDistant ? 0 : s * 0.095;
-    e.rig.torsoPivot.position.y = 1.25 + Math.abs(s) * 0.075;
-    e.rig.headPivot.rotation.x = -0.02;
+    e.rig.leftLegPivot.rotation.x = THREE.MathUtils.lerp(e.rig.leftLegPivot.rotation.x, swing, blend);
+    e.rig.rightLegPivot.rotation.x = THREE.MathUtils.lerp(e.rig.rightLegPivot.rotation.x, -swing, blend);
+    e.rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(e.rig.leftArmPivot.rotation.x, -swing * 0.62, blend);
+    e.rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(
+      e.rig.torsoPivot.rotation.x,
+      0.04 + flinchPitch + recTorsoPitch,
+      blend
+    );
+    e.rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.z, s * 0.065, blend);
+    e.rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(e.rig.torsoPivot.rotation.y, isDistant ? 0 : s * 0.095, blend);
+    e.rig.torsoPivot.position.y = THREE.MathUtils.lerp(
+      e.rig.torsoPivot.position.y,
+      1.25 + Math.abs(s) * 0.075 - shotRec * 0.02,
+      blend
+    );
+    e.rig.headPivot.rotation.x = THREE.MathUtils.lerp(e.rig.headPivot.rotation.x, -0.02 - recTorsoPitch * 0.5, blend);
+    e.rig.headPivot.rotation.z = THREE.MathUtils.lerp(e.rig.headPivot.rotation.z, 0, blend);
+  }
+
+  // Subtle non-accumulating weapon kick pulse for firing enemies (returns cleanly to rest)
+  if (e.rig.weaponPivot.userData.baseRotX === undefined) {
+    e.rig.weaponPivot.userData.baseRotX = e.rig.weaponPivot.rotation.x;
+  }
+  const baseWepX = e.rig.weaponPivot.userData.baseRotX as number;
+  if (shotRec > 0.005 || Math.abs(e.rig.weaponPivot.rotation.x - baseWepX) > 0.002) {
+    e.rig.weaponPivot.rotation.x = THREE.MathUtils.lerp(
+      e.rig.weaponPivot.rotation.x,
+      baseWepX - shotRec * 0.22 * recoilScale,
+      blend
+    );
   }
 }
 

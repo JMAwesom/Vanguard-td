@@ -109,8 +109,21 @@ export const FABRICATION_RECIPES: FabricationRecipe[] = [
       iron_core: 2,
     },
     tagline:
-      'One-path Void melee executioner. Splashes nearby foes, deals 2× to enemies with defense, lands a Critical Hit every 5th swing, slows up to 25%, purges resistances, and gains Kill Immunity at max level.',
-    tier6Note: 'Tier 6 Apex fabrication blueprint reserved for future foundry expansion.',
+      'One-path Void melee executioner ($700 base). Uncapped pierce per swing with heavy slow, balanced by a slow attack speed.',
+    tier6Note: 'Tier 6 disabled for balance this patch.',
+  },
+  {
+    towerType: 'vanguard_mech',
+    name: 'VANGUARD MECH',
+    creditsCost: 3500,
+    materials: {
+      mutagen_core: 1,
+      recon_chip: 3,
+      iron_core: 4,
+    },
+    tagline:
+      'Heavy tactical combat mech fabricated from salvaged armor cores. PlaneDrop deploy, twin autocannons, thermal optics, rocket pod, dual miniguns, and rail-laser.',
+    tier6Note: 'Tier 6 disabled for balance this patch.',
   },
 ];
 
@@ -123,6 +136,8 @@ export interface PlayerProfile {
   unlockedTier6: TowerType[];
   completedChallenges: string[];
   completedNightmareChapters: number[];
+  completedCampaignNodes?: string[];
+  claimedOperationBonuses?: string[];
   unlockedModifiers: string[];
   claimedAchievements: string[];
   claimedContracts: string[];
@@ -318,6 +333,8 @@ export const MASTERY_TOWER_ORDER: TowerType[] = [
   'sonic_soldier',
   'first_responders',
   'marksman',
+  'vanguard_mech',
+  'scout',
 ];
 
 function makePendingMastery(
@@ -578,17 +595,33 @@ export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
     passiveDesc: 'Designate any Marksman as Captain to buff surrounding Marksmen with +25% damage and +20% range.',
     passiveStatus: 'live',
   },
+  vanguard_mech: {
+    ...makePendingMastery('vanguard_mech', 14, 25, 12, 1.35),
+    passiveName: 'Overdrive Servos',
+    passiveDesc: 'Mastery Rework — Coming Soon / Disabled for Balance.',
+    passiveStatus: 'pending',
+  },
+  scout: {
+    ...makePendingMastery('scout', 10, 18, 10, 0.9),
+    passiveName: 'Rapid Recon',
+    passiveDesc: 'Mastery Rework — Coming Soon / Disabled for Balance.',
+    passiveStatus: 'pending',
+  },
 };
+
+export const MASTERY_SYSTEM_ENABLED = false;
 
 export function getUnlockedMasteryTier(profile: PlayerProfile, towerType: TowerType): number {
   return Math.max(0, Math.min(3, Math.floor(profile.towerMastery?.[towerType] ?? 0)));
 }
 
 export function isMasteryDisabled(profile: PlayerProfile, towerType: TowerType): boolean {
+  if (!MASTERY_SYSTEM_ENABLED) return true;
   return Boolean(profile.disabledMastery?.[towerType]);
 }
 
 export function getMasteryTier(profile: PlayerProfile, towerType: TowerType): number {
+  if (!MASTERY_SYSTEM_ENABLED) return 0;
   if (isMasteryDisabled(profile, towerType)) return 0;
   return getUnlockedMasteryTier(profile, towerType);
 }
@@ -742,29 +775,29 @@ export function getUnlockContractsForTower(targetTower: TowerType): ContractDefi
     return [
       {
         id: 'unlock_void_miner_boss',
-        title: 'Hunt: PMC Warlord',
+        title: 'Apex Hunt: PMC Warlord',
         issuer: 'The Gunslinger',
-        description: 'Defeat the PMC Warlord boss 2× in live combat.',
-        goal: 2,
-        rewardCredits: 480,
+        description: 'Defeat the PMC Warlord boss 10× in live combat (Extreme Unlock).',
+        goal: 10,
+        rewardCredits: 900,
         getValue: (p) => p.bossKillsByType?.['pmc_warlord'] ?? 0,
       },
       {
         id: 'unlock_void_miner_dmg',
-        title: 'Recon Sniper Firepower',
+        title: 'Veteran Marksman Firepower',
         issuer: 'Marshal Boone',
-        description: 'Deal 30,000 total damage using Recon Sniper.',
-        goal: 30000,
-        rewardCredits: 420,
+        description: 'Deal 500,000 total damage using Recon Sniper.',
+        goal: 500000,
+        rewardCredits: 850,
         getValue: (p) => Math.round(p.towerDamageDealt?.recon_sniper ?? 0),
       },
       {
         id: 'unlock_void_miner_kills',
-        title: 'Barracks Takedowns',
+        title: 'Total Barracks Mastery',
         issuer: 'Syndicate Broker',
-        description: 'Score 60 eliminations using Barracks squads.',
-        goal: 60,
-        rewardCredits: 380,
+        description: 'Score 1,200 eliminations using Barracks squads.',
+        goal: 1200,
+        rewardCredits: 750,
         getValue: (p) => p.towerKills?.barracks ?? 0,
       },
     ];
@@ -977,6 +1010,15 @@ export const CUSTOM_MODIFIERS: CustomModifierDef[] = [
     bonusPct: 25,
     accent: 'rose',
     modifiers: { baseHpOverride: 50 },
+  },
+  {
+    id: 'custom_heavy_ordnance',
+    name: 'Heavy Ordnance',
+    shortTag: 'ARMOR+',
+    description: 'Heavy & Boss units deploy with +45% HP and reinforced +15% armor plating.',
+    bonusPct: 20,
+    accent: 'amber',
+    modifiers: { heavyBossHpMult: 1.45, enemyArmorBonus: 0.15 },
   },
 ];
 
@@ -1217,6 +1259,18 @@ export const CHALLENGES: ChallengeDefinition[] = [
     modifierSummary: '-20% Tower Range · +20% Reload Time',
     rewardCredits: 660,
     modifiers: { empInterference: true },
+  },
+  {
+    id: 'steel_rain',
+    name: 'Steel Rain',
+    unlocksTower: 'vanguard_mech',
+    allowedTowers: ['vanguard_mech', 'engineer', 'aa_gunner'],
+    mapId: 'desert_outpost',
+    difficulty: 'elite',
+    modifierName: 'Heavy Ordnance',
+    modifierSummary: '+45% Heavy & Boss HP · +15% Enemy Armor Plating',
+    rewardCredits: 820,
+    modifiers: { heavyBossHpMult: 1.45, enemyArmorBonus: 0.15 },
   },
 ];
 
@@ -1583,6 +1637,11 @@ export function ensureDailyMissionsFresh(profile: PlayerProfile, now = Date.now(
 
 export const TOWER_SHOP_ITEMS: ShopItem[] = [
   {
+    type: 'scout',
+    cost: 150,
+    tagline: 'Early Tier · Linear 5-level rapid-fire scout rifleman. Low cost, fast cadence for opening waves.',
+  },
+  {
     type: 'ranger',
     cost: 0,
     tagline: 'Starter infantry tower. Learn magazine ammo, reloads, and branching upgrades.',
@@ -1590,78 +1649,83 @@ export const TOWER_SHOP_ITEMS: ShopItem[] = [
   {
     type: 'barracks',
     cost: 450,
-    tagline: 'Early Tier · Deploys squads onto the road. Scales into Railtroopers, Shielders, or Flamethrower.',
+    tagline: 'Early Tier · 8-level linear spawner deploying 1 unit per slot on independent balanced timers.',
   },
   {
     type: 'recon_sniper',
     cost: 620,
-    tagline: 'Early Tier · Cliff / Elevated only. Anti-Materiel heavy sniper or Recon Semi-Auto reveal rounds.',
+    tagline: 'Early Tier · Cliff / Elevated only. Branching: Spotter (hidden reveal + aura) or Patient Marksman (massive slow shots).',
   },
   {
     type: 'gunslinger',
     cost: 700,
-    tagline: 'Early Tier · Revolver quick-draw Bounty Hunter, Shotgun, Dual Revolvers & Antique Rifle.',
+    tagline: 'Early Tier · Linear. Weapon-swap unlocked immediately at L0; Bounty generation unlocks at L3.',
   },
   {
     type: 'engineer',
     cost: 1100,
-    tagline: 'Mid Tier · Land only. Deploys Rocket Sentries or a Repair Drone with Thermite fire pools.',
+    tagline: 'Mid Tier · Standalone DPS turret builder with periodic self-only stealth detection & Supply Truck repair.',
   },
   {
     type: 'gunboat',
     cost: 1350,
-    tagline: 'Mid Tier · Water-only river patrol vessel. Upgrades into rocket salvos or Greek Fire DoT.',
+    tagline: 'Mid Tier · Linear water-only river patrol vessel. No hidden detection or Greek Fire.',
   },
   {
     type: 'aa_gunner',
     cost: 1550,
-    tagline: 'Mid Tier · Land only. Anti-Air priority (+50% vs Flying), homing SAMs or Radar Flak aura.',
+    tagline: 'Mid Tier · Unmanned automated AA Turret. Air-only, 3× self-repair. Branching: CIWS or Rocket Barrage.',
   },
   {
     type: 'mortar',
     cost: 2250,
-    tagline: 'High Tier · Land only. High-arc AoE artillery scaling into Skyburst MLRS or Incendiary Siege Battery.',
+    tagline: 'High Tier · Linear long-range artillery. Lower ROF, massive range, upgrades into MLRS.',
   },
   {
     type: 'pmc_base',
     cost: 2850,
-    tagline: 'High Tier · Land only. Spawns PMC squads, Dual-Weapon Specialists & Battle Tanks.',
+    tagline: 'High Tier · 7-level linear spawner: Conscript, Striker, Marksman, Ramming Truck, Abrams MBT, Combat Mech & Mark II Crimson Mech.',
   },
   {
     type: 'assassin',
     cost: 3400,
-    tagline: 'Endgame Tier · Explosive Sniper + Stealth Rifle/Sniper ops OR Cloaked Pistol + loyal Knife/Pistol Assassins.',
+    tagline: 'Linear Stealth Killer · Fires marking darts at the Strongest hostile, amplifying all incoming damage on that target.',
   },
   {
     type: 'supply_truck',
     cost: 1850,
-    tagline: 'Mid-High Support · Reload, repair & morale aura convoy. Essential against Globex!',
+    tagline: 'Linear Support Convoy · High-HP armored supply aura vehicle. Repairable by Engineers.',
   },
   {
     type: 'jtac',
     cost: 2450,
-    tagline: 'Mid-High Tier · Land & Cliff. Calls A-10 Warthog strikes or Napalm & Illumination Flares.',
+    tagline: 'Linear Air Support · Opens the JTAC Tactical Tablet for manual AC-130 & VTOL loiter and fire control.',
   },
   {
     type: 'drone_operator',
     cost: 2300,
-    tagline: 'Mid-High Tier · Land & Cliff. Commands FPV Strike Gunships or Thermal Incendiary Drones with Hidden Aura.',
+    tagline: 'Linear Drone Command · Opens Tactical Tablet to manually assign drone types and targets.',
   },
   {
     type: 'contractor',
     cost: 1650,
-    tagline: 'Intermediate · Sends prisoners & trained killers down the path while firing a rapid machine pistol. M3 unlocks a 36 DMG burst Laser Pistol.',
+    tagline: 'Linear 5-Level Spawner · Auto-9 machine pistol + armored Prison Transport dropping 1 convict per cycle.',
   },
   {
     type: 'sonic_soldier',
     cost: 5000,
-    tagline: 'Advanced · Requires 5 fully mastered (Rank 3) towers. Fires piercing, slowing soundwaves and overcharged sticky Sonic Booms (cap 3/enemy).',
-    requiredMasteredTowers: SONIC_SOLDIER_REQUIRED_MASTERIES,
+    tagline: 'Linear Early Defender · Slow, infinite-pierce sonic waves with heavy enemy slow.',
+    requiredMasteredTowers: 0,
   },
   {
     type: 'first_responders',
     cost: 1200,
-    tagline: 'Amphibious Spawner (Land/Water/Cliff) · Spawns Police, fast Riot Shielders, SWAT (Air+Hidden), Laser-Gun Medics (revives once at max), & mid-map Boats. Rescues drowned units for cash.',
+    tagline: 'Linear Sequential Spawner · Medic, Patrol Officer, SWAT & water-only Marine Patrol Boat.',
+  },
+  {
+    type: 'vanguard_mech',
+    cost: 3200,
+    tagline: 'Fabrication Heavy Mech · PlaneDrop deploy. Autocannons, Thermal Visor, Rocket Pod, Dual Miniguns & Rail-Laser.',
   },
 ];
 
@@ -1691,6 +1755,8 @@ export function createDefaultProfile(): PlayerProfile {
     unlockedTier6: [],
     completedChallenges: [],
     completedNightmareChapters: [],
+    completedCampaignNodes: [],
+    claimedOperationBonuses: [],
     unlockedModifiers: [],
     claimedAchievements: [],
     claimedContracts: [],
@@ -1753,7 +1819,7 @@ export function loadProfile(): PlayerProfile {
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
     if (!raw) return createDefaultProfile();
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
-    const validTowers: TowerType[] = ['ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman'];
+    const validTowers: TowerType[] = ['ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'scout'];
     const unlocked = Array.isArray(parsed.unlockedTowers)
       ? Array.from(
           new Set([
@@ -1830,6 +1896,12 @@ export function loadProfile(): PlayerProfile {
               )
             )
           ).sort((a, b) => a - b)
+        : [],
+      completedCampaignNodes: Array.isArray(parsed.completedCampaignNodes)
+        ? Array.from(new Set(parsed.completedCampaignNodes.filter((id): id is string => typeof id === 'string')))
+        : [],
+      claimedOperationBonuses: Array.isArray(parsed.claimedOperationBonuses)
+        ? Array.from(new Set(parsed.claimedOperationBonuses.filter((id): id is string => typeof id === 'string')))
         : [],
       unlockedModifiers,
       claimedAchievements: claimed,

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EnemyType, UnitType } from './types';
 import {
   createAmbulanceModel,
+  createBarracksAPCModel,
   createMedicBagGroup,
   createPMCHeavyTankModel,
   createPMCLightTankModel,
@@ -40,6 +41,9 @@ export interface R6Rig {
   knifeMesh?: THREE.Object3D;
   cloakMaterials?: THREE.MeshStandardMaterial[];
   groundOffsetY?: number;
+  primaryGrip?: THREE.Object3D;
+  supportGrip?: THREE.Object3D;
+  chestGrip?: THREE.Object3D;
 }
 
 const _groundBox = new THREE.Box3();
@@ -1002,6 +1006,26 @@ export function createR6Rig(style: HumanoidStyle): R6Rig {
   const builtW = buildWeapon(style.weapon);
   weaponPivot.add(builtW.group);
 
+  // Explicit IK grip anchors so procedural arm solvers keep hands physically planted on the weapon
+  const primaryGrip = new THREE.Object3D();
+  primaryGrip.name = 'PrimaryGrip';
+  primaryGrip.position.set(0, 0, 0.04);
+  weaponPivot.add(primaryGrip);
+
+  const supportGrip = new THREE.Object3D();
+  supportGrip.name = 'SupportGrip';
+  supportGrip.position.set(
+    0,
+    weaponKind === 'two_handed' ? -0.04 : -0.02,
+    weaponKind === 'two_handed' ? Math.max(0.32, Math.min(0.68, builtW.muzzleZ * 0.42)) : 0.08
+  );
+  weaponPivot.add(supportGrip);
+
+  const chestGrip = new THREE.Object3D();
+  chestGrip.name = 'ChestGrip';
+  chestGrip.position.set(0.06, 0.02, 0.28);
+  torsoPivot.add(chestGrip);
+
   const muzzlePoint = new THREE.Object3D();
   muzzlePoint.position.set(0, 0.06, builtW.muzzleZ);
   weaponPivot.add(muzzlePoint);
@@ -1063,6 +1087,9 @@ export function createR6Rig(style: HumanoidStyle): R6Rig {
     weaponKind,
     hasShield: !!style.shield,
     reloadPod,
+    primaryGrip,
+    supportGrip,
+    chestGrip,
   };
 }
 
@@ -1109,6 +1136,7 @@ export function createRangerModel(topTier: number, bottomTier: number): R6Rig {
 
 function applyProneSniperPose(rig: R6Rig) {
   // Prone (lying on stomach) along +Z so rootPivot.rotation.y aims the entire sniper cleanly
+  rig.torsoPivot.userData.stance = 'prone';
   rig.torsoPivot.position.set(0, 0.34, -0.05);
   rig.torsoPivot.rotation.set(SNIPER_TORSO_X, 0, 0);
 
@@ -1130,7 +1158,37 @@ function applyProneSniperPose(rig: R6Rig) {
   finalizeProneSniperGrounding(rig);
 }
 
+function applyKneelingSniperPose(rig: R6Rig) {
+  // Kneeling on right knee with left foot planted forward, braced on cliff/land
+  rig.torsoPivot.userData.stance = 'kneeling';
+  rig.torsoPivot.position.set(0, 0.88, -0.02);
+  rig.torsoPivot.rotation.set(0.14, 0, 0);
+
+  // Right leg bent back kneeling on the ground; left leg planted forward as brace
+  rig.leftLegPivot.position.set(-0.22, 0.62, 0.24);
+  rig.leftLegPivot.rotation.set(-0.22, 0, -0.04);
+  rig.rightLegPivot.position.set(0.22, 0.48, -0.22);
+  rig.rightLegPivot.rotation.set(Math.PI / 2 - 0.14, 0, 0.06);
+
+  // Head upright along optic
+  rig.headPivot.rotation.set(-0.1, 0, 0);
+
+  // Arms braced in low-ready kneeling rifle stance (~35° muzzle down)
+  rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.48, 0, -0.22);
+  rig.leftArmPivot.rotation.set(-Math.PI / 2 + 0.58, 0, 0.62);
+  rig.weaponPivot.position.set(-0.06, -0.62, 0.22);
+  rig.weaponPivot.rotation.set(Math.PI / 2 - 0.14, 0, 0.22);
+
+  // Measure lowest mesh vertex so boots & rear knee sit flush on cliffTopY (zero cliff clipping)
+  const exclude = new Set<THREE.Object3D>([rig.muzzleFlash]);
+  const off = computeRootGroundOffset(rig.rootPivot, exclude, 0.025);
+  rig.groundOffsetY = off;
+  rig.rootPivot.position.y = off;
+}
+
 export function createReconSniperModel(topTier: number, bottomTier: number): R6Rig {
+  const isProneMax = topTier >= 5 || bottomTier >= 5;
+
   // Bottom Path Tiers 3–5: Close-Support Recon Semi-Auto Rifle (NO fire/burn styling)
   if (bottomTier >= 3) {
     const rig = createR6Rig({
@@ -1145,7 +1203,8 @@ export function createReconSniperModel(topTier: number, bottomTier: number): R6R
       weapon: 'auto_sniper',
       scale: bottomTier >= 5 ? 1.12 : 1.06,
     });
-    applyProneSniperPose(rig);
+    if (isProneMax) applyProneSniperPose(rig);
+    else applyKneelingSniperPose(rig);
     // Signature sky-blue Recon comms stripe & rangefinder aerial
     part(rig.headPivot, 0.74, 0.08, 0.74, 0, 0.44, 0, sMat(0x0ea5e9, 0.35, 0.25, 0x0284c7, 0.55), false, true);
     part(rig.torsoPivot, 0.1, 0.42, 0.1, 0.32, 0.56, -0.34, sMat(0x1e293b, 0.4, 0.65), true, true);
@@ -1180,11 +1239,12 @@ export function createReconSniperModel(topTier: number, bottomTier: number): R6R
     if (topTier >= 4) {
       part(rig.torsoPivot, 0.16, 0.16, 0.46, 0.26, 0.28, 0.32, sMat(0x94a3b8, 0.3, 0.72), false, true);
     }
-    applyProneSniperPose(rig);
+    if (isProneMax) applyProneSniperPose(rig);
+    else applyKneelingSniperPose(rig);
     return rig;
   }
 
-  // Base & Tiers 1–2: Ghillie hood/tactical helmet Recon Sniper with bolt-action rifle
+  // Base & Tiers 1–2: Kneeling ghillie hood Recon Sniper with bolt-action rifle
   const rig = createR6Rig({
     skin: 0xefc79c,
     torso: 0x455840,
@@ -1207,7 +1267,7 @@ export function createReconSniperModel(topTier: number, bottomTier: number): R6R
   part(rig.headPivot, 0.26, 0.14, 0.24, 0.25, 0.62, -0.14, leafMat, false, true);
   part(rig.torsoPivot, 0.36, 0.14, 0.22, -0.42, 0.48, -0.18, leafMat, false, true);
   part(rig.torsoPivot, 0.36, 0.14, 0.22, 0.42, 0.48, -0.18, leafMat, false, true);
-  applyProneSniperPose(rig);
+  applyKneelingSniperPose(rig);
   return rig;
 }
 
@@ -1789,6 +1849,7 @@ export function createAAGunnerModel(topTier: number, bottomTier: number): AAGunn
       scale: 0.84,
     });
     operatorRig.rootPivot.position.set(-0.78, -0.78, -0.52);
+    operatorRig.rootPivot.visible = false; // Unmanned automated AA Turret
     turretPivot.add(operatorRig.rootPivot);
 
     // Built-in targeting radar on 5-0 Aegis SAM Battery
@@ -2272,6 +2333,157 @@ export function createUnitModel(type: UnitType, opts?: { healerMode?: boolean })
         weapon: 'heavy_cannon',
         scale: 1.55,
       });
+      return rig;
+    }
+    case 'gangster': {
+      const rig = createR6Rig({
+        skin: 0xdfb186,
+        torso: 0x262930,
+        legs: 0x1e293b,
+        cap: 0x18181b,
+        vest: 0x3f3f46,
+        weapon: 'pistol',
+        scale: 0.98,
+      });
+      // Compact MAC-10 box receiver + suppressor stub + gold chain trim
+      part(rig.weaponPivot, 0.16, 0.22, 0.44, 0, 0.04, 0.24, sMat(0x18181b, 0.45, 0.65), true, false);
+      part(rig.weaponPivot, 0.08, 0.34, 0.1, 0, -0.18, 0.18, sMat(0x27272a, 0.5, 0.55), true, true);
+      part(rig.torsoPivot, 0.32, 0.07, 0.06, 0, 0.42, 0.32, sMat(0xf59e0b, 0.28, 0.78), false, true);
+      return rig;
+    }
+    case 'rusher': {
+      const rig = createR6Rig({
+        skin: 0xe6b990,
+        torso: 0xea580c,
+        legs: 0xc2410c,
+        cap: 0x27272a,
+        vest: 0x18181b,
+        weapon: 'pistol',
+        scale: 1.0,
+      });
+      // Prisoner jumpsuit dark horizontal stripes + dual SMG in left hand
+      part(rig.torsoPivot, 0.88, 0.1, 0.56, 0, 0.24, 0, sMat(0x1e293b, 0.8, 0.05), false, true);
+      part(rig.weaponPivot, 0.16, 0.2, 0.42, 0, 0.04, 0.24, sMat(0x18181b, 0.45, 0.68), true, false);
+      // Second SMG on left arm for Dual-SMG silhouette
+      const leftSmg = new THREE.Group();
+      leftSmg.position.set(0, -0.45, 0.25);
+      part(leftSmg, 0.15, 0.2, 0.4, 0, 0, 0.16, sMat(0x18181b, 0.45, 0.68), true, false);
+      part(leftSmg, 0.08, 0.28, 0.1, 0, -0.18, 0.1, sMat(0x27272a, 0.5, 0.55), true, true);
+      rig.leftArmPivot.add(leftSmg);
+      rig.leftArmPivot.rotation.x = -Math.PI * 0.42;
+      return rig;
+    }
+    case 'cheytac_ranger': {
+      const rig = createR6Rig({
+        skin: 0xe8bc91,
+        torso: 0x4d5d40,
+        legs: 0x35402b,
+        helmet: 0x3b4830,
+        vest: 0x6b6043,
+        backpack: 0x4a523c,
+        weapon: 'sniper',
+        scale: 1.04,
+      });
+      // Long CheyTac M200 intervention barrel + heavy scope + bipod
+      part(rig.weaponPivot, 0.12, 0.12, 1.35, 0, 0.08, 0.92, sMat(0x3f4742, 0.45, 0.6), true, false);
+      part(rig.weaponPivot, 0.14, 0.14, 0.48, 0, 0.24, 0.32, sMat(0x18181b, 0.35, 0.7), false, true);
+      return rig;
+    }
+    case 'barrett_ranger': {
+      const rig = createR6Rig({
+        skin: 0xdcb48d,
+        torso: 0x374151,
+        legs: 0x1f2937,
+        helmet: 0x1e293b,
+        visor: 0x38bdf8,
+        visorEmissive: 0x0ea5e9,
+        nvg: true,
+        vest: 0x475569,
+        backpack: 0x334155,
+        weapon: 'sniper',
+        scale: 1.08,
+      });
+      // Chunky Barrett M82 receiver + arrowhead muzzle brake
+      part(rig.weaponPivot, 0.18, 0.2, 1.48, 0, 0.08, 0.96, sMat(0x1e293b, 0.42, 0.72), true, false);
+      part(rig.weaponPivot, 0.28, 0.16, 0.22, 0, 0.08, 1.66, sMat(0x475569, 0.4, 0.72), true, true);
+      part(rig.weaponPivot, 0.16, 0.16, 0.56, 0, 0.26, 0.38, sMat(0x0f172a, 0.3, 0.78), false, true);
+      return rig;
+    }
+    case 'apc':
+      return createBarracksAPCModel(false);
+    case 'improved_apc':
+      return createBarracksAPCModel(true);
+    case 'jet_trooper':
+    case 'laser_jet_trooper': {
+      const isLaser = type === 'laser_jet_trooper';
+      const rig = createR6Rig({
+        skin: 0xdcb48d,
+        torso: isLaser ? 0x1e3a5f : 0x334155,
+        legs: isLaser ? 0x0f172a : 0x1e293b,
+        helmet: isLaser ? 0x0c4a6e : 0x475569,
+        visor: isLaser ? 0x22d3ee : 0x38bdf8,
+        visorEmissive: isLaser ? 0x06b6d4 : 0x0284c7,
+        vest: isLaser ? 0x0ea5e9 : 0x64748b,
+        backpack: isLaser ? 0x0f172a : 0x334155,
+        weapon: 'rifle',
+        scale: isLaser ? 1.08 : 1.04,
+      });
+      // Twin jetpack nacelles + glowing downward thruster cones
+      const thrusterMat = sMat(isLaser ? 0x67e8f9 : 0xfbbf24, 0.12, 0.2, isLaser ? 0x06b6d4 : 0xf97316, 2.2);
+      for (const sx of [-0.28, 0.28]) {
+        part(rig.torsoPivot, 0.26, 0.72, 0.34, sx, 0.18, -0.44, sMat(0x1e293b, 0.45, 0.65), true, false);
+        const cone = new THREE.Mesh(sCyl(0.09, 0.16, 0.42, 6), thrusterMat);
+        cone.position.set(sx, -0.34, -0.44);
+        rig.torsoPivot.add(cone);
+      }
+      if (isLaser) {
+        // Glowing cyan laser emitter barrel
+        part(rig.weaponPivot, 0.14, 0.16, 0.96, 0, 0.08, 0.62, sMat(0x0f172a, 0.35, 0.72), true, false);
+        part(rig.weaponPivot, 0.08, 0.08, 0.84, 0, 0.12, 0.68, thrusterMat, false, true);
+        (rig.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(0x22d3ee);
+      }
+      return rig;
+    }
+    case 'juggernaut': {
+      const rig = createR6Rig({
+        skin: 0x334155,
+        torso: 0x374151,
+        legs: 0x1f2937,
+        helmet: 0x1e293b,
+        visor: 0xf59e0b,
+        visorEmissive: 0xd97706,
+        vest: 0x4b5563,
+        backpack: 0x1f2937,
+        weapon: 'lmg',
+        scale: 1.28,
+      });
+      // Heavy EOD pauldrons + chest collar + rotary minigun barrel cluster + drum
+      part(rig.torsoPivot, 0.38, 0.36, 0.74, -0.58, 0.46, 0, sMat(0x4b5563, 0.48, 0.58), true, false);
+      part(rig.torsoPivot, 0.38, 0.36, 0.74, 0.58, 0.46, 0, sMat(0x4b5563, 0.48, 0.58), true, false);
+      part(rig.torsoPivot, 1.02, 0.24, 0.72, 0, 0.54, 0, sMat(0x1f2937, 0.45, 0.65), true, true);
+      part(rig.weaponPivot, 0.36, 0.32, 0.42, 0, -0.14, 0.32, sMat(0xd97706, 0.52, 0.4), true, true);
+      part(rig.weaponPivot, 0.26, 0.26, 1.18, 0, 0.04, 0.76, sMat(0x18181b, 0.38, 0.76), true, false);
+      return rig;
+    }
+    case 'javelin': {
+      const rig = createR6Rig({
+        skin: 0xe2b68c,
+        torso: 0x4a5d3b,
+        legs: 0x334029,
+        helmet: 0x38462c,
+        visor: 0xef4444,
+        visorEmissive: 0xdc2626,
+        vest: 0x6b6040,
+        backpack: 0x3f4730,
+        weapon: 'quad_rocket',
+        scale: 1.15,
+      });
+      // Thick shoulder-mounted Javelin tube + front/rear green foam endcaps + CLU optic
+      part(rig.weaponPivot, 0.3, 0.3, 1.56, 0.08, 0.14, 0.42, sMat(0x4b5e3e, 0.68, 0.25), true, false);
+      part(rig.weaponPivot, 0.36, 0.36, 0.24, 0.08, 0.14, 1.14, sMat(0x1f2937, 0.72, 0.2), true, true);
+      part(rig.weaponPivot, 0.36, 0.36, 0.24, 0.08, 0.14, -0.28, sMat(0x1f2937, 0.72, 0.2), true, true);
+      part(rig.weaponPivot, 0.22, 0.26, 0.32, -0.18, 0.14, 0.56, sMat(0x334155, 0.45, 0.55), true, true);
+      (rig.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(0xf97316);
       return rig;
     }
   }
@@ -7128,6 +7340,21 @@ export function createHarvesterModel(tier = 0): HarvesterRig {
   if (tier >= 5) {
     part(upperBody, 0.22, 0.38, 0.14, -0.68, 2.24, 0.1, energyMat, false, true);
     part(upperBody, 0.22, 0.38, 0.14, 0.68, 2.24, 0.1, energyMat, false, true);
+    // 4 floating laser turret satellites at max level
+    for (let i = 0; i < 4; i++) {
+      const ang = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+      const sat = new THREE.Group();
+      sat.position.set(Math.cos(ang) * 1.45, 2.6 + (i % 2) * 0.35, Math.sin(ang) * 1.45);
+      const body = addShadow(new THREE.Mesh(sBox(0.34, 0.24, 0.48), darkMat));
+      const barrel = new THREE.Mesh(sCyl(0.055, 0.065, 0.48, 8), trimMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0, 0.34);
+      const core = new THREE.Mesh(sBox(0.2, 0.1, 0.14), energyMat);
+      core.position.set(0, 0.15, 0.05);
+      sat.add(body, barrel, core);
+      sat.lookAt(Math.cos(ang) * 4, 2.4, Math.sin(ang) * 4);
+      rootPivot.add(sat);
+    }
   }
 
   return { rootPivot, upperBody, dronePivot, muzzlePoint, secondaryMuzzle, muzzleFlash, energyMat };
@@ -7669,6 +7896,300 @@ export function createMarksmanModel(topTier: number): R6Rig {
   return rig;
 }
 
+export interface VanguardMechRig extends R6Rig {
+  armorGroup: THREE.Group;
+  thermalGroup: THREE.Group;
+  rocketPodGroup: THREE.Group;
+  autocannonGroupL: THREE.Group;
+  autocannonGroupR: THREE.Group;
+  minigunGroupL: THREE.Group;
+  minigunGroupR: THREE.Group;
+  minigunSpinL: THREE.Group;
+  minigunSpinR: THREE.Group;
+  railLaserGroup: THREE.Group;
+  tier6CoreGroup: THREE.Group;
+  rocketMuzzle: THREE.Object3D;
+  railMuzzle: THREE.Object3D;
+  muzzleLeft: THREE.Object3D;
+  muzzleRight: THREE.Object3D;
+  visorMat: THREE.MeshStandardMaterial;
+  coreMat: THREE.MeshStandardMaterial;
+  recoilL: THREE.Group;
+  recoilR: THREE.Group;
+  recoilRail: THREE.Group;
+}
+
+export function createVanguardMechModel(topTier = 0, isTier6 = false): VanguardMechRig {
+  const rootPivot = new THREE.Group();
+  const basePlateMat = sMat(0x2d353e, 0.78, 0.35);
+  const hullMat = sMat(0x3f4c58, 0.56, 0.44);
+  const armorMat = sMat(0x52606d, 0.52, 0.48);
+  const darkMetal = sMat(0x1b222a, 0.42, 0.72);
+  const accentMat = sMat(0xd99b26, 0.45, 0.35);
+  const visorMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    roughness: 0.14,
+    metalness: 0.3,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 1.5,
+  });
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: 0x22d3ee,
+    roughness: 0.12,
+    metalness: 0.2,
+    emissive: 0x06b6d4,
+    emissiveIntensity: 1.8,
+  });
+
+  // Heavy octagonal foot pad base
+  const pad = new THREE.Mesh(sCyl(1.45, 1.62, 0.22, 8), basePlateMat);
+  pad.position.y = 0.11;
+  pad.receiveShadow = true;
+  rootPivot.add(pad);
+  part(rootPivot, 2.35, 0.04, 0.14, 0, 0.23, 0.96, accentMat, false, true);
+  part(rootPivot, 2.35, 0.04, 0.14, 0, 0.23, -0.96, accentMat, false, true);
+
+  // Articulated heavy mech legs
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.62, 1.55, 0);
+  part(leftLegPivot, 0.52, 0.72, 0.58, 0, -0.34, 0.05, darkMetal);
+  part(leftLegPivot, 0.62, 0.82, 0.68, 0, -0.98, -0.04, hullMat);
+  part(leftLegPivot, 0.72, 0.28, 1.02, 0, -1.36, 0.14, darkMetal);
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.62, 1.55, 0);
+  part(rightLegPivot, 0.52, 0.72, 0.58, 0, -0.34, 0.05, darkMetal);
+  part(rightLegPivot, 0.62, 0.82, 0.68, 0, -0.98, -0.04, hullMat);
+  part(rightLegPivot, 0.72, 0.28, 1.02, 0, -1.36, 0.14, darkMetal);
+
+  // Pelvis / waist ring
+  part(rootPivot, 1.65, 0.42, 1.08, 0, 1.66, 0, darkMetal);
+  rootPivot.add(leftLegPivot, rightLegPivot);
+
+  // Rotating armored torso
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.set(0, 1.9, 0);
+  part(torsoPivot, 1.95, 1.32, 1.48, 0, 0.68, 0, hullMat);
+  part(torsoPivot, 1.42, 0.92, 0.28, 0, 0.74, 0.76, armorMat); // chest glacis
+  part(torsoPivot, 1.45, 0.88, 0.58, 0, 0.76, -0.96, darkMetal); // rear reactor pack
+  // Cockpit visor slit
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 0.88, 0.84);
+  part(headPivot, 1.06, 0.34, 0.14, 0, 0, 0.04, darkMetal);
+  const visorMesh = new THREE.Mesh(sBox(0.88, 0.18, 0.08), visorMat);
+  visorMesh.position.set(0, 0, 0.11);
+  headPivot.add(visorMesh);
+  torsoPivot.add(headPivot);
+
+  // Shoulder pauldrons & articulated arms
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-1.32, 0.92, 0);
+  part(leftArmPivot, 0.62, 0.56, 0.92, 0, 0.18, 0, armorMat);
+  part(leftArmPivot, 0.48, 0.68, 0.52, -0.04, -0.34, 0.14, darkMetal);
+
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(1.32, 0.92, 0);
+  part(rightArmPivot, 0.62, 0.56, 0.92, 0, 0.18, 0, armorMat);
+  part(rightArmPivot, 0.48, 0.68, 0.52, 0.04, -0.34, 0.14, darkMetal);
+
+  const recoilL = new THREE.Group();
+  recoilL.position.set(-0.04, -0.32, 0.42);
+  const recoilR = new THREE.Group();
+  recoilR.position.set(0.04, -0.32, 0.42);
+  leftArmPivot.add(recoilL);
+  rightArmPivot.add(recoilR);
+
+  // Base Twin Arm Autocannons (Lvl 0–3)
+  const makeAutocannon = (): THREE.Group => {
+    const g = new THREE.Group();
+    part(g, 0.42, 0.36, 0.88, 0, 0, 0.12, darkMetal);
+    const b1 = new THREE.Mesh(sCyl(0.065, 0.075, 1.48, 8), armorMat);
+    b1.rotation.x = Math.PI / 2;
+    b1.position.set(-0.09, 0, 0.92);
+    const b2 = new THREE.Mesh(sCyl(0.065, 0.075, 1.48, 8), armorMat);
+    b2.rotation.x = Math.PI / 2;
+    b2.position.set(0.09, 0, 0.92);
+    g.add(b1, b2);
+    return g;
+  };
+  const autocannonGroupL = makeAutocannon();
+  const autocannonGroupR = makeAutocannon();
+  recoilL.add(autocannonGroupL);
+  recoilR.add(autocannonGroupR);
+
+  // Lvl 4+ Dual Rotary Miniguns
+  const makeMinigun = (): { root: THREE.Group; spin: THREE.Group } => {
+    const root = new THREE.Group();
+    part(root, 0.52, 0.46, 0.84, 0, 0, 0.1, darkMetal);
+    part(root, 0.36, 0.36, 0.44, 0, -0.32, 0.06, accentMat); // ammo drum
+    const spin = new THREE.Group();
+    spin.position.set(0, 0, 0.52);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const b = new THREE.Mesh(sCyl(0.036, 0.036, 1.56, 6), armorMat);
+      b.rotation.x = Math.PI / 2;
+      b.position.set(Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.65);
+      spin.add(b);
+    }
+    const collar = new THREE.Mesh(sCyl(0.18, 0.18, 0.12, 8), darkMetal);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.z = 1.25;
+    spin.add(collar);
+    root.add(spin);
+    return { root, spin };
+  };
+  const miniL = makeMinigun();
+  const miniR = makeMinigun();
+  const minigunGroupL = miniL.root;
+  const minigunGroupR = miniR.root;
+  recoilL.add(minigunGroupL);
+  recoilR.add(minigunGroupR);
+
+  // Lvl 1+: Reinforced Armor Plating
+  const armorGroup = new THREE.Group();
+  part(armorGroup, 1.66, 0.46, 0.24, 0, 1.22, 0.72, accentMat);
+  part(armorGroup, 0.32, 0.92, 1.22, -1.04, 0.72, 0.04, armorMat);
+  part(armorGroup, 0.32, 0.92, 1.22, 1.04, 0.72, 0.04, armorMat);
+  part(armorGroup, 0.84, 0.26, 1.08, -1.32, 1.32, 0, accentMat);
+  part(armorGroup, 0.84, 0.26, 1.08, 1.32, 1.32, 0, accentMat);
+  torsoPivot.add(armorGroup);
+
+  // Lvl 2+: Thermal Visor sensor crest
+  const thermalGroup = new THREE.Group();
+  part(thermalGroup, 0.72, 0.22, 0.42, 0, 1.5, 0.28, darkMetal);
+  part(thermalGroup, 0.52, 0.12, 0.1, 0, 1.5, 0.49, visorMat, false, true);
+  part(thermalGroup, 0.06, 0.65, 0.06, -0.58, 1.72, -0.22, darkMetal);
+  torsoPivot.add(thermalGroup);
+
+  // Lvl 3+: Shoulder Rocket Pod (right shoulder)
+  const rocketPodGroup = new THREE.Group();
+  rocketPodGroup.position.set(0.95, 1.62, -0.05);
+  part(rocketPodGroup, 0.76, 0.64, 0.92, 0, 0.26, 0, darkMetal);
+  const tubeMat = sMat(0xef4444, 0.35, 0.2, 0xdc2626, 0.8);
+  for (const ry of [0.14, 0.38]) {
+    for (const rx of [-0.22, 0, 0.22]) {
+      const tip = new THREE.Mesh(sCyl(0.08, 0.08, 0.12, 6), tubeMat);
+      tip.rotation.x = Math.PI / 2;
+      tip.position.set(rx, ry, 0.46);
+      rocketPodGroup.add(tip);
+    }
+  }
+  const rocketMuzzle = new THREE.Object3D();
+  rocketMuzzle.position.set(0, 0.26, 0.56);
+  rocketPodGroup.add(rocketMuzzle);
+  torsoPivot.add(rocketPodGroup);
+
+  // Lvl 5+: Shoulder Rail-Laser Cannon (left shoulder)
+  const railLaserGroup = new THREE.Group();
+  railLaserGroup.position.set(-0.98, 1.62, 0.08);
+  const recoilRail = new THREE.Group();
+  part(recoilRail, 0.46, 0.42, 1.38, 0, 0.24, 0.12, darkMetal);
+  part(recoilRail, 0.12, 0.12, 2.25, -0.14, 0.24, 1.15, armorMat);
+  part(recoilRail, 0.12, 0.12, 2.25, 0.14, 0.24, 1.15, armorMat);
+  const railCore = new THREE.Mesh(sBox(0.1, 0.1, 2.1), coreMat);
+  railCore.position.set(0, 0.24, 1.1);
+  recoilRail.add(railCore);
+  const railMuzzle = new THREE.Object3D();
+  railMuzzle.position.set(0, 0.24, 2.35);
+  recoilRail.add(railMuzzle);
+  railLaserGroup.add(recoilRail);
+  torsoPivot.add(railLaserGroup);
+
+  // Tier 6 Apex: Glowing Overdrive Core + Gold/Amber Crown
+  const tier6CoreGroup = new THREE.Group();
+  const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 8, 16), coreMat);
+  coreRing.position.set(0, 0.42, 0.94);
+  const coreOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), visorMat);
+  coreOrb.position.set(0, 0.42, 0.94);
+  part(tier6CoreGroup, 0.92, 0.18, 0.56, 0, 1.72, 0.06, accentMat);
+  part(tier6CoreGroup, 0.14, 0.85, 0.46, -0.82, 1.25, -1.05, coreMat, false, true);
+  part(tier6CoreGroup, 0.14, 0.85, 0.46, 0.82, 1.25, -1.05, coreMat, false, true);
+  tier6CoreGroup.add(coreRing, coreOrb);
+  torsoPivot.add(tier6CoreGroup);
+
+  // Muzzle anchors & flash
+  const muzzleLeft = new THREE.Object3D();
+  muzzleLeft.position.set(0, 0, 1.88);
+  recoilL.add(muzzleLeft);
+  const muzzleRight = new THREE.Object3D();
+  muzzleRight.position.set(0, 0, 1.88);
+  recoilR.add(muzzleRight);
+
+  const weaponPivot = new THREE.Group();
+  weaponPivot.position.set(0, 0.65, 1.6);
+  const muzzlePoint = new THREE.Object3D();
+  muzzlePoint.position.set(0, 0, 0.7);
+  const muzzleFlash = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.42, 0),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.92 })
+  );
+  muzzleFlash.visible = false;
+  muzzleFlash.position.copy(muzzlePoint.position);
+  weaponPivot.add(muzzlePoint, muzzleFlash);
+
+  torsoPivot.add(leftArmPivot, rightArmPivot, weaponPivot);
+  rootPivot.add(torsoPivot);
+
+  // Visibility toggles by tier
+  armorGroup.visible = isTier6 || topTier >= 1;
+  thermalGroup.visible = isTier6 || topTier >= 2;
+  rocketPodGroup.visible = isTier6 || topTier >= 3;
+  const useMini = isTier6 || topTier >= 4;
+  autocannonGroupL.visible = !useMini;
+  autocannonGroupR.visible = !useMini;
+  minigunGroupL.visible = useMini;
+  minigunGroupR.visible = useMini;
+  railLaserGroup.visible = isTier6 || topTier >= 5;
+  tier6CoreGroup.visible = isTier6;
+
+  if (isTier6) {
+    visorMat.color.setHex(0xfde047);
+    visorMat.emissive.setHex(0xf59e0b);
+    visorMat.emissiveIntensity = 2.4;
+    coreMat.color.setHex(0xfb923c);
+    coreMat.emissive.setHex(0xea580c);
+    coreMat.emissiveIntensity = 2.6;
+  } else if (topTier >= 2) {
+    visorMat.color.setHex(0xef4444);
+    visorMat.emissive.setHex(0xdc2626);
+    visorMat.emissiveIntensity = 2.0;
+  }
+
+  return {
+    rootPivot,
+    torsoPivot,
+    headPivot,
+    leftArmPivot,
+    rightArmPivot,
+    leftLegPivot,
+    rightLegPivot,
+    weaponPivot,
+    muzzlePoint,
+    muzzleFlash,
+    weaponKind: 'none',
+    armorGroup,
+    thermalGroup,
+    rocketPodGroup,
+    autocannonGroupL,
+    autocannonGroupR,
+    minigunGroupL,
+    minigunGroupR,
+    minigunSpinL: miniL.spin,
+    minigunSpinR: miniR.spin,
+    railLaserGroup,
+    tier6CoreGroup,
+    rocketMuzzle,
+    railMuzzle,
+    muzzleLeft,
+    muzzleRight,
+    visorMat,
+    coreMat,
+    recoilL,
+    recoilR,
+    recoilRail,
+  };
+}
+
 export function disposeObject3D(obj: THREE.Object3D) {
   obj.traverse((child) => {
     const mesh = child as THREE.Mesh;
@@ -7684,5 +8205,23 @@ export function disposeObject3D(obj: THREE.Object3D) {
         mesh.material.dispose();
       }
     }
+  });
+}
+
+/** Fast, low-cost early-game Scout rifleman tower (Linear 5-level). */
+export function createScoutModel(topTier: number): R6Rig {
+  const isRecon = topTier >= 2;
+  const isElite = topTier >= 4;
+  return createR6Rig({
+    skin: 0xf1c79a,
+    torso: isElite ? 0x334155 : isRecon ? 0x3f4f3c : 0x556b45,
+    legs: isElite ? 0x1e293b : 0x2f3a29,
+    helmet: isElite ? 0x0f172a : 0x3b4932,
+    vest: isElite ? 0x475569 : 0x6b705c,
+    visor: isRecon ? 0x38bdf8 : undefined,
+    visorEmissive: isRecon ? 0x0284c7 : undefined,
+    backpack: 0x3a3f34,
+    weapon: isElite ? 'dmr' : 'rifle',
+    scale: 0.94,
   });
 }

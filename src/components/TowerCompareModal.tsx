@@ -76,6 +76,9 @@ import {
   MARKSMAN_BOTTOM_UPGRADES,
   MARKSMAN_TOP_UPGRADES,
   getMarksmanStats,
+  SCOUT_BOTTOM_UPGRADES,
+  SCOUT_TOP_UPGRADES,
+  getScoutStats,
   getMortarStats,
   getPMCBaseConfig,
   getRangerStats,
@@ -84,6 +87,9 @@ import {
   getStrikeTeamStats,
   getSupplyTruckStats,
   getTowerMaxHp,
+  VANGUARD_MECH_BOTTOM_UPGRADES,
+  VANGUARD_MECH_TOP_UPGRADES,
+  getVanguardMechStats,
   getVoidMinerStats,
   isOnePathTower,
 } from '../game/types';
@@ -129,6 +135,8 @@ const ALL_TOWERS: TowerType[] = [
   'sonic_soldier',
   'first_responders',
   'marksman',
+  'scout',
+  'vanguard_mech',
 ];
 
 const TIER_OPTIONS: { key: TierKey; label: string; group: 'base' | 'top' | 'bot' | 'apex' }[] = [
@@ -214,6 +222,10 @@ function getUpgradeList(type: TowerType, path: 'top' | 'bottom'): UpgradeInfo[] 
       return path === 'top' ? FIRST_RESPONDERS_TOP_UPGRADES : FIRST_RESPONDERS_BOTTOM_UPGRADES;
     case 'marksman':
       return path === 'top' ? MARKSMAN_TOP_UPGRADES : MARKSMAN_BOTTOM_UPGRADES;
+    case 'scout':
+      return path === 'top' ? SCOUT_TOP_UPGRADES : SCOUT_BOTTOM_UPGRADES;
+    case 'vanguard_mech':
+      return path === 'top' ? VANGUARD_MECH_TOP_UPGRADES : VANGUARD_MECH_BOTTOM_UPGRADES;
   }
 }
 
@@ -265,7 +277,7 @@ function resolveStats(type: TowerType, key: TierKey): ResolvedTowerTierStats {
     fireRate = st.fireRate;
     hidden = st.hiddenDetection;
     flying = st.flyingDetection;
-    note = st.isGreekFire ? 'Greek Fire AoE' : st.branchLabel;
+    note = st.branchLabel;
   } else if (type === 'barracks') {
     const bc = getBarracksConfig(topTier, bottomTier, isT6);
     const ust = UNIT_STATS[bc.squadUnitType];
@@ -291,7 +303,7 @@ function resolveStats(type: TowerType, key: TierKey): ResolvedTowerTierStats {
     fireRate = st.fireRate;
     hidden = st.hiddenDetection;
     flying = st.flyingDetection;
-    note = st.maxSentries > 0 ? `${st.maxSentries} Sentries` : st.hasRepairDrone ? 'Repair Drone' : st.branchLabel;
+    note = st.maxSentries > 0 ? `${st.maxSentries} Sentries · Repairs Supply Trucks` : `${st.branchLabel} · Repairs Supply Trucks`;
   } else if (type === 'mortar') {
     const st = getMortarStats(topTier, bottomTier, isT6);
     damage = st.damage;
@@ -486,8 +498,16 @@ function resolveStats(type: TowerType, key: TierKey): ResolvedTowerTierStats {
     hidden = st.hiddenDetection;
     flying = true;
     note = `Amphibious (Land/Water/Cliff) · ${st.policeCount} Police${st.riotCount > 0 ? ` + ${st.riotCount} Riot` : ''}${st.swatCount > 0 ? ` + ${st.swatCount} SWAT` : ''}${st.medicCount > 0 ? ` + ${st.medicCount} Laser Medic` : ''}${st.hasRevive ? ' · Revives 1×' : ''}`;
+  } else if (type === 'scout') {
+    const st = getScoutStats(topTier);
+    damage = st.damage;
+    range = st.range;
+    fireRate = st.fireRate;
+    hidden = st.hiddenDetection;
+    flying = st.flyingDetection;
+    note = st.branchLabel;
   } else if (type === 'marksman') {
-    const st = getMarksmanStats(topTier);
+    const st = getMarksmanStats(topTier, 0, isT6);
     damage = st.damage;
     range = st.range;
     fireRate = st.fireRate;
@@ -501,6 +521,14 @@ function resolveStats(type: TowerType, key: TierKey): ResolvedTowerTierStats {
         : st.pierceCount > 0
         ? `Armor-Piercing Sniper · Pierces ${st.pierceCount}`
         : st.branchLabel;
+  } else if (type === 'vanguard_mech') {
+    const st = getVanguardMechStats(topTier, isT6);
+    damage = st.damage;
+    range = st.range;
+    fireRate = st.fireRate;
+    hidden = st.hiddenDetection;
+    flying = st.flyingDetection;
+    note = `${st.hasMiniguns ? 'Dual Rotary Miniguns' : 'Twin Autocannons'}${st.hasRockets ? ` · ${st.rocketCount}x Splash Rockets` : ''}${st.hasRailLaser ? ` · Rail-Laser (Pierce ${st.railPierce})` : ''}`;
   } else {
     const st = getJTACStats(topTier, bottomTier, isT6);
     damage = st.damage;

@@ -106,6 +106,7 @@ import {
   getChallengeLoadoutStatus,
   TOWER_SHOP_ITEMS,
   UNOBTAINABLE_TOWERS,
+  MASTERY_SYSTEM_ENABLED,
   MASTERY_TOWER_ORDER,
   TOWER_MASTERY_DEFS,
   getMasteredTowerCount,
@@ -139,7 +140,7 @@ const PROJECT_MIRE_ENEMIES: EnemyType[] = [
 
 const MAP_LIST: MapId[] = ['river_crossing', 'desert_outpost', 'military_base', 'desert_insurgent_base', 'harbor', 'scrapyard_yard'];
 const DIFFICULTY_LIST: DifficultyId[] = ['easy', 'intermediate', 'elite', 'expert'];
-const TOWER_LIST: TowerType[] = ['ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman'];
+const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech'];
 const INSURGENT_ENEMIES: EnemyType[] = [
   'infantry',
   'scout',
@@ -217,7 +218,8 @@ export default function App() {
   const [matToast, setMatToast] = useState<{ id: number; label: string } | null>(null);
   const lastMatIdRef = useRef<number>(0);
   const [fabNotice, setFabNotice] = useState<string>('');
-  const [selectedFab, setSelectedFab] = useState<'cobalt_9' | 'headhunter'>('cobalt_9');
+  const [selectedFab, setSelectedFab] = useState<'cobalt_9' | 'headhunter' | 'vanguard_mech'>('cobalt_9');
+  const [barracksTab, setBarracksTab] = useState<string>('all');
   const [showAudioModal, setShowAudioModal] = useState(false);
   const [eventIdx, setEventIdx] = useState(0);
   const [hpFlash, setHpFlash] = useState(false);
@@ -259,7 +261,9 @@ export default function App() {
     }
     if (lobbyTab === 'fabrication') {
       engine.setLobbyBackdrop('forge');
-      engine.setForgeShowcaseTower(selectedFab);
+      if (selectedFab === 'cobalt_9' || selectedFab === 'headhunter') {
+        engine.setForgeShowcaseTower(selectedFab);
+      }
     } else if (lobbyTab === 'deploy' && deploySubTab === 'challenges') {
       engine.setLobbyBackdrop('throne');
     } else if (lobbyTab === 'mastery' && masterySubTab === 'contracts') {
@@ -518,7 +522,9 @@ export default function App() {
     if (type === 'contractor') return <Shield className="w-4 h-4 text-[#d4be94]" />;
     if (type === 'sonic_soldier') return <Waves className="w-4 h-4 text-yellow-300" />;
     if (type === 'first_responders') return <ShieldCheck className="w-4 h-4 text-[#c2ac7c]" />;
+    if (type === 'scout') return <Crosshair className="w-4 h-4 text-emerald-300" />;
     if (type === 'marksman') return <Target className="w-4 h-4 text-lime-400" />;
+    if (type === 'vanguard_mech') return <Cpu className="w-4 h-4 text-cyan-300" />;
     if (type === 'gunboat') return <Anchor className="w-4 h-4 text-[#b6c9b4]" />;
     return <Shield className="w-4 h-4 text-[#9ec278]" />;
   };
@@ -1078,10 +1084,12 @@ export default function App() {
                         <button
                           key={r.towerType}
                           onClick={() => {
-                            const key = r.towerType === 'headhunter' ? 'headhunter' : 'cobalt_9';
+                            const key = r.towerType as 'cobalt_9' | 'headhunter' | 'vanguard_mech';
                             setSelectedFab(key);
                             setFabNotice('');
-                            engineRef.current?.setForgeShowcaseTower(key);
+                            if (key === 'cobalt_9' || key === 'headhunter') {
+                              engineRef.current?.setForgeShowcaseTower(key);
+                            }
                           }}
                           className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[2px] border text-xs font-semibold cursor-pointer transition-colors ${
                             active
@@ -1091,7 +1099,7 @@ export default function App() {
                               : 'bg-[#111622]/90 border-[#4c564e]/80 text-[#c9c0a8] hover:text-white hover:border-[#7d7762]'
                           }`}
                         >
-                          {isHH ? <Swords className="w-3.5 h-3.5 text-[#d96963]" /> : <Zap className="w-3.5 h-3.5 text-[#b6c9b4]" />}
+                          {isHH ? <Swords className="w-3.5 h-3.5 text-[#d96963]" /> : r.towerType === 'vanguard_mech' ? <Cpu className="w-3.5 h-3.5 text-cyan-300" /> : <Zap className="w-3.5 h-3.5 text-[#b6c9b4]" />}
                           {r.name}
                           <span className="font-mono text-[10px] opacity-80">
                             {owned ? 'OWNED' : `${r.creditsCost.toLocaleString()} CR`}
@@ -2836,6 +2844,11 @@ export default function App() {
                       Credits: {profile.credits.toLocaleString()} CR
                     </div>
                   </div>
+                  {!MASTERY_SYSTEM_ENABLED && (
+                    <div className="px-3.5 py-2.5 rounded-[2px] bg-[#2c2116] border border-[#d99026]/70 text-[#f0ad42] text-xs font-mono font-bold tracking-wide">
+                      Mastery Rework — Coming Soon / Disabled for Balance
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                     {/* Left: Tower Mastery Roster */}
@@ -4117,8 +4130,8 @@ export default function App() {
           {sel && !snap.ac130?.active && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
             <aside
               key={sel.id}
-              className={`inspector-slide-in absolute bottom-20 left-2 right-2 md:left-auto md:bottom-24 md:right-3 z-10 md:w-80 max-h-[48vh] md:max-h-[calc(100vh-130px)] overflow-y-auto bg-[#1e231e]/96 border rounded-[2px] shadow-2xl p-3 sm:p-4 pointer-events-auto ${
-                sel.isTier6 ? 'border-[#d99026]/80' : 'border-[#4c564e]/90'
+              className={`inspector-slide-in absolute bottom-20 left-2 right-2 md:left-auto md:bottom-24 md:right-3 z-10 md:w-84 max-h-[48vh] md:max-h-[calc(100vh-130px)] overflow-y-auto bg-slate-900/95 border rounded-[3px] shadow-2xl p-3 sm:p-4 pointer-events-auto ${
+                sel.isTier6 ? 'border-amber-400/90' : 'border-slate-500/75'
               }`}
             >
               <div className="flex items-start justify-between gap-2 mb-2.5">
@@ -4126,18 +4139,35 @@ export default function App() {
                   <div className="flex items-center gap-2">
                     {towerIcon(sel.type)}
                     <h2
-                      className="text-xl font-bold text-white leading-none"
+                      className="text-xl font-bold text-white leading-none tracking-wide"
                       style={{ fontFamily: 'var(--font-display)' }}
                     >
                       {sel.name}
                     </h2>
-                    <span className={`text-xs font-mono tabular-nums ${sel.isTier6 ? 'text-[#f0ad42] font-bold' : 'text-[#f0ad42]'}`}>
-                      {sel.isTier6 ? 'T6 APEX' : sel.isOnePath ? `Lv.${sel.topTier}/5` : `${sel.topTier}-${sel.bottomTier}`}
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-slate-800 border border-slate-600 text-xs font-mono font-bold tabular-nums text-amber-300">
+                      {sel.isTier6 ? 'T6 APEX' : sel.isOnePath ? `Lv.${sel.topTier}/${sel.maxTier ?? 5}` : `${sel.topTier}-${sel.bottomTier}`}
                     </span>
                   </div>
-                  <div className="text-xs text-[#9a927d] mt-1">
-                    {sel.branchLabel} · {sel.hiddenDetection ? 'Hidden OK' : 'No Hidden'} ·{' '}
-                    {sel.flyingDetection ? 'Hits Air' : 'Ground Only'}
+                  <div className="text-[11px] font-medium text-slate-300 mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span>{sel.branchLabel}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold border ${
+                        sel.hiddenDetection
+                          ? 'bg-emerald-950/90 border-emerald-400/70 text-emerald-300'
+                          : 'bg-rose-950/90 border-rose-400/70 text-rose-300'
+                      }`}
+                    >
+                      {sel.hiddenDetection ? 'HIDDEN OK' : 'NO HIDDEN'}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold border ${
+                        sel.flyingDetection
+                          ? 'bg-sky-950/90 border-sky-400/70 text-sky-300'
+                          : 'bg-slate-800 border-slate-600 text-slate-300'
+                      }`}
+                    >
+                      {sel.flyingDetection ? 'HITS AIR' : 'GROUND'}
+                    </span>
                   </div>
                   {sel.synergies?.map((syn) => (
                     <div
@@ -4177,32 +4207,36 @@ export default function App() {
                 className="inspector-update-flash"
               >
                 {(sel.topTier > 0 || sel.bottomTier > 0 || sel.isTier6) && (
-                  <div className="upgrade-banner-flash pointer-events-none mb-2 px-2.5 py-1 rounded bg-[#d99026]/18 border border-[#d99026]/45 flex items-center justify-between text-[10px] font-mono font-bold text-[#e8c682]">
-                    <span>{sel.isTier6 ? 'APEX TIER 6 ONLINE' : sel.isOnePath ? `UPGRADED · LV.${sel.topTier}/5` : `UPGRADED · ${sel.topTier}-${sel.bottomTier}`}</span>
-                    <span className="text-[#9ec278]">READY</span>
+                  <div className="upgrade-banner-flash pointer-events-none mb-2 px-2.5 py-1 rounded-[2px] bg-amber-950/70 border border-amber-400/60 flex items-center justify-between text-[10px] font-mono font-bold text-amber-200">
+                    <span>{sel.isTier6 ? 'APEX TIER 6 ONLINE' : sel.isOnePath ? `UPGRADED · LV.${sel.topTier}/${sel.maxTier ?? 5}` : `UPGRADED · ${sel.topTier}-${sel.bottomTier}`}</span>
+                    <span className="text-emerald-300">READY</span>
                   </div>
                 )}
-              {/* Quick numeric stats */}
-              <div className="grid grid-cols-4 gap-2 py-2 border-y border-[#343b35] text-center tabular-nums mb-3">
-                <div>
-                  <div className="text-[10px] text-[#9a927d]">Dmg</div>
-                  <div className="text-xs font-mono font-semibold text-white">{sel.damage}</div>
+              {/* High-contrast tactical stat cards */}
+              <div className="grid grid-cols-4 gap-1.5 py-2 border-y border-slate-700 text-center tabular-nums mb-3">
+                <div className="rounded-[2px] bg-slate-800/95 border border-slate-600/80 py-1.5 px-1">
+                  <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Damage</div>
+                  <div className="text-xs font-mono font-bold text-white">{sel.damage}</div>
                 </div>
-                <div>
-                  <div className="text-[10px] text-[#9a927d]">
-                    {sel.type === 'barracks' || sel.type === 'pmc_base' ? 'Squad' : 'ROF'}
+                <div className="rounded-[2px] bg-slate-800/95 border border-slate-600/80 py-1.5 px-1">
+                  <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400">
+                    {sel.type === 'barracks' ? 'Units' : sel.type === 'pmc_base' ? 'Squad' : 'Fire Rate'}
                   </div>
-                  <div className="text-xs font-mono font-semibold text-white">
-                    {sel.type === 'barracks' || sel.type === 'pmc_base' ? `${sel.fireRate}x` : `${sel.fireRate.toFixed(1)}/s`}
+                  <div className="text-xs font-mono font-bold text-cyan-300">
+                    {sel.type === 'barracks'
+                      ? `${sel.spawnerSlots?.length ?? 1} slots`
+                      : sel.type === 'pmc_base'
+                      ? `${sel.fireRate}x`
+                      : `${sel.fireRate.toFixed(1)}/s`}
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] text-[#9a927d]">Range</div>
-                  <div className="text-xs font-mono font-semibold text-white">{sel.range.toFixed(1)}</div>
+                <div className="rounded-[2px] bg-slate-800/95 border border-slate-600/80 py-1.5 px-1">
+                  <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Range</div>
+                  <div className="text-xs font-mono font-bold text-emerald-300">{sel.range.toFixed(1)}</div>
                 </div>
-                <div>
-                  <div className="text-[10px] text-[#9a927d]">Kills</div>
-                  <div className="text-xs font-mono font-semibold text-[#f0ad42]">{sel.kills}</div>
+                <div className="rounded-[2px] bg-slate-800/95 border border-slate-600/80 py-1.5 px-1">
+                  <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Kills</div>
+                  <div className="text-xs font-mono font-bold text-amber-300">{sel.kills}</div>
                 </div>
               </div>
 
@@ -4261,30 +4295,32 @@ export default function App() {
                 sel.type === 'jtac' ||
                 sel.type === 'drone_operator' ||
                 sel.type === 'cobalt_9' ||
+                sel.type === 'marksman' ||
+                sel.type === 'vanguard_mech' ||
                 sel.type === 'gunboat') &&
                 sel.maxAmmo > 0 && (
-                <div className="mb-3">
-                  <div className="flex items-center justify-between text-xs mb-1 tabular-nums">
-                    <span className="text-[#9a927d]">
+                <div className="mb-3 p-2 rounded-[2px] bg-slate-800/90 border border-slate-600/80">
+                  <div className="flex items-center justify-between text-[11px] font-mono mb-1 tabular-nums">
+                    <span className="text-slate-300 uppercase font-semibold">
                       {sel.type === 'gunboat' && sel.bottomTier >= 3
                         ? sel.reloading
                           ? 'Refueling'
                           : 'Fuel'
                         : sel.reloading
                         ? 'Reloading'
-                        : 'Magazine'}
+                        : 'Ammo'}
                     </span>
-                    <span className="font-mono text-[#f0ad42]">
+                    <span className={sel.reloading ? 'font-bold text-amber-300' : 'font-bold text-emerald-300'}>
                       {sel.reloading
                         ? `${Math.round(sel.reloadProgress * 100)}%`
                         : `${sel.ammo} / ${sel.maxAmmo}`}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-[#282f28] rounded-sm overflow-hidden">
+                  <div className="w-full h-2 bg-slate-950 rounded-[2px] overflow-hidden border border-slate-700">
                     <div
                       className={`h-full transition-all duration-100 ${
                         sel.reloading
-                          ? 'bg-[#f0ad42]'
+                          ? 'bg-amber-400'
                           : sel.type === 'gunboat' && sel.bottomTier >= 3
                           ? 'bg-orange-400'
                           : 'bg-emerald-400'
@@ -4596,66 +4632,101 @@ export default function App() {
               )}
 
               {/* JTAC Air-Support Readout */}
-              {sel.type === 'jtac' && (sel.topTier >= 3 || sel.bottomTier >= 3 || sel.isTier6) && (
+              {sel.type === 'jtac' && (
                 <div className="mb-3 space-y-1 text-xs tabular-nums">
                   <div className="flex justify-between">
                     <span className="text-[#9a927d]">Air Support</span>
                     <span className="font-mono text-[#c2ac7c]">
-                      {sel.isTier6
-                        ? 'A-10 + Stratofortress'
-                        : sel.topTier >= 5
-                        ? 'A-10 Warthog'
+                      {sel.topTier >= 5
+                        ? 'AC-130 & VTOL + A-10'
                         : sel.topTier >= 4
-                        ? 'Strike Jet + Rockets'
-                        : sel.topTier >= 3
-                        ? 'Strike Jet Strafe'
-                        : sel.bottomTier >= 5
-                        ? 'Stratofortress Napalm'
-                        : sel.bottomTier >= 4
-                        ? 'Heavy Napalm Bomber'
-                        : 'Napalm + Flares'}
+                        ? 'Heavy A-10 / F-16'
+                        : sel.topTier >= 2
+                        ? 'F-16 Precision Bombs'
+                        : 'A-10 Strafe Link'}
                     </span>
                   </div>
                   {(sel.strikeCooldown ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-[#9a927d]">Next Air Strike</span>
+                      <span className="text-[#9a927d]">Tactical Strike CD</span>
                       <span className="font-mono text-[#f0ad42]">
-                        {(sel.strikeTimer ?? 0).toFixed(1)}s
-                      </span>
-                    </div>
-                  )}
-                  {(sel.bottomTier >= 3 || sel.isTier6) && (
-                    <div className="flex justify-between">
-                      <span className="text-[#9a927d]">Illumination Flare</span>
-                      <span className="font-mono text-[#9ec278]">
-                        {(sel.flareTimer ?? 0) <= 0 ? 'READY' : `${(sel.flareTimer ?? 0).toFixed(1)}s`}
+                        {(sel.strikeTimer ?? 0) <= 0 ? 'READY' : `${(sel.strikeTimer ?? 0).toFixed(1)}s`}
                       </span>
                     </div>
                   )}
                 </div>
               )}
-              {sel.type === 'jtac' && ((sel.masteryTier ?? 0) >= 3 || snap.isSandbox) && (
-                <div className="mb-3">
+              {sel.type === 'jtac' && (
+                <div className="mb-3 p-2.5 rounded-[2px] bg-[#161a15] border border-[#4c564e] space-y-2">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#f0ad42] font-bold">
+                    JTAC Tactical Tablet · Manual Air Support
+                  </div>
                   <button
-                    disabled={!sel.vtolReady && !sel.vtolActive}
-                    onClick={() => engineRef.current?.triggerJtacVtol(sel.id)}
+                    disabled={(sel.strikeTimer ?? 0) > 0}
+                    onClick={() => engineRef.current?.callJtacTacticalStrike(sel.id)}
                     className={`w-full py-2 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors ${
-                      sel.vtolActive
-                        ? 'bg-[#c2ac7c] hover:bg-[#c2ac7c] border-[#9a8458] text-[#16140f] cursor-pointer'
-                        : sel.vtolReady
-                        ? 'bg-[#5f7863] hover:bg-[#7f9680] border-[#6f8672] text-[#16140f] cursor-pointer'
+                      (sel.strikeTimer ?? 0) <= 0
+                        ? 'bg-[#c2ac7c] hover:bg-[#d4bf8d] border-[#9a8458] text-[#16140f] cursor-pointer'
                         : 'bg-[#1a1f19]/70 border-[#4c564e] text-[#f0ad42] cursor-not-allowed'
                     }`}
                   >
                     <Plane className="w-3.5 h-3.5" />
-                    {sel.vtolActive
-                      ? `Dismiss VTOL (${(snap.vtol?.remaining ?? 0).toFixed(0)}s)`
-                      : sel.vtolReady
-                      ? 'Call Controllable VTOL'
-                      : `VTOL Rearming · ${(sel.vtolCooldown ?? 0).toFixed(0)}s`}
+                    {(sel.strikeTimer ?? 0) <= 0
+                      ? sel.topTier >= 4
+                        ? 'Call Heavy A-10 / F-16 Strike'
+                        : sel.topTier >= 2
+                        ? 'Call F-16 Precision Strike'
+                        : 'Call A-10 Strafe Run'
+                      : `Strike Rearming · ${(sel.strikeTimer ?? 0).toFixed(1)}s`}
                   </button>
+                  {sel.topTier >= 5 ? (
+                    <>
+                      <button
+                        disabled={!sel.vtolReady && !sel.vtolActive}
+                        onClick={() => engineRef.current?.triggerJtacVtol(sel.id)}
+                        className={`w-full py-2 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors ${
+                          sel.vtolActive
+                            ? 'bg-[#c2ac7c] hover:bg-[#c2ac7c] border-[#9a8458] text-[#16140f] cursor-pointer'
+                            : sel.vtolReady
+                            ? 'bg-[#5f7863] hover:bg-[#7f9680] border-[#6f8672] text-[#16140f] cursor-pointer'
+                            : 'bg-[#1a1f19]/70 border-[#4c564e] text-[#f0ad42] cursor-not-allowed'
+                        }`}
+                      >
+                        <Plane className="w-3.5 h-3.5" />
+                        {sel.vtolActive
+                          ? `Dismiss VTOL (${(snap.vtol?.remaining ?? 0).toFixed(0)}s)`
+                          : sel.vtolReady
+                          ? 'Launch VTOL Gunship (WASD)'
+                          : `VTOL Rearming · ${(sel.vtolCooldown ?? 0).toFixed(0)}s`}
+                      </button>
+                      {sel.ac130Active ? (
+                        <div className="w-full py-1.5 rounded border border-[#7c9e59]/60 bg-[#5f7d43]/15 text-[#9ec278] text-center font-mono text-[11px] font-bold tracking-wide">
+                          AC-130 ON STATION · {(snap.ac130?.sortieRemaining ?? 0).toFixed(1)}s
+                        </div>
+                      ) : sel.ac130Ready ? (
+                        <button
+                          onClick={() => engineRef.current?.enterAc130Mode(sel.id)}
+                          className="w-full py-2 rounded border border-[#9e2a24] bg-[#9e2a24] hover:bg-rose-400 text-[#16140f] font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Crosshair className="w-3.5 h-3.5" />
+                          Control AC-130 Gunship
+                        </button>
+                      ) : (
+                        <div className="w-full py-1.5 rounded border border-[#4c564e] bg-[#1a1f19]/70 text-[#f0ad42] text-center font-mono text-[11px] tabular-nums">
+                          AC-130 REARMING · {(sel.ac130Cooldown ?? 0).toFixed(0)}s
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="w-full p-2 rounded border border-[#4c564e]/80 bg-[#1a1f19]/70 text-[#9a927d] text-center font-mono text-[10px] leading-snug">
+                      <div className="text-[#c2ac7c] font-bold tracking-wider uppercase">
+                        AC-130 &amp; VTOL Gunships
+                      </div>
+                      LOCKED · Requires Max Level (Lv. 5 · $104,700 total)
+                    </div>
+                  )}
                 </div>
-              ) }
+              )}
 
               {/* Drone Operator Command Readout */}
               {sel.type === 'drone_operator' && (
@@ -4698,22 +4769,30 @@ export default function App() {
                   )}
                 </div>
               )}
-              {sel.type === 'drone_operator' && ((sel.masteryTier ?? 0) >= 3 || snap.isSandbox) && (
-                <div className="mb-3">
-                  <button
-                    disabled={!sel.droneSwarmReady}
-                    onClick={() => engineRef.current?.triggerDroneSwarmAbility(sel.id)}
-                    className={`w-full py-2 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors ${
-                      sel.droneSwarmReady
-                        ? 'bg-[#c2ac7c] hover:bg-[#c2ac7c] border-[#9a8458] text-[#16140f] cursor-pointer'
-                        : 'bg-[#1a1f19]/70 border-[#4c564e] text-[#f0ad42] cursor-not-allowed'
-                    }`}
-                  >
-                    <Cpu className="w-3.5 h-3.5" />
-                    {sel.droneSwarmReady
-                      ? 'Deploy Robot Dogs & Swarm'
-                      : `Swarm Recharging · ${(sel.droneSwarmCooldown ?? 0).toFixed(0)}s`}
-                  </button>
+              {sel.type === 'drone_operator' && (
+                <div className="mb-3 p-2 rounded-[2px] bg-[#161a15] border border-[#4c564e] space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#c2ac7c] font-bold">
+                    Drone Operator Tactical Tablet
+                  </div>
+                  <div className="text-[10px] text-[#9a927d]">
+                    Manual tasking active — use target priority above to direct drone focus.
+                  </div>
+                  {((sel.masteryTier ?? 0) >= 3 || snap.isSandbox) && (
+                    <button
+                      disabled={!sel.droneSwarmReady}
+                      onClick={() => engineRef.current?.triggerDroneSwarmAbility(sel.id)}
+                      className={`w-full py-2 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors ${
+                        sel.droneSwarmReady
+                          ? 'bg-[#c2ac7c] hover:bg-[#c2ac7c] border-[#9a8458] text-[#16140f] cursor-pointer'
+                          : 'bg-[#1a1f19]/70 border-[#4c564e] text-[#f0ad42] cursor-not-allowed'
+                      }`}
+                    >
+                      <Cpu className="w-3.5 h-3.5" />
+                      {sel.droneSwarmReady
+                        ? 'Deploy Robot Dogs & Swarm'
+                        : `Swarm Recharging · ${(sel.droneSwarmCooldown ?? 0).toFixed(0)}s`}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -4909,15 +4988,55 @@ export default function App() {
                 </div>
               )}
 
-              {/* Unified Spawner Unit Slots (Barracks, PMC Base, Scrapyard, Strike Team, Assassin) */}
+              {/* Unified Spawner Unit Slots + Barracks Individual Deployment Timer Tabs */}
               {sel.spawnerSlots && sel.spawnerSlots.length > 0 && (
                 <div className="mb-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-[10px] font-mono tracking-wider text-[#9a927d] uppercase">
-                    <span>Spawner Slots</span>
-                    <span>{sel.spawnerSlots.length} Active</span>
+                  <div className="flex items-center justify-between text-[10px] font-mono tracking-wider text-slate-300 uppercase">
+                    <span>{sel.type === 'barracks' ? 'Deployment Timers' : 'Spawner Slots'}</span>
+                    <span className="text-amber-300">{sel.spawnerSlots.length} Active</span>
                   </div>
+                  {sel.type === 'barracks' && (
+                    <div className="flex flex-wrap gap-1 pb-1">
+                      <button
+                        type="button"
+                        onClick={() => setBarracksTab('all')}
+                        className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-mono font-bold cursor-pointer transition-colors ${
+                          barracksTab === 'all' || !sel.spawnerSlots.some((s) => s.id === barracksTab)
+                            ? 'bg-amber-400 text-slate-950 border-amber-300'
+                            : 'bg-slate-800 text-slate-200 border-slate-600 hover:bg-slate-700'
+                        }`}
+                      >
+                        ALL
+                      </button>
+                      {sel.spawnerSlots.map((slot) => {
+                        const active = barracksTab === slot.id;
+                        return (
+                          <button
+                            key={slot.id}
+                            type="button"
+                            onClick={() => setBarracksTab(slot.id)}
+                            className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-mono font-bold cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                                : 'bg-slate-800 text-slate-200 border-slate-600 hover:bg-slate-700'
+                            }`}
+                          >
+                            {slot.label.split(' ')[0]} · {slot.status === 'capped' ? 'CAP' : `${slot.timer.toFixed(0)}s`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <div className="space-y-1.5">
-                    {sel.spawnerSlots.map((slot) => {
+                    {sel.spawnerSlots
+                      .filter(
+                        (slot) =>
+                          sel.type !== 'barracks' ||
+                          barracksTab === 'all' ||
+                          !sel.spawnerSlots!.some((s) => s.id === barracksTab) ||
+                          slot.id === barracksTab
+                      )
+                      .map((slot) => {
                       const pct =
                         slot.status === 'capped'
                           ? 100
@@ -4928,49 +5047,49 @@ export default function App() {
                         slot.status === 'capped'
                           ? 'bg-emerald-400'
                           : slot.status === 'paused'
-                          ? 'bg-slate-600'
+                          ? 'bg-slate-500'
                           : slot.accent === 'sky'
-                          ? 'bg-[#7f9680]'
+                          ? 'bg-sky-400'
                           : slot.accent === 'amber'
-                          ? 'bg-[#f0ad42]'
+                          ? 'bg-amber-400'
                           : slot.accent === 'rose'
                           ? 'bg-rose-400'
                           : slot.accent === 'violet'
-                          ? 'bg-[#7c6848]'
+                          ? 'bg-violet-400'
                           : 'bg-emerald-400';
                       const textCls =
                         slot.accent === 'sky'
-                          ? 'text-[#b6c9b4]'
+                          ? 'text-sky-300'
                           : slot.accent === 'amber'
-                          ? 'text-[#f0ad42]'
+                          ? 'text-amber-300'
                           : slot.accent === 'rose'
-                          ? 'text-[#d96963]'
+                          ? 'text-rose-300'
                           : slot.accent === 'violet'
-                          ? 'text-[#d4be94]'
-                          : 'text-[#9ec278]';
+                          ? 'text-violet-300'
+                          : 'text-emerald-300';
                       return (
                         <div
                           key={slot.id}
-                          className="p-2 rounded-[2px] bg-[#0b1016] border border-[#343b35] text-[11px] tabular-nums"
+                          className="p-2 rounded-[2px] bg-slate-800/95 border border-slate-600/80 text-[11px] tabular-nums"
                         >
                           <div className="flex items-center justify-between gap-2 mb-1">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className={`font-semibold truncate ${textCls}`}>{slot.label}</span>
                               {slot.countPerCycle > 1 && (
-                                <span className="font-mono text-[10px] text-[#9a927d]">×{slot.countPerCycle}</span>
+                                <span className="font-mono text-[10px] text-slate-400">×{slot.countPerCycle}</span>
                               )}
                             </div>
                             <div className="flex items-center gap-2 shrink-0 font-mono">
-                              <span className="text-[#dfd8c4]">
+                              <span className="text-white font-semibold">
                                 {slot.alive}/{slot.maxAlive}
                               </span>
                               <span
                                 className={
                                   slot.status === 'capped'
-                                    ? 'text-[#9ec278] font-bold text-[10px]'
+                                    ? 'text-emerald-300 font-bold text-[10px]'
                                     : slot.status === 'paused'
-                                    ? 'text-[#7d7868] text-[10px]'
-                                    : 'text-[#f0ad42] text-[10px]'
+                                    ? 'text-slate-400 text-[10px]'
+                                    : 'text-amber-300 font-bold text-[10px]'
                                 }
                               >
                                 {slot.status === 'capped'
@@ -4981,7 +5100,19 @@ export default function App() {
                               </span>
                             </div>
                           </div>
-                          <div className="h-1.5 w-full rounded-sm bg-[#1a1f19] overflow-hidden">
+                          {slot.traits && slot.traits.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mb-1.5">
+                              {slot.traits.map((tr) => (
+                                <span
+                                  key={tr}
+                                  className="px-1 py-0 rounded-[2px] bg-slate-900 border border-slate-600 text-[9px] font-mono text-slate-200"
+                                >
+                                  {tr}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <div className="h-2 w-full rounded-[2px] bg-slate-950 border border-slate-700 overflow-hidden">
                             <div className={`h-full transition-all duration-100 ${barCls}`} style={{ width: `${pct}%` }} />
                           </div>
                         </div>
@@ -4991,40 +5122,7 @@ export default function App() {
                 </div>
               )}
 
-              {/* Strike Team Mastery III — AC-130 Gunship Call-in */}
-              {sel.type === 'strike_team' && (
-                <div className="mb-3 p-2.5 rounded-[2px] bg-[#0b1016] border border-[#9e2a24]/35 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#d96963] font-bold">
-                      <Plane className="w-3.5 h-3.5 text-[#d96963]" />
-                      AC-130 Spectre Gunship
-                    </span>
-                    <span className="font-mono text-[10px] text-[#9a927d]">Mastery III</span>
-                  </div>
-                  {!sel.ac130Unlocked ? (
-                    <div className="flex items-center gap-1.5 text-[11px] text-[#9a927d]">
-                      <Lock className="w-3.5 h-3.5 text-[#7d7868] shrink-0" />
-                      <span>Unlock Strike Team Mastery III to pilot the gunship.</span>
-                    </div>
-                  ) : sel.ac130Active ? (
-                    <div className="w-full py-1.5 rounded border border-[#7c9e59]/60 bg-[#5f7d43]/15 text-[#9ec278] text-center font-mono text-[11px] font-bold tracking-wide">
-                      SORTIE ACTIVE · {(snap.ac130?.sortieRemaining ?? 0).toFixed(1)}s
-                    </div>
-                  ) : sel.ac130Ready ? (
-                    <button
-                      onClick={() => engineRef.current?.enterAc130Mode(sel.id)}
-                      className="w-full py-2 rounded border border-[#9e2a24] bg-[#9e2a24] hover:bg-rose-400 text-[#16140f] font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Crosshair className="w-3.5 h-3.5" />
-                      Man AC-130 Gunship
-                    </button>
-                  ) : (
-                    <div className="w-full py-1.5 rounded border border-[#4c564e] bg-[#1a1f19]/70 text-[#f0ad42] text-center font-mono text-[11px] tabular-nums">
-                      REARMING · {(sel.ac130Cooldown ?? 0).toFixed(0)}s
-                    </div>
-                  )}
-                </div>
-              )}
+              {/* AC-130 moved to JTAC Tactical Tablet */}
 
               {/* Voidminer Essence Extraction & Overheal Readout */}
               {sel.type === 'void_miner' && (
@@ -5405,7 +5503,17 @@ export default function App() {
                 <div className="space-y-2 mb-3">
                   {sel.nextTier6 && (
                     <div>
-                      {sel.apexLimitReached ? (
+                      {sel.nextTier6.enabled === false ? (
+                        <div className="w-full px-3 py-2.5 rounded-[2px] bg-[#141922] border border-[#4c564e] text-center">
+                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#9a927d]">
+                            <Lock className="w-3.5 h-3.5 text-[#7d7868]" />
+                            Level 6 Disabled — Balance Rework
+                          </div>
+                          <div className="text-[10px] font-mono text-[#7d7868] mt-1">
+                            Only Marksman L6 Nuclear Payload Shot is enabled
+                          </div>
+                        </div>
+                      ) : sel.apexLimitReached ? (
                         <button
                           disabled
                           className="w-full px-3 py-2.5 rounded-[2px] bg-[#141922] border border-[#9e2a24]/45 text-center cursor-not-allowed"
@@ -5480,9 +5588,10 @@ export default function App() {
 
                   {sel.isOnePath ? (
                     <UpgradeButton
-                      label="Upgrade Path"
+                      label={sel.type === 'barracks' ? 'Barracks Level' : 'Upgrade Path'}
                       hotkey="E / Ctrl+E Max"
                       tier={sel.topTier}
+                      maxTier={sel.maxTier ?? 5}
                       locked={sel.topLocked}
                       upgrade={sel.nextTop}
                       cash={snap.cash}
@@ -6513,64 +6622,79 @@ interface UpgradeButtonProps {
   label: string;
   hotkey: string;
   tier: number;
+  maxTier?: number;
   locked: boolean;
-  upgrade: { name: string; cost: number; summary: string; grantsHidden?: boolean } | null;
+  upgrade: { name: string; cost: number; summary: string; grantsHidden?: boolean; deltas?: string } | null;
   cash: number;
   accent: 'amber' | 'sky';
   onBuy: () => void;
 }
 
-function UpgradeButton({ label, hotkey, tier, locked, upgrade, cash, accent, onBuy }: UpgradeButtonProps) {
+function UpgradeButton({ label, hotkey, tier, maxTier = 5, locked, upgrade, cash, accent, onBuy }: UpgradeButtonProps) {
   const canBuy = !!upgrade && !locked && cash >= upgrade.cost;
-  const pipActive = accent === 'amber' ? 'bg-[#f0ad42]' : 'bg-[#c2ac7c]';
+  const pipActive = accent === 'amber' ? 'bg-amber-400' : 'bg-cyan-400';
 
   return (
     <button
       onClick={onBuy}
       disabled={!canBuy}
-      className={`w-full border p-2.5 text-left transition-colors ${
+      className={`w-full rounded-[3px] border p-2.5 text-left transition-colors ${
         locked
-          ? 'border-[#333a33] bg-[#161a15] opacity-55 cursor-not-allowed'
+          ? 'border-slate-700 bg-slate-900/70 opacity-60 cursor-not-allowed'
           : !upgrade
-          ? 'border-[#40493e] bg-[#181d15] cursor-default'
+          ? 'border-emerald-600/60 bg-slate-800/80 cursor-default'
           : canBuy
           ? accent === 'amber'
-            ? 'upgrade-btn-ready border-[#d99026] bg-[#302614] hover:border-[#f0ad42] hover:bg-[#3a2f18] cursor-pointer'
-            : 'upgrade-btn-ready border-[#9a8458] bg-[#2a2d21] hover:border-[#c2ac7c] hover:bg-[#333827] cursor-pointer'
-          : 'border-[#4a3e3c] bg-[#1c1a19] opacity-75 cursor-not-allowed'
+            ? 'upgrade-btn-ready border-amber-400 bg-slate-800 hover:bg-slate-700 hover:border-amber-300 cursor-pointer shadow-sm'
+            : 'upgrade-btn-ready border-cyan-400 bg-slate-800 hover:bg-slate-700 hover:border-cyan-300 cursor-pointer shadow-sm'
+          : 'border-rose-500/50 bg-slate-800/90 opacity-85 cursor-not-allowed'
       }`}
     >
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 font-stencil text-[11px] font-bold text-[#ede7d5]">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 font-stencil text-[11px] font-bold text-white">
           <span>{label}</span>
-          <span className="font-mono text-[10px] text-[#c2ac7c]">[{hotkey}]</span>
+          <span className="font-mono text-[10px] text-slate-300">[{hotkey}]</span>
         </span>
-        <div className="flex items-center gap-1">
-          {[0, 1, 2, 3, 4].map((i) => (
+        <div className="flex items-center gap-0.5">
+          {Array.from({ length: maxTier }, (_, i) => (
             <span
               key={`${i}-${i < tier ? 'on' : 'off'}`}
-              className={`h-1.5 w-2.5 ${i < tier ? `${pipActive} tier-pip-pop` : 'bg-[#2c332c]'}`}
+              className={`h-1.5 ${maxTier > 5 ? 'w-1.5' : 'w-2.5'} rounded-[1px] ${i < tier ? `${pipActive} tier-pip-pop` : 'bg-slate-700'}`}
             />
           ))}
         </div>
       </div>
 
       {locked ? (
-        <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-[#9a927d]">
+        <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-slate-400">
           <Lock className="h-3 w-3" />
           {tier >= 2 ? 'CAPPED AT TIER 2' : 'LOCKED BY OTHER PATH'}
         </div>
       ) : !upgrade ? (
-        <div className="font-mono text-xs font-bold uppercase text-[#b6cf8a]">MAX TIER</div>
+        <div className="font-mono text-xs font-bold uppercase text-emerald-300">MAX TIER ({tier}/{maxTier})</div>
       ) : (
         <>
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-xs font-semibold text-[#ede7d5]">{upgrade.name}</span>
-            <span className={`shrink-0 font-mono text-xs font-bold tabular-nums ${cash >= upgrade.cost ? 'text-[#f0ad42]' : 'text-[#e0564f]'}`}>
-              ${upgrade.cost}
+            <span className="truncate text-xs font-bold text-white">{upgrade.name}</span>
+            <span className={`shrink-0 font-mono text-xs font-bold tabular-nums ${cash >= upgrade.cost ? 'text-amber-300' : 'text-rose-400'}`}>
+              ${upgrade.cost.toLocaleString()}
             </span>
           </div>
-          <div className="mt-0.5 text-[11px] leading-snug text-[#c9c0a8]">{upgrade.summary}</div>
+          {(upgrade.deltas || upgrade.grantsHidden) && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {upgrade.deltas && (
+                <span className="px-1.5 py-0.5 rounded-[2px] bg-slate-900 border border-slate-600 text-[9px] font-mono font-bold text-emerald-300">
+                  {upgrade.deltas}
+                </span>
+              )}
+              {upgrade.grantsHidden && (
+                <span className="px-1.5 py-0.5 rounded-[2px] bg-emerald-950 border border-emerald-400/70 text-[9px] font-mono font-bold text-emerald-300">
+                  +HIDDEN
+                </span>
+              )}
+            </div>
+          )}
+          <div className="mt-1 text-[11px] leading-snug text-slate-200">{upgrade.summary}</div>
         </>
       )}
     </button>

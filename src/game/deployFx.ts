@@ -25,10 +25,11 @@ export type DeployStyle =
   | 'vent'
   | 'case_drop'
   | 'sonic'
-  | 'rappel';
+  | 'rappel'
+  | 'plane_drop';
 
 const STYLE_MAP: Record<TowerType, DeployStyle> = {
-  // Structures rise and assemble themselves
+  // Structures rise and assemble themselves inside staged scaffolding
   barracks: 'build',
   pmc_base: 'build',
   scrapyard: 'build',
@@ -41,21 +42,23 @@ const STYLE_MAP: Record<TowerType, DeployStyle> = {
   assassin: 'smoke',
   gunslinger: 'horse',
   ranger: 'truck',
-  engineer: 'truck',
-  jtac: 'parachute',
-  aa_gunner: 'parachute',
-  mortar: 'parachute',
+  engineer: 'drone_land',
+  jtac: 'rappel',
+  aa_gunner: 'plane_drop',
+  mortar: 'plane_drop',
   recon_sniper: 'camo',
   marksman: 'camo',
   supply_truck: 'drive',
   gunboat: 'sail',
   drone_operator: 'drone_land',
   headhunter: 'flare',
-  cobalt_9: 'pod',
+  cobalt_9: 'plane_drop',
   void_miner: 'rift',
   arbalist: 'zipline',
   sonic_soldier: 'sonic',
   strike_team: 'rappel',
+  vanguard_mech: 'plane_drop',
+  scout: 'truck',
 };
 
 export function getDeployStyle(type: TowerType): DeployStyle {
@@ -85,8 +88,39 @@ function easeInOutQuad(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 }
 
+interface BuilderTask {
+  scene: THREE.Scene;
+  actor: THREE.Group;
+  armPivot: THREE.Object3D;
+  scaffold: THREE.Group;
+  sparks: THREE.Mesh[];
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  elapsed: number;
+  duration: number;
+}
+
+type ExtractionKind = 'heli' | 'smoke' | 'horse' | 'vehicle';
+
+interface ExtractionTask {
+  scene: THREE.Scene;
+  group: THREE.Group;
+  kind: ExtractionKind;
+  actor?: THREE.Group;
+  extras: THREE.Object3D[];
+  baseX: number;
+  baseY: number;
+  baseZ: number;
+  elapsed: number;
+  duration: number;
+  onDone: () => void;
+}
+
 export class DeploymentFx {
   private active: ActiveDeploy[] = [];
+  private builders: BuilderTask[] = [];
+  private extractions: ExtractionTask[] = [];
   private scene: THREE.Scene | null = null;
 
   start(
@@ -125,7 +159,8 @@ export class DeploymentFx {
       vent: 1.5,
       case_drop: 1.35,
       sonic: 1.3,
-      rappel: 1.5,
+      rappel: 1.85,
+      plane_drop: 1.95,
     };
 
     const deploy: ActiveDeploy = {
@@ -144,7 +179,10 @@ export class DeploymentFx {
 
     if (style === 'build') {
       group.scale.set(1, 0.02, 1);
-      this.add(deploy, this.makeRing(0xd6a86a, 1.05), x, y + 0.08, z);
+      this.add(deploy, this.makeRing(0xd6a86a, 1.25), x, y + 0.08, z);
+      const scaffold = this.makeScaffold();
+      this.add(deploy, scaffold, x, y, z);
+      deploy.extraParts.push(scaffold);
     } else if (style === 'smoke') {
       group.scale.set(1, 0.35, 1);
       const puffCount = quality === 'low' ? 3 : 6;
@@ -200,18 +238,40 @@ export class DeploymentFx {
     } else if (style === 'sail') {
       group.position.set(x - 8, y - 0.15, z);
       this.add(deploy, this.makeRing(0xbae6fd, 1.35), x, y + 0.08, z);
+      if (quality === 'high') {
+        this.add(deploy, this.makeRing(0xe0f2fe, 0.95), x - 2.2, y + 0.06, z);
+      }
     } else if (style === 'drone_land') {
+      group.position.set(x, y + 5.8, z);
       group.visible = false;
       const drone = this.makeDrone(deploy.extraParts);
       deploy.actor = drone;
-      this.add(deploy, drone, x, y + 6.5, z);
+      this.add(deploy, drone, x - 9, y + 7.2, z - 2);
       this.add(deploy, this.makeRing(0x38bdf8, 1.0), x, y + 0.08, z);
+      const cable = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.03, 0.03, 1.0, 5),
+        new THREE.MeshBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.9 })
+      );
+      this.add(deploy, cable, x, y + 5.0, z);
+      deploy.extraParts.push(cable); // last element is the drop cable
     } else if (style === 'pod') {
       group.visible = false;
       const pod = this.makeDropPod();
       deploy.actor = pod;
       this.add(deploy, pod, x, y + 11, z);
       this.add(deploy, this.makeRing(0x38bdf8, 1.45), x, y + 0.09, z);
+    } else if (style === 'plane_drop') {
+      group.visible = false;
+      group.position.set(x, y + 8.5, z);
+      const plane = this.makeVtolPlane(deploy.extraParts);
+      deploy.actor = plane;
+      this.add(deploy, plane, x - 18, y + 9.2, z);
+      const shock = this.makeRing(0x38bdf8, 1.35);
+      this.add(deploy, shock, x, y + 0.1, z);
+      const thrustGlow = this.makeBeam(0xf59e0b, 0.35, 0.85, 2.2);
+      thrustGlow.visible = false;
+      this.add(deploy, thrustGlow, x, y + 7.0, z);
+      deploy.extraParts.push(thrustGlow); // last element = thruster glow cone
     } else if (style === 'flare') {
       group.scale.set(1, 0.25, 1);
       this.add(deploy, this.makeBeam(0xf43f5e, 0.38, 0.68, 7.5), x, y + 3.75, z);
@@ -238,12 +298,17 @@ export class DeploymentFx {
       }
     } else if (style === 'rappel') {
       group.position.y = y + 7.2;
+      group.visible = false;
+      const heli = this.makeHelicopter(deploy.extraParts);
+      deploy.actor = heli;
+      this.add(deploy, heli, x - 14, y + 8.6, z + 1);
       const rope = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.035, 0.035, 8.5, 5),
-        new THREE.MeshBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.9 })
+        new THREE.CylinderGeometry(0.035, 0.035, 1.0, 5),
+        new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.92 })
       );
-      this.add(deploy, rope, x, y + 4.25, z);
-      deploy.extraParts.push(rope);
+      rope.visible = false;
+      this.add(deploy, rope, x, y + 4.3, z);
+      deploy.extraParts.push(rope); // last element = rappel rope
       if (quality === 'high') this.add(deploy, this.makeRing(0xfbbf24, 0.95), x, y + 0.08, z);
     }
 
@@ -253,6 +318,177 @@ export class DeploymentFx {
 
   isDeploying(group: THREE.Group): boolean {
     return this.active.some((d) => d.group === group);
+  }
+
+  /** Spawns a physical Builder NPC who runs to the pad, hammers/welds with sparks & scaffolding, then exits. */
+  startBuilderConstruction(
+    scene: THREE.Scene,
+    x: number,
+    y: number,
+    z: number,
+    duration = 1.6,
+    quality: EffectsQuality = 'high'
+  ): void {
+    this.scene = scene;
+    const maxBuilders = quality === 'low' ? 3 : 8;
+    if (this.builders.length >= maxBuilders) {
+      const oldest = this.builders.shift();
+      if (oldest) this.finishBuilder(oldest);
+    }
+    const actor = new THREE.Group();
+    const vestMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.65 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xecc49c, roughness: 0.65 });
+    const hatMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.1 });
+    const toolMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.75 });
+
+    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.28), pantsMat);
+    legs.position.y = 0.28;
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.62, 0.32), vestMat);
+    torso.position.y = 0.86;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), skinMat);
+    head.position.y = 1.38;
+    const hat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.48), hatMat);
+    hat.position.set(0, 1.58, 0.02);
+    const armPivot = new THREE.Group();
+    armPivot.position.set(0.34, 1.06, 0.1);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.44, 0.16), vestMat);
+    arm.position.set(0, -0.18, 0.08);
+    const hammer = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.24), toolMat);
+    hammer.position.set(0, -0.36, 0.24);
+    armPivot.add(arm, hammer);
+    actor.add(legs, torso, head, hat, armPivot);
+    actor.position.set(x - 3.6, y, z + 2.4);
+    scene.add(actor);
+
+    const scaffold = this.makeScaffold();
+    scaffold.position.set(x, y, z);
+    scaffold.scale.y = 0.05;
+    scene.add(scaffold);
+
+    const sparkCount = quality === 'low' ? 3 : 6;
+    const sparks: THREE.Mesh[] = [];
+    for (let i = 0; i < sparkCount; i++) {
+      const s = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.12, 0.12),
+        new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xfef08a : 0xf97316, transparent: true, opacity: 0 })
+      );
+      s.position.set(x, y + 0.9, z);
+      scene.add(s);
+      sparks.push(s);
+    }
+
+    this.builders.push({
+      scene,
+      actor,
+      armPivot,
+      scaffold,
+      sparks,
+      baseX: x,
+      baseY: y,
+      baseZ: z,
+      elapsed: 0,
+      duration: Math.max(1.0, duration),
+    });
+  }
+
+  /** Thematic sell/extraction animation; invokes onDone() when finished so caller can dispose safely. */
+  startSellExtraction(
+    scene: THREE.Scene,
+    group: THREE.Group,
+    type: TowerType,
+    x: number,
+    y: number,
+    z: number,
+    quality: EffectsQuality,
+    onDone: () => void
+  ): void {
+    this.scene = scene;
+    let kind: ExtractionKind = 'vehicle';
+    if (type === 'assassin') {
+      kind = 'smoke';
+    } else if (type === 'gunslinger' || type === 'headhunter') {
+      kind = 'horse';
+    } else if (
+      type === 'pmc_base' ||
+      type === 'strike_team' ||
+      type === 'jtac' ||
+      type === 'recon_sniper' ||
+      type === 'marksman' ||
+      type === 'barracks' ||
+      type === 'ranger' ||
+      type === 'scout' ||
+      type === 'vanguard_mech' ||
+      type === 'drone_operator' ||
+      type === 'contractor' ||
+      type === 'first_responders'
+    ) {
+      kind = 'heli';
+    }
+
+    const extras: THREE.Object3D[] = [];
+    let actor: THREE.Group | undefined;
+    let duration = 1.15;
+
+    if (kind === 'heli') {
+      const rotors: THREE.Object3D[] = [];
+      actor = this.makeHelicopter(rotors);
+      actor.position.set(x - 14, y + 8.5, z);
+      scene.add(actor);
+      extras.push(...rotors);
+      duration = 1.65;
+    } else if (kind === 'horse') {
+      const legs: THREE.Object3D[] = [];
+      actor = this.makeHorse(legs);
+      actor.position.set(x, y, z);
+      scene.add(actor);
+      extras.push(...legs);
+      duration = 1.35;
+    } else if (kind === 'smoke') {
+      const puffCount = quality === 'low' ? 4 : 8;
+      for (let i = 0; i < puffCount; i++) {
+        const puff = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.45 + (i % 3) * 0.14, 0),
+          new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0x64748b : 0xcbd5e1, transparent: true, opacity: 0.9 })
+        );
+        puff.position.set(x, y + 0.3, z);
+        scene.add(puff);
+        extras.push(puff);
+      }
+      duration = 1.05;
+    } else {
+      const ring = this.makeRing(0xf59e0b, 1.3);
+      ring.position.set(x, y + 0.08, z);
+      scene.add(ring);
+      extras.push(ring);
+      duration = 0.85;
+    }
+
+    this.extractions.push({
+      scene,
+      group,
+      kind,
+      actor,
+      extras,
+      baseX: x,
+      baseY: y,
+      baseZ: z,
+      elapsed: 0,
+      duration,
+      onDone,
+    });
+  }
+
+  private finishBuilder(b: BuilderTask): void {
+    b.actor.parent?.remove(b.actor);
+    b.scaffold.parent?.remove(b.scaffold);
+    for (const s of b.sparks) s.parent?.remove(s);
+  }
+
+  private finishExtraction(ex: ExtractionTask): void {
+    if (ex.actor) ex.actor.parent?.remove(ex.actor);
+    for (const p of ex.extras) p.parent?.remove(p);
+    ex.onDone();
   }
 
   update(dt: number): void {
@@ -267,11 +503,119 @@ export class DeploymentFx {
         this.active.splice(i, 1);
       }
     }
+
+    // Update Physical Builder NPC construction tasks
+    for (let i = this.builders.length - 1; i >= 0; i--) {
+      const b = this.builders[i];
+      b.elapsed += dt;
+      const t = Math.min(1, b.elapsed / b.duration);
+      if (t < 0.25) {
+        const u = easeOutCubic(t / 0.25);
+        b.actor.position.set(
+          THREE.MathUtils.lerp(b.baseX - 3.6, b.baseX - 1.35, u),
+          b.baseY + Math.abs(Math.sin(b.elapsed * 16)) * 0.08,
+          THREE.MathUtils.lerp(b.baseZ + 2.4, b.baseZ + 0.9, u)
+        );
+        b.actor.lookAt(b.baseX, b.baseY, b.baseZ);
+        b.scaffold.scale.y = Math.max(0.05, u);
+      } else if (t < 0.78) {
+        b.actor.position.set(b.baseX - 1.35, b.baseY, b.baseZ + 0.9);
+        b.actor.lookAt(b.baseX, b.baseY, b.baseZ);
+        b.armPivot.rotation.x = -0.8 + Math.sin(b.elapsed * 22) * 0.75;
+        b.scaffold.scale.y = 1;
+        b.sparks.forEach((s, idx) => {
+          const p = (b.elapsed * 4 + idx * 0.23) % 1;
+          s.position.set(
+            b.baseX - 0.65 + Math.cos(idx * 2.1) * p * 0.85,
+            b.baseY + 0.8 + (p - p * p) * 1.4,
+            b.baseZ + 0.45 + Math.sin(idx * 1.7) * p * 0.85
+          );
+          (s.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
+        });
+      } else {
+        const u = (t - 0.78) / 0.22;
+        b.armPivot.rotation.x = 0;
+        b.actor.position.set(
+          THREE.MathUtils.lerp(b.baseX - 1.35, b.baseX - 4.2, u),
+          b.baseY + Math.abs(Math.sin(b.elapsed * 16)) * 0.08,
+          THREE.MathUtils.lerp(b.baseZ + 0.9, b.baseZ + 2.8, u)
+        );
+        b.actor.lookAt(b.baseX - 5, b.baseY, b.baseZ + 3.5);
+        b.scaffold.scale.y = Math.max(0.02, 1 - u);
+        b.sparks.forEach((s) => ((s.material as THREE.MeshBasicMaterial).opacity = 0));
+      }
+      if (t >= 1) {
+        this.finishBuilder(b);
+        this.builders.splice(i, 1);
+      }
+    }
+
+    // Update Thematic Sell / Extraction animations
+    for (let i = this.extractions.length - 1; i >= 0; i--) {
+      const ex = this.extractions[i];
+      ex.elapsed += dt;
+      const t = Math.min(1, ex.elapsed / ex.duration);
+      if (ex.kind === 'heli' && ex.actor) {
+        for (const r of ex.extras) r.rotation.y = ex.elapsed * 42;
+        if (t < 0.35) {
+          const u = easeOutCubic(t / 0.35);
+          ex.actor.position.set(THREE.MathUtils.lerp(ex.baseX - 14, ex.baseX, u), ex.baseY + 7.2, ex.baseZ);
+          ex.actor.rotation.z = -0.2 * (1 - u);
+        } else if (t < 0.65) {
+          const u = easeInOutQuad((t - 0.35) / 0.3);
+          ex.actor.position.set(ex.baseX, ex.baseY + 7.2 + Math.sin(ex.elapsed * 6) * 0.12, ex.baseZ);
+          ex.group.position.y = THREE.MathUtils.lerp(ex.baseY, ex.baseY + 6.0, u);
+          ex.group.scale.setScalar(Math.max(0.05, 1 - u * 0.6));
+        } else {
+          const u = (t - 0.65) / 0.35;
+          ex.actor.position.set(ex.baseX + u * u * 18, ex.baseY + 7.2 + u * 5.0, ex.baseZ - u * 4);
+          ex.actor.rotation.z = -0.25 * u;
+          ex.group.visible = false;
+        }
+      } else if (ex.kind === 'horse' && ex.actor) {
+        const swing = Math.sin(ex.elapsed * 22) * 0.65;
+        ex.extras.forEach((leg, idx) => (leg.rotation.x = idx % 2 === 0 ? swing : -swing));
+        if (t < 0.25) {
+          ex.group.visible = false;
+          ex.actor.position.set(ex.baseX, ex.baseY, ex.baseZ);
+        } else {
+          const u = (t - 0.25) / 0.75;
+          ex.actor.position.set(ex.baseX + u * 11, ex.baseY + Math.abs(Math.sin(ex.elapsed * 12)) * 0.18, ex.baseZ - u * 2.5);
+          ex.actor.rotation.y = Math.PI * 0.5;
+        }
+      } else if (ex.kind === 'smoke') {
+        if (t > 0.22) ex.group.visible = false;
+        ex.extras.forEach((obj, idx) => {
+          const ang = (idx / Math.max(1, ex.extras.length)) * Math.PI * 2;
+          const r = 0.2 + easeOutCubic(t) * 2.2;
+          obj.position.set(ex.baseX + Math.cos(ang) * r, ex.baseY + 0.35 + t * 1.9, ex.baseZ + Math.sin(ang) * r);
+          obj.scale.setScalar(0.8 + t * 1.8);
+          ((obj as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - t));
+        });
+      } else {
+        const s = Math.max(0.01, 1 - easeInOutQuad(t));
+        ex.group.scale.setScalar(s);
+        ex.group.position.x = ex.baseX + t * 2.5;
+        const r = ex.extras[0] as THREE.Mesh | undefined;
+        if (r) {
+          r.scale.setScalar(1 + t * 1.4);
+          (r.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.8 * (1 - t));
+        }
+      }
+      if (t >= 1) {
+        this.finishExtraction(ex);
+        this.extractions.splice(i, 1);
+      }
+    }
   }
 
   clear(): void {
     for (const d of this.active) this.finish(d);
     this.active.length = 0;
+    for (const b of this.builders) this.finishBuilder(b);
+    this.builders.length = 0;
+    for (const ex of this.extractions) this.finishExtraction(ex);
+    this.extractions.length = 0;
   }
 
   private add(d: ActiveDeploy, obj: THREE.Object3D, x: number, y: number, z: number): void {
@@ -285,10 +629,23 @@ export class DeploymentFx {
 
     switch (d.style) {
       case 'build': {
-        d.group.scale.set(1, Math.max(0.02, e), 1);
+        // Staged Construction: foundation ring -> scaffolding rises -> building finishes -> scaffold clears
+        const buildT = Math.max(0.02, easeOutCubic(Math.min(1, t * 1.15)));
+        d.group.scale.set(1, buildT, 1);
         const ring = d.objects[0] as THREE.Mesh;
         ring.scale.setScalar(1 + e * 1.65);
-        (ring.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - t);
+        (ring.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - t);
+        const scaffold = d.extraParts[0];
+        if (scaffold) {
+          scaffold.scale.y = t < 0.25 ? easeOutCubic(t / 0.25) : t > 0.78 ? Math.max(0.02, 1 - (t - 0.78) / 0.22) : 1;
+          scaffold.visible = t < 0.98;
+          scaffold.traverse((c) => {
+            const m = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+            if (m && 'opacity' in m && m.transparent) {
+              m.opacity = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 0.95;
+            }
+          });
+        }
         break;
       }
       case 'smoke': {
@@ -304,8 +661,9 @@ export class DeploymentFx {
       }
       case 'horse': {
         const horse = d.actor!;
-        // 0..0.44 gallop in, 0.44..0.58 dismount, 0.58..1.0 gallop off
-        const legSwing = Math.sin(d.elapsed * 20) * 0.65;
+        // 0..0.44 gallop in with rider, 0.44..0.58 smooth dismount, 0.58..1.0 trot off & fade out
+        const legSwing = Math.sin(d.elapsed * (t < 0.44 ? 22 : 17)) * 0.65;
+        const rider = horse.userData.rider as THREE.Object3D | undefined;
         for (let i = 0; i < d.extraParts.length; i++) {
           d.extraParts[i].rotation.x = i % 2 === 0 ? legSwing : -legSwing;
         }
@@ -315,15 +673,23 @@ export class DeploymentFx {
           horse.position.y = d.baseY + Math.abs(Math.sin(d.elapsed * 10)) * 0.2;
           horse.position.z = d.baseZ + 1.05 * (1 - u);
           horse.rotation.y = Math.PI * 0.5;
+          if (rider) rider.visible = true;
           d.group.visible = false;
         } else {
           const u = (t - 0.44) / 0.56;
+          if (rider) rider.visible = false;
           d.group.visible = true;
-          const hop = u < 0.25 ? Math.sin((u / 0.25) * Math.PI) * 0.85 : 0;
+          const hop = u < 0.25 ? Math.sin((u / 0.25) * Math.PI) * 0.88 : 0;
           d.group.position.y = d.baseY + hop;
           horse.position.x = d.baseX + Math.pow(Math.max(0, u - 0.1), 1.45) * 14;
-          horse.position.y = d.baseY + Math.abs(Math.sin(d.elapsed * 12)) * 0.22;
+          horse.position.y = d.baseY + Math.abs(Math.sin(d.elapsed * 11)) * 0.18;
           horse.rotation.y = Math.PI * 0.5;
+          // Smoothly fade horse out as it trots off
+          const fade = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1;
+          horse.traverse((child) => {
+            const m = (child as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+            if (m && 'opacity' in m && m.transparent) m.opacity = fade;
+          });
         }
         if (d.objects[1]) {
           const r = d.objects[1] as THREE.Mesh;
@@ -387,28 +753,105 @@ export class DeploymentFx {
       }
       case 'sail': {
         d.group.position.x = THREE.MathUtils.lerp(d.baseX - 8, d.baseX, e);
-        d.group.position.y = d.baseY + Math.sin(t * 7) * 0.12 * (1 - t);
+        d.group.position.y = d.baseY + Math.sin(t * 7) * 0.14 * (1 - t);
+        d.group.rotation.x = Math.cos(t * 8) * 0.05 * (1 - t);
         const r = d.objects[0] as THREE.Mesh;
-        r.scale.setScalar(1 + e * 1.75);
+        r.scale.setScalar(1 + e * 1.85);
         (r.material as THREE.MeshBasicMaterial).opacity = 0.78 * (1 - t);
+        if (d.objects[1]) {
+          const wake = d.objects[1] as THREE.Mesh;
+          wake.position.x = d.group.position.x - 2.0;
+          wake.scale.setScalar(0.8 + e * 1.65);
+          (wake.material as THREE.MeshBasicMaterial).opacity = 0.58 * (1 - t);
+        }
         break;
       }
       case 'drone_land': {
         const drone = d.actor!;
-        for (const rotor of d.extraParts) rotor.rotation.y = d.elapsed * 38;
-        if (t < 0.5) {
-          const u = easeOutCubic(t / 0.5);
-          drone.position.y = THREE.MathUtils.lerp(d.baseY + 6.5, d.baseY + 0.45, u);
+        const cable = d.extraParts[d.extraParts.length - 1] as THREE.Mesh;
+        for (let i = 0; i < d.extraParts.length - 1; i++) {
+          d.extraParts[i].rotation.y = d.elapsed * 42;
+        }
+        if (t < 0.32) {
+          // Fly in horizontally
+          const u = easeOutCubic(t / 0.32);
+          drone.position.set(
+            THREE.MathUtils.lerp(d.baseX - 9, d.baseX, u),
+            d.baseY + 6.4,
+            THREE.MathUtils.lerp(d.baseZ - 2, d.baseZ, u)
+          );
+          drone.rotation.z = -0.18 * (1 - u);
           d.group.visible = false;
-        } else {
-          const u = (t - 0.5) / 0.5;
+          cable.visible = false;
+        } else if (t < 0.7) {
+          // Hover & lower tower down on cable
+          const u = easeInOutQuad((t - 0.32) / 0.38);
+          drone.position.set(d.baseX, d.baseY + 6.2 - Math.sin(u * Math.PI) * 0.4, d.baseZ);
+          drone.rotation.z = 0;
+          const towerY = THREE.MathUtils.lerp(d.baseY + 5.2, d.baseY, u);
+          d.group.position.y = towerY;
           d.group.visible = true;
-          d.group.scale.set(1, Math.max(0.15, easeOutCubic(Math.min(1, u * 1.6))), 1);
-          drone.position.y = d.baseY + 0.45 + Math.pow(u, 1.8) * 7.5;
+          const cableLen = Math.max(0.2, drone.position.y - towerY);
+          cable.visible = true;
+          cable.scale.set(1, cableLen, 1);
+          cable.position.set(d.baseX, towerY + cableLen * 0.5, d.baseZ);
+        } else {
+          // Release & ascend off-screen
+          const u = (t - 0.7) / 0.3;
+          cable.visible = false;
+          d.group.position.y = d.baseY;
+          d.group.visible = true;
+          drone.position.set(
+            d.baseX + u * u * 10,
+            d.baseY + 6.2 + u * u * 6.5,
+            d.baseZ + u * 2
+          );
+          drone.rotation.z = -0.22 * u;
         }
         const r = d.objects[1] as THREE.Mesh;
-        r.scale.setScalar(1 + e * 1.35);
-        (r.material as THREE.MeshBasicMaterial).opacity = 0.75 * (1 - t);
+        const ringT = t < 0.62 ? 0 : (t - 0.62) / 0.38;
+        r.scale.setScalar(0.85 + easeOutCubic(ringT) * 1.9);
+        (r.material as THREE.MeshBasicMaterial).opacity = t < 0.62 ? 0.35 : 0.85 * (1 - ringT);
+        break;
+      }
+      case 'plane_drop': {
+        const plane = d.actor!;
+        const glow = d.extraParts[d.extraParts.length - 1] as THREE.Mesh;
+        // Fly overhead straight across the drop zone
+        const planeX = THREE.MathUtils.lerp(d.baseX - 18, d.baseX + 22, t);
+        plane.position.set(planeX, d.baseY + 9.2 + Math.sin(t * Math.PI) * 0.5, d.baseZ);
+        plane.rotation.z = Math.sin(t * Math.PI * 2) * 0.08;
+        for (let i = 0; i < d.extraParts.length - 1; i++) {
+          d.extraParts[i].rotation.y = d.elapsed * 32;
+        }
+        if (t < 0.34) {
+          d.group.visible = false;
+          glow.visible = false;
+        } else if (t < 0.78) {
+          // Powered air-drop with thruster glow beneath the mech/heavy tower
+          const u = (t - 0.34) / 0.44;
+          const dropEase = u < 0.65 ? (u / 0.65) * (u / 0.65) * 0.8 : 0.8 + easeOutCubic((u - 0.65) / 0.35) * 0.2;
+          const dropY = THREE.MathUtils.lerp(d.baseY + 8.6, d.baseY, dropEase);
+          d.group.visible = true;
+          d.group.position.set(d.baseX, dropY, d.baseZ);
+          glow.visible = true;
+          glow.position.set(d.baseX, dropY - 0.6, d.baseZ);
+          (glow.material as THREE.MeshBasicMaterial).opacity = 0.85 * (0.65 + 0.35 * Math.sin(d.elapsed * 40));
+        } else {
+          // Touchdown shockwave ring!
+          d.group.visible = true;
+          d.group.position.set(d.baseX, d.baseY, d.baseZ);
+          glow.visible = false;
+        }
+        const shock = d.objects[1] as THREE.Mesh;
+        if (t < 0.75) {
+          shock.scale.setScalar(0.55 + t * 0.5);
+          (shock.material as THREE.MeshBasicMaterial).opacity = 0.3;
+        } else {
+          const u = (t - 0.75) / 0.25;
+          shock.scale.setScalar(0.9 + easeOutCubic(u) * 3.1);
+          (shock.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.95 * (1 - u));
+        }
         break;
       }
       case 'pod': {
@@ -486,13 +929,48 @@ export class DeploymentFx {
         break;
       }
       case 'rappel': {
-        d.group.position.y = d.baseY + 7.2 * (1 - easeOutCubic(Math.min(1, t * 1.25)));
-        const rope = d.extraParts[0] as THREE.Mesh;
-        (rope.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - t));
-        if (d.objects[1]) {
-          const r = d.objects[1] as THREE.Mesh;
-          r.scale.setScalar(1 + e * 1.5);
-          (r.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - t);
+        const heli = d.actor!;
+        const rope = d.extraParts[d.extraParts.length - 1] as THREE.Mesh;
+        for (let i = 0; i < d.extraParts.length - 1; i++) {
+          d.extraParts[i].rotation.y = d.elapsed * 38;
+        }
+        if (t < 0.34) {
+          // Helicopter flies in overhead
+          const u = easeOutCubic(t / 0.34);
+          heli.position.set(
+            THREE.MathUtils.lerp(d.baseX - 14, d.baseX, u),
+            d.baseY + 8.6,
+            THREE.MathUtils.lerp(d.baseZ + 1, d.baseZ, u)
+          );
+          heli.rotation.z = -0.2 * (1 - u);
+          d.group.visible = false;
+          rope.visible = false;
+        } else if (t < 0.76) {
+          // Hover & lower tower down on rope
+          const u = easeOutCubic((t - 0.34) / 0.42);
+          heli.position.set(d.baseX, d.baseY + 8.4 + Math.sin(d.elapsed * 5) * 0.14, d.baseZ);
+          heli.rotation.z = 0;
+          const towerY = THREE.MathUtils.lerp(d.baseY + 7.2, d.baseY, u);
+          d.group.visible = true;
+          d.group.position.y = towerY;
+          const len = Math.max(0.25, heli.position.y - 0.6 - towerY);
+          rope.visible = true;
+          rope.scale.set(1, len, 1);
+          rope.position.set(d.baseX, towerY + len * 0.5, d.baseZ);
+        } else {
+          // Drop rope and bank away
+          const u = (t - 0.76) / 0.24;
+          d.group.visible = true;
+          d.group.position.y = d.baseY;
+          rope.visible = false;
+          heli.position.set(d.baseX + u * u * 16, d.baseY + 8.4 + u * 3.5, d.baseZ - u * 4);
+          heli.rotation.z = -0.26 * u;
+        }
+        if (d.objects[2]) {
+          const r = d.objects[2] as THREE.Mesh;
+          const ringT = t < 0.68 ? 0 : (t - 0.68) / 0.32;
+          r.scale.setScalar(0.9 + easeOutCubic(ringT) * 1.8);
+          (r.material as THREE.MeshBasicMaterial).opacity = t < 0.68 ? 0.3 : 0.85 * (1 - ringT);
         }
         break;
       }
@@ -516,12 +994,12 @@ export class DeploymentFx {
     }
   }
 
-  /** Original blocky cavalry horse for Gunslinger's arrival. */
+  /** Original blocky cavalry horse with mounted Gunslinger silhouette (fades out after dismount). */
   private makeHorse(legs: THREE.Object3D[]): THREE.Group {
     const g = new THREE.Group();
-    const coat = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.88 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x2b1b12, roughness: 0.92 });
-    const saddle = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.72 });
+    const coat = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.88, transparent: true, opacity: 1 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2b1b12, roughness: 0.92, transparent: true, opacity: 1 });
+    const saddle = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.72, transparent: true, opacity: 1 });
 
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 1.85), coat);
     body.position.set(0, 1.05, 0);
@@ -544,6 +1022,22 @@ export class DeploymentFx {
     const pad = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.14, 0.74), saddle);
     pad.position.set(0, 1.44, 0.05);
     g.add(pad);
+
+    // Mounted Gunslinger rider silhouette (hidden once she dismounts onto the placement spot)
+    const rider = new THREE.Group();
+    const riderCoat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.8, transparent: true, opacity: 1 });
+    const riderHat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.85, transparent: true, opacity: 1 });
+    const rTorso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.36), riderCoat);
+    rTorso.position.set(0, 1.86, 0.02);
+    const rHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), new THREE.MeshStandardMaterial({ color: 0xecc49c, roughness: 0.65, transparent: true, opacity: 1 }));
+    rHead.position.set(0, 2.42, 0.04);
+    const rBrim = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.08, 0.82), riderHat);
+    rBrim.position.set(0, 2.66, 0.04);
+    const rCrown = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.44), riderHat);
+    rCrown.position.set(0, 2.8, 0.04);
+    rider.add(rTorso, rHead, rBrim, rCrown);
+    g.add(rider);
+    g.userData.rider = rider;
 
     for (const [lx, lz] of [[-0.24, 0.62], [0.24, 0.62], [-0.24, -0.62], [0.24, -0.62]]) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.78, 0.2), dark);
@@ -582,23 +1076,129 @@ export class DeploymentFx {
     return g;
   }
 
+  /** Twin-ducted delivery drone with glowing thruster beacons and landing claws. */
   private makeDrone(rotors: THREE.Object3D[]): THREE.Group {
     const drone = new THREE.Group();
-    const part = (w: number, h: number, depth: number, color: number) =>
-      new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.4 }));
-    drone.add(part(1.3, 0.4, 0.8, 0x2f3a33));
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x2f3a33, roughness: 0.45, metalness: 0.55 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.65 });
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.42, 0.95), hullMat);
+    const belly = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.72), trimMat);
+    belly.position.y = -0.24;
+    const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 0.12), beaconMat);
+    beacon.position.set(0, 0.05, 0.48);
+    drone.add(hull, belly, beacon);
+    // Landing claws beneath belly
+    for (const sx of [-0.42, 0.42]) {
+      const claw = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.36, 0.12), trimMat);
+      claw.position.set(sx, -0.44, 0);
+      drone.add(claw);
+    }
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const arm = part(0.9, 0.08, 0.1, 0x1c2420);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.12), trimMat);
         arm.position.set(sx * 0.75, 0.05, sz * 0.55);
         arm.rotation.y = -sx * sz * 0.6;
-        const rotor = part(1.0, 0.03, 0.1, 0x9ca3af);
+        const shroud = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 6, 12), trimMat);
+        shroud.rotation.x = Math.PI / 2;
+        shroud.position.set(sx * 1.1, 0.16, sz * 0.8);
+        const rotor = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.03, 0.1), new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.4, metalness: 0.6 }));
         rotor.position.set(sx * 1.1, 0.2, sz * 0.8);
         rotors.push(rotor);
-        drone.add(arm, rotor);
+        drone.add(arm, shroud, rotor);
       }
     }
     return drone;
+  }
+
+  /** Blocky 3D Transport Helicopter for HelicopterRope rappels. */
+  private makeHelicopter(rotors: THREE.Object3D[]): THREE.Group {
+    const g = new THREE.Group();
+    const olive = new THREE.MeshStandardMaterial({ color: 0x45533a, roughness: 0.72, metalness: 0.25 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.52, metalness: 0.55 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.6, transparent: true, opacity: 0.78 });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.35, 1.65), olive);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.9, 1.35), glass);
+    nose.position.set(2.35, 0.06, 0);
+    const boom = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.5, 0.48), olive);
+    boom.position.set(-3.6, 0.2, 0);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.25, 0.2), olive);
+    fin.position.set(-5.1, 0.68, 0);
+    // Landing skids
+    for (const sz of [-0.72, 0.72]) {
+      const skid = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 0.16), dark);
+      skid.position.set(0.2, -0.95, sz);
+      g.add(skid);
+    }
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.55, 6), dark);
+    mast.position.set(0.1, 0.92, 0);
+    const mainRotor = new THREE.Group();
+    mainRotor.position.set(0.1, 1.2, 0);
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.06, 0.28), dark);
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 6.8), dark);
+    mainRotor.add(b1, b2);
+    rotors.push(mainRotor);
+
+    g.add(body, nose, boom, fin, mast, mainRotor);
+    return g;
+  }
+
+  /** Blocky 3D VTOL Transport Plane for Heavy / Mech PlaneDrop arrivals. */
+  private makeVtolPlane(thrusters: THREE.Object3D[]): THREE.Group {
+    const g = new THREE.Group();
+    const hull = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.58 });
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.54, metalness: 0.45 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.14, metalness: 0.65 });
+    const glow = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    const fuselage = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.4, 1.9), hull);
+    const cockpit = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.72, 1.55), glass);
+    cockpit.position.set(3.2, 0.2, 0);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.24, 9.2), wingMat);
+    wing.position.set(0.2, 0.42, 0);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.6, 0.24), wingMat);
+    tail.position.set(-2.7, 1.15, 0);
+    const hStab = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.18, 4.0), wingMat);
+    hStab.position.set(-2.7, 1.75, 0);
+    g.add(fuselage, cockpit, wing, tail, hStab);
+
+    // Twin VTOL tilting nacelles with glowing downward jets
+    for (const sz of [-4.2, 4.2]) {
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.95, 1.1), hull);
+      pod.position.set(0.2, 0.25, sz);
+      const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.16, 8), glow);
+      fan.position.set(0.2, -0.26, sz);
+      thrusters.push(fan);
+      g.add(pod, fan);
+    }
+    return g;
+  }
+
+  /** Staged construction scaffolding frame for Barracks / Structures. */
+  private makeScaffold(): THREE.Group {
+    const g = new THREE.Group();
+    const steel = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55, metalness: 0.6, transparent: true, opacity: 0.95 });
+    const hazard = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5, metalness: 0.2, transparent: true, opacity: 0.95 });
+    for (const sx of [-1.45, 1.45]) {
+      for (const sz of [-1.45, 1.45]) {
+        const pole = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.7, 0.12), steel);
+        pole.position.set(sx, 1.35, sz);
+        g.add(pole);
+      }
+    }
+    for (const hy of [0.85, 2.05]) {
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.1, 0.1), hazard);
+      b1.position.set(0, hy, 1.45);
+      const b2 = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.1, 0.1), hazard);
+      b2.position.set(0, hy, -1.45);
+      const b3 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 3.0), hazard);
+      b3.position.set(1.45, hy, 0);
+      const b4 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 3.0), hazard);
+      b4.position.set(-1.45, hy, 0);
+      g.add(b1, b2, b3, b4);
+    }
+    return g;
   }
 
   private makeDropPod(): THREE.Group {

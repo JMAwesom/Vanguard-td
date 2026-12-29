@@ -35,7 +35,9 @@ export type TowerType =
   | 'contractor'
   | 'sonic_soldier'
   | 'first_responders'
-  | 'marksman';
+  | 'marksman'
+  | 'vanguard_mech'
+  | 'scout';
 
 export type TargetPriority = 'first' | 'strongest' | 'closest';
 
@@ -165,7 +167,17 @@ export type UnitType =
   | 'medic_responder'
   | 'police_car'
   | 'ambulance'
-  | 'response_boat';
+  | 'response_boat'
+  | 'gangster'
+  | 'rusher'
+  | 'cheytac_ranger'
+  | 'barrett_ranger'
+  | 'apc'
+  | 'improved_apc'
+  | 'jet_trooper'
+  | 'laser_jet_trooper'
+  | 'juggernaut'
+  | 'javelin';
 
 export type GamePhase = 'title' | 'playing' | 'victory' | 'defeat';
 
@@ -201,6 +213,7 @@ export interface UpgradeInfo {
   cost: number;
   summary: string;
   grantsHidden?: boolean;
+  deltas?: string;
 }
 
 export interface TowerSnapshot {
@@ -210,6 +223,7 @@ export interface TowerSnapshot {
   name: string;
   topTier: number;
   bottomTier: number;
+  maxTier?: number;
   totalInvested: number;
   sellValue: number;
   range: number;
@@ -372,6 +386,7 @@ export interface SpawnerSlotSnapshot {
   interval: number;
   status: 'spawning' | 'capped' | 'paused';
   accent: 'emerald' | 'sky' | 'amber' | 'rose' | 'violet';
+  traits?: string[];
 }
 
 export type Ac130WeaponId = 'gatling_25' | 'bofors_40' | 'howitzer_105';
@@ -434,10 +449,43 @@ export const TOWER_SYNERGIES: Partial<Record<TowerType, TowerSynergy[]>> = {
   gunboat: [{ partner: 'first_responders', stat: 'fireRate', bonus: 0.1, radius: 12 }],
 };
 
-export const ONE_PATH_TOWERS: ReadonlySet<TowerType> =new Set<TowerType>(['cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'marksman']);
+export const ONE_PATH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
+  'barracks',
+  'cobalt_9',
+  'headhunter',
+  'leviathan',
+  'scrapyard',
+  'strike_team',
+  'void_miner',
+  'arbalist',
+  'meltdown',
+  'harvester',
+  'contractor',
+  'sonic_soldier',
+  'marksman',
+  'vanguard_mech',
+  'pmc_base',
+  'first_responders',
+  'gunslinger',
+  'gunboat',
+  'mortar',
+  'assassin',
+  'supply_truck',
+  'engineer',
+  'jtac',
+  'drone_operator',
+  'scout',
+]);
 
 export function isOnePathTower(type: TowerType): boolean {
   return ONE_PATH_TOWERS.has(type);
+}
+
+export function getMaxTowerLevel(type: TowerType): number {
+  if (type === 'strike_team') return 9; // Base L1 + 9 upgrades (L2–L10)
+  if (type === 'barracks') return 8;
+  if (type === 'pmc_base') return 6; // Base L1 + 6 upgrades (L2–L7)
+  return 5;
 }
 
 export interface AfterActionTowerRow {
@@ -476,7 +524,7 @@ export function getTowerMaxHp(type: TowerType, topTier: number, bottomTier: numb
     pmc_base: 980,
     gunslinger: 440,
     assassin: 460,
-    supply_truck: 680,
+    supply_truck: 2800,
     jtac: 470,
     drone_operator: 460,
     cobalt_9: 720,
@@ -492,6 +540,8 @@ export function getTowerMaxHp(type: TowerType, topTier: number, bottomTier: numb
     sonic_soldier: 520,
     first_responders: 760,
     marksman: 460,
+    vanguard_mech: 1250,
+    scout: 340,
   };
   const tierSum = topTier + bottomTier;
   const armorBonus = type === 'supply_truck' && (tier6 || topTier >= 5) ? 1.55 : 1.0;
@@ -534,6 +584,8 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     sonic_soldier: 'KeyV',
     first_responders: 'KeyR',
     marksman: 'KeyX',
+    vanguard_mech: 'KeyZ',
+    scout: 'KeyS',
   },
   airstrike: 'KeyQ',
 };
@@ -558,164 +610,205 @@ export interface Tier6Info {
   cost: number;
   summary: string;
   challengeId: string;
+  enabled?: boolean;
 }
 
 export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
   ranger: {
-    name: 'Vanguard Commando',
-    cost: 38000,
-    summary: 'Rapid LMG + micro-rockets + high-DPS DMR precision rounds + Hidden Detection',
-    challengeId: 'bootcamp_endurance',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   gunboat: {
-    name: 'Dreadnought Cruiser',
-    cost: 48000,
-    summary: 'Simultaneous cannons, rocket salvos & Greek Fire AoE + Hidden & Flying Detection',
-    challengeId: 'naval_blockade',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   barracks: {
-    name: 'Taskforce HQ',
-    cost: 58000,
-    summary: 'Deploys NVG 5-Burst Squads + Railtroopers + Quad Rockets + Shielders + Flamethrowers',
-    challengeId: 'hold_the_line',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   recon_sniper: {
-    name: 'Ghost Marksman',
-    cost: 46000,
-    summary: 'Prone NVG Anti-Materiel piercing shots + Recon Tag/Reveal (+45% dmg, no fire)',
-    challengeId: 'night_watch',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   engineer: {
-    name: 'Apex Robotics',
-    cost: 50000,
-    summary: '3 Rocket Sentries + Repair Drone + Napalm/Thermite clusters + 20% Reload Aura',
-    challengeId: 'engineers_despair',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   mortar: {
-    name: 'Doomsday Battery',
-    cost: 54000,
-    summary: '12-Rocket Skyburst MLRS leaving Napalm fire pools, stun & Hidden Reveal',
-    challengeId: 'danger_close',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   aa_gunner: {
-    name: 'Aegis Sky-Fortress',
-    cost: 44000,
-    summary: 'Homing SAM Missiles + Twin Rotary Dragon’s Breath Flak + Command Radar Aura',
-    challengeId: 'no_fly_zone',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   pmc_base: {
-    name: 'Omega Legion',
-    cost: 59500,
-    summary: '8 Elite NVG Contractors + Shotgun/Rocket Specialists + Heavy Battle Tanks',
-    challengeId: 'corporate_takeover',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Uses 7-level linear progression instead of Tier 6.',
+    challengeId: '',
+    enabled: false,
   },
   gunslinger: {
-    name: 'Legend of the West',
-    cost: 40000,
-    summary: 'High Noon draw + 50% Mark & Bounty Cash + Dual-Revolver & High-Caliber Precision',
-    challengeId: 'high_noon_showdown',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   assassin: {
-    name: 'Apex Phantom',
-    cost: 59000,
-    summary: 'Permanently Cloaked Explosive Sniper + high Stealth Damage + Rifle, Sniper & Knife/Pistol squads (100% Loyal)',
-    challengeId: 'silent_contract',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   supply_truck: {
-    name: 'Vanguard Dreadnought Convoy',
-    cost: 56000,
-    summary: 'Dual MG + Rocket Barrage + Hidden Radar + Rapid Repair + 100% Betrayal Immunity + +35% Reload/ROF & +30% HP Aura + Supply Cash Drops',
-    challengeId: 'supply_line_siege',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   jtac: {
-    name: 'Sky-Marshal Command',
-    cost: 58000,
-    summary: 'Calls A-10 Warthog Gunships (Gatling + Rockets) AND Napalm Carpet Bombers + Illumination Flares + Hidden Detection sidearm',
-    challengeId: 'danger_close_airspace',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   drone_operator: {
-    name: 'Swarm-Lord Command',
-    cost: 58500,
-    summary: 'Reaper Gunship + Heavy FPV Strike Drones + 3 Solaris Thermal/Incendiary Drones (Guided Rockets, Napalm Burn, +25% Mark & Hidden Aura)',
-    challengeId: 'drone_blackout',
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
   cobalt_9: {
-    name: 'Apex Fabrication (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Fabricated tower — Tier 6 Apex blueprint coming in a future foundry expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   headhunter: {
-    name: 'Apex Fabrication (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Fabricated tower — Tier 6 Apex blueprint coming in a future foundry expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   leviathan: {
-    name: 'Abyssal Sovereign (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Challenge tower — Tier 6 blueprint coming in a future expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   scrapyard: {
-    name: 'Omega Foundry (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Unlockable Elite tower — Tier 6 blueprint coming in a future expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   strike_team: {
-    name: 'Vanguard Command (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Contract tower — Tier 6 blueprint coming in a future expansion',
+    summary: 'Omega Team uses a 10-level linear progression.',
     challengeId: '',
+    enabled: false,
   },
   void_miner: {
-    name: 'Void Singularity (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Expert tower — Tier 6 blueprint coming in a future expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   arbalist: {
-    name: 'Siege Ballista (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Contract tower — Tier 6 blueprint coming in a future expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   meltdown: {
-    name: 'Solar Cataclysm (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Event tower — Tier 6 blueprint coming in a future expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   harvester: {
-    name: 'Omnisiphon Array (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Expert tower — Tier 6 blueprint coming in a future expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   contractor: {
-    name: 'Black-Site Director (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Intermediate tower — Tier 6 blueprint coming in a future expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   sonic_soldier: {
-    name: 'Resonance Vanguard (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Advanced tower — Tier 6 blueprint coming in a future expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   first_responders: {
-    name: 'Federal Emergency Command (Locked)',
+    name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Support spawner — Tier 6 blueprint coming in a future expansion',
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
     challengeId: '',
+    enabled: false,
   },
   marksman: {
-    name: 'Atom-Breaker Overwatch (Locked)',
-    cost: 99999,
-    summary: 'Project Mire reward — Tier 6 blueprint coming in a future expansion',
+    name: 'Nuclear Payload Shot',
+    cost: 85000,
+    summary: 'ONLY ACTIVE L6 · Fires 1 devastating Nuclear Payload round every 7 seconds (0.14/s ROF)',
     challengeId: '',
+    enabled: true,
+  },
+  vanguard_mech: {
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
+  },
+  scout: {
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    challengeId: '',
+    enabled: false,
   },
 };
 
@@ -1170,12 +1263,12 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   gunboat: {
     type: 'gunboat',
     name: 'Gunboat',
-    cost: 490,
+    cost: 1750,
     limit: 4,
     placement: 'water',
-    range: 12.5,
+    range: 13.5,
     footprint: 1.85,
-    summary: 'Water only · Rockets or Greek Fire',
+    summary: 'Water only · Linear patrol vessel (No Hidden / No Greek Fire)',
     hotkey: '2',
   },
   barracks: {
@@ -1192,122 +1285,122 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   recon_sniper: {
     type: 'recon_sniper',
     name: 'Recon Sniper',
-    cost: 800,
+    cost: 1100,
     limit: 4,
     placement: 'cliff',
     range: 22.5,
     footprint: 1.4,
-    summary: 'Cliff only · Piercing or Reveal Rounds',
+    summary: 'Cliff only · Path A Spotter or Path B Patient Marksman',
     hotkey: '4',
   },
   engineer: {
     type: 'engineer',
     name: 'Engineer',
-    cost: 390,
+    cost: 1250,
     limit: 4,
     placement: 'land',
-    range: 9.5,
+    range: 10.0,
     footprint: 1.4,
-    summary: 'Land · Sentries or Repair Drone & Thermite',
+    summary: 'Land · Standalone DPS turrets · Self-only stealth · Repairs Supply Trucks',
     hotkey: '5',
   },
   mortar: {
     type: 'mortar',
     name: 'Mortar Team',
-    cost: 780,
+    cost: 2500,
     limit: 3,
     placement: 'land',
-    range: 24.0,
+    range: 34.0,
     footprint: 1.85,
-    summary: 'Land · Parabolic AoE, MLRS or Incendiary',
+    summary: 'Land · Linear long-range artillery → MLRS (No White Phosphorus)',
     hotkey: '6',
   },
   aa_gunner: {
     type: 'aa_gunner',
-    name: 'AA Gunner',
-    cost: 440,
+    name: 'AA Turret',
+    cost: 2200,
     limit: 4,
     placement: 'land',
-    range: 18.0,
+    range: 20.0,
     footprint: 1.5,
-    summary: 'Land · Anti-Air priority, SAMs or Radar Flak',
+    summary: 'Unmanned · Air Only · 3× self-repair · CIWS or Rocket Barrage',
     hotkey: '7',
   },
   pmc_base: {
     type: 'pmc_base',
     name: 'PMC Base',
-    cost: 590,
+    cost: 4200,
     limit: 3,
     placement: 'land',
     range: 5.5,
     footprint: 2.35,
-    summary: 'Land · Conscripts, Specialists & Battle Tanks',
+    summary: 'Land · 7-Level Combined-Arms · Conscripts, Abrams & Crimson Mech',
     hotkey: '8',
   },
   gunslinger: {
     type: 'gunslinger',
     name: 'Gunslinger',
-    cost: 360,
+    cost: 750,
     limit: 4,
     placement: 'land',
     range: 16.5,
     footprint: 1.25,
-    summary: 'Land · Bounty quick-draw or Frontier Arsenal',
+    summary: 'Land · Weapon swap unlocked L0 · Bounty generation starts L3',
     hotkey: '9',
   },
   assassin: {
     type: 'assassin',
     name: 'Assassin',
-    cost: 560,
+    cost: 450,
     limit: 4,
     placement: 'both',
     range: 15.0,
     footprint: 1.25,
-    summary: 'Land & Cliff · Cloaked sniper/pistol + loyal stealth spawns',
+    summary: 'Land & Cliff · No spawns · Stealth killer + Strongest damage-amp mark',
     hotkey: '0',
   },
   supply_truck: {
     type: 'supply_truck',
     name: 'Supply Truck',
-    cost: 520,
+    cost: 1600,
     limit: 2,
     placement: 'land',
     range: 13.5,
     footprint: 2.2,
-    summary: 'Land · Reload, repair & morale aura convoy',
+    summary: 'Land · High-HP buff vehicle (Engineer-repairable)',
     hotkey: '-',
   },
   jtac: {
     type: 'jtac',
     name: 'JTAC',
-    cost: 850,
+    cost: 3600,
     limit: 3,
     placement: 'both',
     range: 14.5,
     footprint: 1.25,
-    summary: 'Land & Cliff · A-10 Warthog strikes or Napalm & Flares',
+    summary: 'Tactical Tablet · L0–L4 A-10/F-16 Strikes · L5 unlocks AC-130 & VTOL',
     hotkey: '=',
   },
   drone_operator: {
     type: 'drone_operator',
     name: 'Drone Operator',
-    cost: 800,
+    cost: 2850,
     limit: 3,
     placement: 'both',
     range: 15.0,
     footprint: 1.25,
-    summary: 'Land & Cliff · FPV Strike Gunships or Thermal Incendiary Drones',
+    summary: 'Land & Cliff · Tactical Tablet for manual drone assignment & control',
     hotkey: '[',
   },
   cobalt_9: {
     type: 'cobalt_9',
     name: 'Cobalt-9',
-    cost: 2600,
+    cost: 5500,
     limit: 4,
     placement: 'both',
-    range: 24.0,
+    range: 26.0,
     footprint: 1.35,
-    summary: 'Fabricated · Adaptive Minigun/Assault & Armor-Piercing Railgun',
+    summary: 'Fabricated · Slow ROF, massive single-target DPS ($180k max upgrade)',
     hotkey: ']',
   },
   headhunter: {
@@ -1316,131 +1409,153 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     cost: 700,
     limit: 20,
     placement: 'land',
-    range: 7.0,
+    range: 7.2,
     footprint: 1.25,
-    summary: 'Void melee · Splash, x2 vs Defense, 5th Crit, 25% Slow & Kill Immune',
+    summary: 'Void melee · Uncapped pierce, heavy slow, slow attack speed',
     hotkey: '\\',
   },
   leviathan: {
     type: 'leviathan',
     name: 'Leviathan',
-    cost: 4950,
+    cost: 6500,
     limit: 8,
     placement: 'land',
     range: 30.0,
     footprint: 1.5,
-    summary: 'Challenge · Switchable Water Freeze, Fire Melt & Metal Pure DPS Beam',
+    summary: 'Challenge · Total cost $133,000 · Switchable Water, Fire & Metal beam',
     hotkey: ';',
   },
   scrapyard: {
     type: 'scrapyard',
     name: 'Scrapyard',
-    cost: 635,
+    cost: 637,
     limit: 4,
     placement: 'land',
     range: 5.5,
     footprint: 2.35,
-    summary: 'Spawns spare vehicles, trucks & mounted gunners',
+    summary: 'Linear single-vehicle spawner · Fast Scrap Car → Armored Semi-Truck',
     hotkey: "'",
   },
   strike_team: {
     type: 'strike_team',
-    name: 'Strike Team',
-    cost: 700,
+    name: 'Omega Team',
+    cost: 6000,
     limit: 1,
     placement: 'land',
     range: 5.5,
     footprint: 2.55,
-    summary: 'Contract · Deploys squads, turret vehicles & minigun/rocket Mechs',
+    summary: '10-Level Elite Combined-Arms · UGV, Bradley IFV & Abrams SEPv3',
     hotkey: '/',
   },
   void_miner: {
     type: 'void_miner',
     name: 'Voidminer',
-    cost: 685,
+    cost: 1800,
     limit: 4,
     placement: 'land',
     range: 6.0,
     footprint: 1.3,
-    summary: 'Melee drill · Extracts Void Essence to heal & overheal base max HP + cash',
+    summary: 'Hard unlock · Concealed until Wave 11 · Void Essence sustain & cash',
     hotkey: ',',
   },
   arbalist: {
     type: 'arbalist',
     name: 'Arbalist',
-    cost: 680,
+    cost: 8500,
     limit: 8,
     placement: 'both',
     range: 24.0,
     footprint: 1.25,
-    summary: 'Contract · Land & Cliff · Embeds explosive bolts for chain detonation',
+    summary: 'Endgame · Land & Cliff · Embeds heavy explosive bolts for chain detonation',
     hotkey: '.',
   },
   meltdown: {
     type: 'meltdown',
     name: 'Meltdown',
-    cost: 5000,
+    cost: 7200,
     limit: 2,
     placement: 'land',
     range: 36.0,
     footprint: 1.55,
-    summary: 'Event · Molten shells slow 20%, ignite, spawn cluster bombs & napalm strike',
+    summary: 'Event · Shoulder mortar tube · Molten shells slow, ignite & cluster blast',
     hotkey: 'M',
   },
   harvester: {
     type: 'harvester',
     name: 'Harvester',
-    cost: 5000,
+    cost: 9500,
     limit: 4,
     placement: 'land',
     range: 23.0,
     footprint: 1.4,
-    summary: 'Expert · Boosts nearby towers +25% DMG/Range & siphons their damage types',
+    summary: 'Expert · 4 floating laser turrets at max · Adopts nearby tower damage types',
     hotkey: 'H',
   },
   contractor: {
     type: 'contractor',
     name: 'Contractor',
-    cost: 600,
+    cost: 1400,
     limit: 4,
     placement: 'land',
     range: 22.0,
     footprint: 1.35,
-    summary: 'Intermediate · Spawns prisoners & trained killers while firing a rapid machine pistol',
+    summary: 'Linear · Auto-9 pistol shooter + Prison Transport sequential spawner',
     hotkey: 'C',
   },
   sonic_soldier: {
     type: 'sonic_soldier',
     name: 'Sonic Soldier',
-    cost: 700,
+    cost: 550,
     limit: 8,
     placement: 'land',
     range: 24.0,
     footprint: 1.25,
-    summary: 'Advanced · Piercing slowing soundwaves & overcharged sticky Sonic Booms (cap 3/enemy)',
+    summary: 'Linear · Slow, infinite-pierce sonic waves with heavy slow',
     hotkey: 'V',
   },
   first_responders: {
     type: 'first_responders',
     name: 'First Responders',
-    cost: 650,
+    cost: 950,
     limit: 4,
     placement: 'any',
     range: 22.0,
     footprint: 1.4,
-    summary: 'Amphibious (Land/Water/Cliff) · Spawns Police, Riot, SWAT & Healer Boats · Rescues drowned units for $',
+    summary: 'Linear · Medic, Police, SWAT & water-only Marine Patrol Boat',
     hotkey: 'R',
   },
   marksman: {
     type: 'marksman',
     name: 'Marksman',
-    cost: 750,
+    cost: 3200,
     limit: 4,
     placement: 'cliff',
     range: 26.0,
     footprint: 1.38,
-    summary: 'Project Mire Reward · Cliff only · Sniper → Laser Sniper → Nuclear Sniper',
+    summary: 'Linear + L6 Nuclear Payload ($85k) · Sniper → Laser → Nuclear',
     hotkey: 'X',
+  },
+  vanguard_mech: {
+    type: 'vanguard_mech',
+    name: 'Vanguard Mech',
+    cost: 10000,
+    limit: 2,
+    placement: 'land',
+    range: 17.5,
+    footprint: 1.75,
+    summary: 'Fabrication · Limit 2 · Autocannons → Rockets → Dual Miniguns → Rail-Laser',
+    hotkey: 'Z',
+  },
+  scout: {
+    type: 'scout',
+    name: 'Scout',
+    cost: 250,
+    limit: 10,
+    placement: 'land',
+    range: 11.5,
+    footprint: 1.15,
+    summary: 'Linear · Fast early-game scout rifleman',
+    hotkey: 'S',
   },
 };
 
@@ -1461,100 +1576,74 @@ export const RANGER_BOTTOM_UPGRADES: UpgradeInfo[] = [
 ];
 
 export const GUNBOAT_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Twin Mounts', cost: 340, summary: 'Base deck gun · Faster bullet ROF & damage' },
-  { name: 'Heavy Receiver', cost: 720, summary: 'Base deck gun · Higher damage, range & mag' },
-  { name: 'Assault Craft', cost: 1950, summary: 'Unlocks AoE rocket salvos + rapid autocannon' },
-  { name: 'Strike Corvette', cost: 8200, summary: 'Dual rocket salvos & wide splash (hits Flying)' },
-  { name: 'Storm Frigate', cost: 18500, summary: 'Relentless bullet & missile barrage' },
+  { name: 'Twin Mounts', cost: 1200, summary: 'Linear refit · Twin deck cannons & faster patrol fire' },
+  { name: 'Heavy Receiver', cost: 2750, summary: 'Higher caliber rounds & extended waterway range' },
+  { name: 'Assault Craft', cost: 6000, summary: 'Adds splash rocket salvos (No Hidden / No Greek Fire)' },
+  { name: 'Strike Corvette', cost: 13000, summary: 'Dual rocket salvos & wide splash (hits Flying)' },
+  { name: 'Storm Frigate', cost: 27500, summary: 'Relentless bullet & missile naval barrage (No Hidden / No Greek Fire)' },
 ];
 
-export const GUNBOAT_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Deck Refit', cost: 320, summary: 'Base deck gun · Stronger bullets & longer range' },
-  { name: 'Pressurized Feed', cost: 690, summary: 'Base deck gun · Faster ROF & larger magazine' },
-  { name: 'Greek Fire Boat', cost: 1850, summary: 'Unlocks Greek Fire cone & Burn DoT (No Hidden/Air)' },
-  { name: 'Inferno Barge', cost: 7900, summary: 'Intense continuous DoT & longer burn' },
-  { name: 'Solar Pyre', cost: 17800, summary: 'Scorching naval fire melts armor' },
-];
+export const GUNBOAT_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export const BARRACKS_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Partner Up', cost: 310, summary: 'Spawns 2 Pistoleeros per cycle' },
-  { name: 'Burst Rifles', cost: 690, summary: 'Replaces pistols with 3-round burst rifles' },
-  { name: 'Rocket Fireteam', cost: 2100, summary: 'Spawns 4 burst soldiers with micro-rockets' },
-  { name: 'NVG Squad', cost: 8800, summary: '5-round bursts + rockets · Hidden Detection', grantsHidden: true },
-  { name: 'Railtroopers', cost: 21500, summary: 'Adds 2 Railtroopers / 60s (max 4 alive)', grantsHidden: true },
+  { name: 'Rusher', cost: 420, summary: 'Upgrades Gangster → Escaped Prisoner Rusher with Dual SMGs (20s, Hidden only)', deltas: '+Dual SMGs · +HP · Hidden' },
+  { name: 'CheyTac Ranger', cost: 950, summary: 'Adds CheyTac Ranger long-range sniper (28s, hits Air + Ground, 0.5s aim-up)', deltas: '+Sniper Slot · +Air · +Range' },
+  { name: 'APC Carrier', cost: 2200, summary: 'Adds armored APC (34s) with mounted autocannon turret & collision resistance', deltas: '+APC Slot · +Armor · +Turret' },
+  { name: 'Airborne & Heavy Refit', cost: 5400, summary: 'Adds flying Jet Trooper (32s) · Upgrades CheyTac → Barrett & APC → Improved APC', deltas: '+Jet Trooper · +Barrett · +Imp. APC' },
+  { name: 'Laser Jet Trooper', cost: 9800, summary: 'Upgrades Jet Trooper → Laser Jet Trooper (28s, stops when firing, Laser beam)', deltas: '+Laser Beam · +DMG · -4s Timer' },
+  { name: 'Flamethrower', cost: 15200, summary: 'Adds slow Flamethrower (28s, Burn DoT) that explodes in a fiery AoE blast on death', deltas: '+Flame Slot · +Burn · +Death Blast' },
+  { name: 'Juggernaut', cost: 22500, summary: 'Adds heavy Juggernaut (40s) with two-handed Minigun, long range & big ammo drum', deltas: '+Juggernaut · +Minigun · +High HP' },
+  { name: 'Javelin Rocketeer', cost: 32000, summary: 'Adds Javelin Rocketeer (38s) firing high-damage rockets with tight focused splash', deltas: '+Javelin Slot · +Rocket · +Tight AoE' },
 ];
 
-export const BARRACKS_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Quick Muster', cost: 290, summary: 'Reduces unit spawn interval (12s → 9.5s)' },
-  { name: 'Forward Relay', cost: 620, summary: 'Faster deployment interval (9.5s → 7.5s)' },
-  { name: 'Quad Rocket', cost: 1950, summary: '4-rocket AoE burst trooper + reload' },
-  { name: 'Riot Shielder', cost: 8100, summary: 'Spawns Shielder / 25s (Enemy_HP / 30 collision)' },
-  { name: 'Flamethrower', cost: 19200, summary: 'Spawns slow Flamethrower applying heavy Burn DoT' },
-];
+export const BARRACKS_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export const RECON_SNIPER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Match Ammo', cost: 360, summary: 'Base sniper stat boost · Higher damage & range' },
-  { name: 'Padded Stock', cost: 720, summary: 'Base sniper stat boost · Faster reload & damage' },
-  { name: 'Anti-Materiel Sniper', cost: 2100, summary: 'Heavy rifle · Pierces 2 · Unlocks Flare Gun ability (10s Hidden Reveal)' },
-  { name: 'Heavy Ordnance Rounds', cost: 8600, summary: 'Armor-piercing, pierces 3 · Upgrades ability to Radar (30s Hidden Reveal)' },
-  { name: 'NVG Elite Sniper', cost: 19800, summary: 'Equips NVG · Passive Hidden + 30s Radar ability, pierces 4', grantsHidden: true },
+  { name: 'Match Ammo', cost: 750, summary: 'Base sniper stat boost · Higher damage & range' },
+  { name: 'Padded Stock', cost: 1700, summary: 'Base sniper stat boost · Faster reload & damage' },
+  { name: 'Spotter Scope', cost: 3800, summary: 'Path A Spotter · Reveals Hidden & grants +10% Range/Accuracy aura', grantsHidden: true },
+  { name: 'Recon Designator', cost: 8500, summary: 'Path A Spotter · Stronger +15% Range/Accuracy aura + 30s Radar reveal', grantsHidden: true },
+  { name: 'Master Spotter', cost: 19000, summary: 'Path A Spotter · Permanent Hidden reveal + +22% Range/Accuracy aura & +35% target mark', grantsHidden: true },
 ];
 
 export const RECON_SNIPER_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Quick Bolt', cost: 340, summary: 'Base sniper stat boost · Slightly faster reload & damage' },
-  { name: 'Tactical Sling', cost: 680, summary: 'Base sniper stat boost · Higher damage & tighter recoil' },
-  { name: 'Recon Semi-Auto', cost: 1950, summary: 'Semi-auto +20% mark · Unlocks Flare Gun ability (10s Hidden Reveal)' },
-  { name: 'Tactical Designator', cost: 7900, summary: '12 mag, +28% dmg mark · Upgrades ability to Radar (30s Hidden Reveal)' },
-  { name: 'Spec-Ops Marksman', cost: 18400, summary: '16 mag, +38% dmg mark · Permanent Hidden + 30s Radar', grantsHidden: true },
+  { name: 'Heavy Barrel', cost: 750, summary: 'Base sniper stat boost · Higher single-target damage' },
+  { name: 'Calibrated Bolt', cost: 1700, summary: 'Base sniper stat boost · Stronger precision shots' },
+  { name: 'Patient Marksman', cost: 3800, summary: 'Path B · Very slow ROF, massive precision single-target damage' },
+  { name: 'Anti-Materiel Precision', cost: 8500, summary: 'Path B · Extreme caliber armor-piercing rounds (very slow ROF)' },
+  { name: 'One-Shot Executioner', cost: 19000, summary: 'Path B · Devastating single-target rail-slug every few seconds' },
 ];
 
 export const ENGINEER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Calibrated Sidearm', cost: 260, summary: 'Base pistol stat boost · Higher damage & fire rate' },
-  { name: 'Extended Clip', cost: 560, summary: 'Base pistol stat boost · Larger mag, range & faster reload' },
-  { name: 'Sentry Deployment', cost: 1800, summary: 'SMG swap · Deploys automated Sentry Turret (max 1)' },
-  { name: 'Rocket Sentry', cost: 7600, summary: 'Max 2 Sentries · Adds splash rockets (hits Flying)' },
-  { name: 'Heavy Defense Network', cost: 17500, summary: 'Max 3 Heavy Sentries · Dual barrels, radar & Hidden Detection', grantsHidden: true },
+  { name: 'Calibrated Sidearm', cost: 850, summary: 'Standalone DPS · Higher sidearm damage & repairs Supply Trucks in range' },
+  { name: 'Extended Clip', cost: 1950, summary: 'Larger mag, range & periodic self-only stealth detection pulse' },
+  { name: 'Sentry Deployment', cost: 4200, summary: 'SMG swap · Deploys automated DPS Sentry Turret (max 1)' },
+  { name: 'Rocket Sentry', cost: 9200, summary: 'Max 2 DPS Sentries · Adds splash rockets (hits Flying)' },
+  { name: 'Heavy Defense Network', cost: 20500, summary: 'Max 3 Heavy DPS Sentries · Self-only periodic stealth detection (no shared aura)' },
 ];
 
-export const ENGINEER_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Tactical Barrel', cost: 250, summary: 'Base pistol stat boost · Higher damage & range' },
-  { name: 'Quick Loader', cost: 550, summary: 'Base pistol stat boost · Faster reload & pistol ROF' },
-  { name: 'Combat Mechanic', cost: 1720, summary: 'Repair Drone heals squads & towers (Elite) + Thermite fire pools' },
-  { name: 'Sapper Support', cost: 7400, summary: 'Faster Thermite, stronger Burn & +10% nearby reload speed' },
-  { name: 'Master Combat Engineer', cost: 16900, summary: 'Thermite clusters, wide healing & +20% nearby reload speed' },
-];
+export const ENGINEER_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export const MORTAR_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'HE Warheads', cost: 340, summary: 'Base mortar stat boost · Higher shell damage & splash' },
-  { name: 'Quick Traverse', cost: 690, summary: 'Base mortar stat boost · Longer range & faster reload' },
-  { name: 'Rocket Pod', cost: 2350, summary: 'MLRS swap · 4-rocket homing salvo · 2.5s lock-in · Low AoE (No Stun / No Hidden)' },
-  { name: 'Heavy Rocket Barrage', cost: 9800, summary: '8-rocket homing salvo · 2.5s lock-in · Armor bonus · Low AoE (No Stun)' },
-  { name: 'Skyburst MLRS', cost: 23800, summary: '12-rocket homing salvo · 2.5s lock-in · Hits Flying · Precision low-AoE (No Stun)' },
+  { name: 'HE Warheads', cost: 1750, summary: 'Linear · Lower ROF, massive range (34+) & higher shell damage' },
+  { name: 'Long-Barrel Tube', cost: 3900, summary: 'Linear · Extended range (38) & tighter heavy blast' },
+  { name: 'Heavy Siege Mortar', cost: 8400, summary: 'Linear · Range 42 · Massive single-shell impact (No White Phosphorus)' },
+  { name: 'Ordnance Battery', cost: 18000, summary: 'Linear · Range 46 · High-arc precision bombardment' },
+  { name: 'MLRS Battery', cost: 38500, summary: 'Converts to 12-Rocket MLRS · Range 52 · Hits Flying (No White Phosphorus)' },
 ];
 
-export const MORTAR_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Refined Propellant', cost: 320, summary: 'Base mortar stat boost · Higher damage & shell range' },
-  { name: 'Rapid Loader Crew', cost: 660, summary: 'Base mortar stat boost · Faster reload & wider blast' },
-  { name: 'White Phosphorus', cost: 2200, summary: 'Shells leave 4s Fire/Burn zone applying Burn DoT' },
-  { name: 'Thermobaric Mortar', cost: 9200, summary: 'Larger fire pool, stronger Burn & slows enemies inside' },
-  { name: 'Hellfire Siege Battery', cost: 22400, summary: 'Dual incendiary shells, huge Napalm pools & reveals Hidden', grantsHidden: true },
-];
+export const MORTAR_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export const PMC_BASE_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Field Recruitment', cost: 390, summary: 'Base stat boost · Faster spawn & stronger PMC Rifleman' },
-  { name: 'Fireteam Contract', cost: 780, summary: 'Base stat boost · Spawns 2 PMC Riflemen per cycle' },
-  { name: 'Conscript Draft', cost: 2250, summary: 'Spawns 4 PMC Conscripts rapidly (alive limit: 12)' },
-  { name: 'Assault Platoon', cost: 9800, summary: 'Spawns 6 Tactical Riflemen · Faster bursts & HP (limit: 14)' },
-  { name: 'PMC Battalion', cost: 24800, summary: 'Spawns 8 Elite NVG Riflemen · Hidden Detection & DPS (limit: 18)', grantsHidden: true },
+  { name: 'Striker & Marksman', cost: 3200, summary: 'L2 · Adds Striker (M16A4 3-burst, NVG, No Air) 18s/3 & Marksman (SSG 08) 22s/2 · Conscript 14s/4' },
+  { name: 'Assault Ramming Truck', cost: 7500, summary: 'L3 · Adds Ramming Truck (30s, Max 2) — rams enemies & drops 1 Conscript on death' },
+  { name: 'M1A2 Abrams MBT', cost: 18500, summary: 'L4 · Adds Abrams MBT (75s, Max 1) — alternating Coaxial MG + 120mm Main Gun' },
+  { name: 'Heavy Combat Mech', cost: 38000, summary: 'L5 · Adds Heavy Combat Mech (95s, Max 1) — high DPS, Hidden + Air, stops to fire' },
+  { name: 'Mark II Crimson Mech', cost: 68000, summary: 'L6 · Adds Mark II Crimson Juggernaut Mech (120s, Max 1) — Red Armor + Shoulder Rockets' },
+  { name: 'Full Elite Spec Upgrade', cost: 115000, summary: 'L7 · Phantom Op (14s/4), Delta Op (18s/3), Eagle 1 (22s/2), Minigun Truck (28s/2), Abrams (70s/1), Crimson Mech (120s/1)', grantsHidden: true },
 ];
 
-export const PMC_BASE_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Rapid Muster', cost: 360, summary: 'Base stat boost · Faster deployment interval (15s → 12.5s)' },
-  { name: 'Reinforced Vest', cost: 740, summary: 'Base stat boost · Higher HP, damage & faster spawn (10.5s)' },
-  { name: 'PMC Specialist', cost: 2400, summary: 'Dual-Weapon Specialists (Rocket far / Shotgun close, limit: 4)' },
-  { name: 'Light Tank & Spec.', cost: 9900, summary: 'Adds Armored Light Tank / 35s (limit: 2) + Specialists' },
-  { name: 'Heavy Battle Tank', cost: 25800, summary: 'Heavy Main Battle Tank (AoE + coax MG) + Elite Specialists' },
-];
+export const PMC_BASE_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export interface PMCBaseConfig {
   spawnInterval: number;
@@ -1563,6 +1652,12 @@ export interface PMCBaseConfig {
   maxSquadAlive: number;
   squadHpBonus: number;
   squadDmgBonus: number;
+  hasStriker?: boolean;
+  strikerInterval?: number;
+  maxStrikers?: number;
+  hasMarksman?: boolean;
+  marksmanInterval?: number;
+  maxMarksmen?: number;
   hasSpecialists: boolean;
   specialistType: 'pmc_specialist' | 'pmc_elite_specialist';
   specialistInterval: number;
@@ -1571,44 +1666,197 @@ export interface PMCBaseConfig {
   tankType: 'pmc_light_tank' | 'pmc_heavy_tank';
   tankInterval: number;
   maxTanks: number;
+  hasRamTruck?: boolean;
+  ramTruckInterval?: number;
+  maxRamTrucks?: number;
+  ramTruckMinigun?: boolean;
+  hasCombatMech?: boolean;
+  combatMechInterval?: number;
+  maxCombatMechs?: number;
+  hasCrimsonMech?: boolean;
+  crimsonMechInterval?: number;
+  maxCrimsonMechs?: number;
   hiddenDetection: boolean;
   branchLabel: string;
 }
 
-export function getPMCBaseConfig(top: number, bottom: number, tier6 = false): PMCBaseConfig {
-  if (tier6) {
+export function getPMCBaseConfig(top: number, _bottom: number, _tier6 = false): PMCBaseConfig {
+  const lvl = Math.max(1, Math.min(7, top + 1));
+  if (lvl >= 7) {
     return {
-      spawnInterval: 7.4,
+      spawnInterval: 14,
       squadUnitType: 'pmc_elite',
-      squadCount: 8,
-      maxSquadAlive: 18,
-      squadHpBonus: 65,
-      squadDmgBonus: 18,
+      squadCount: 1,
+      maxSquadAlive: 4,
+      squadHpBonus: 95,
+      squadDmgBonus: 28,
+      hasStriker: true,
+      strikerInterval: 18,
+      maxStrikers: 3,
+      hasMarksman: true,
+      marksmanInterval: 22,
+      maxMarksmen: 2,
       hasSpecialists: true,
       specialistType: 'pmc_elite_specialist',
-      specialistInterval: 13.0,
-      maxSpecialists: 4,
+      specialistInterval: 22,
+      maxSpecialists: 2,
+      hasRamTruck: true,
+      ramTruckInterval: 28,
+      maxRamTrucks: 2,
+      ramTruckMinigun: true,
       hasTank: true,
       tankType: 'pmc_heavy_tank',
-      tankInterval: 26.0,
-      maxTanks: 2,
+      tankInterval: 70,
+      maxTanks: 1,
+      hasCombatMech: false,
+      combatMechInterval: 95,
+      maxCombatMechs: 0,
+      hasCrimsonMech: true,
+      crimsonMechInterval: 120,
+      maxCrimsonMechs: 1,
       hiddenDetection: true,
-      branchLabel: 'APEX · Omega Legion',
+      branchLabel: 'L7 · Full Elite Spec Upgrade',
     };
   }
-  // Top Path Tiers 3–5: Conscript / Rifleman Spam
-  if (top >= 3) {
-    const interval = [15, 13, 12, 7.6, 8.2, 8.8][top] - bottom * 0.4;
-    const count = [1, 1, 2, 4, 6, 8][top];
-    const maxAlive = [6, 6, 6, 12, 14, 18][top];
-    const uType: UnitType = top >= 5 ? 'pmc_elite' : top >= 4 ? 'pmc_rifleman' : 'pmc_conscript';
+  if (lvl === 6) {
     return {
-      spawnInterval: Math.max(5.5, interval),
-      squadUnitType: uType,
-      squadCount: count,
-      maxSquadAlive: maxAlive,
-      squadHpBonus: bottom * 14,
-      squadDmgBonus: bottom * 3,
+      spawnInterval: 14,
+      squadUnitType: 'pmc_conscript',
+      squadCount: 1,
+      maxSquadAlive: 4,
+      squadHpBonus: 60,
+      squadDmgBonus: 18,
+      hasStriker: true,
+      strikerInterval: 18,
+      maxStrikers: 3,
+      hasMarksman: true,
+      marksmanInterval: 22,
+      maxMarksmen: 2,
+      hasSpecialists: false,
+      specialistType: 'pmc_specialist',
+      specialistInterval: 99,
+      maxSpecialists: 0,
+      hasRamTruck: true,
+      ramTruckInterval: 30,
+      maxRamTrucks: 2,
+      hasTank: true,
+      tankType: 'pmc_heavy_tank',
+      tankInterval: 75,
+      maxTanks: 1,
+      hasCombatMech: true,
+      combatMechInterval: 95,
+      maxCombatMechs: 1,
+      hasCrimsonMech: true,
+      crimsonMechInterval: 120,
+      maxCrimsonMechs: 1,
+      hiddenDetection: true,
+      branchLabel: 'L6 · Mark II Crimson Mech',
+    };
+  }
+  if (lvl === 5) {
+    return {
+      spawnInterval: 14,
+      squadUnitType: 'pmc_conscript',
+      squadCount: 1,
+      maxSquadAlive: 4,
+      squadHpBonus: 45,
+      squadDmgBonus: 12,
+      hasStriker: true,
+      strikerInterval: 18,
+      maxStrikers: 3,
+      hasMarksman: true,
+      marksmanInterval: 22,
+      maxMarksmen: 2,
+      hasSpecialists: false,
+      specialistType: 'pmc_specialist',
+      specialistInterval: 99,
+      maxSpecialists: 0,
+      hasRamTruck: true,
+      ramTruckInterval: 30,
+      maxRamTrucks: 2,
+      hasTank: true,
+      tankType: 'pmc_heavy_tank',
+      tankInterval: 75,
+      maxTanks: 1,
+      hasCombatMech: true,
+      combatMechInterval: 95,
+      maxCombatMechs: 1,
+      hiddenDetection: true,
+      branchLabel: 'L5 · Heavy Combat Mech',
+    };
+  }
+  if (lvl === 4) {
+    return {
+      spawnInterval: 14,
+      squadUnitType: 'pmc_conscript',
+      squadCount: 1,
+      maxSquadAlive: 4,
+      squadHpBonus: 32,
+      squadDmgBonus: 8,
+      hasStriker: true,
+      strikerInterval: 18,
+      maxStrikers: 3,
+      hasMarksman: true,
+      marksmanInterval: 22,
+      maxMarksmen: 2,
+      hasSpecialists: false,
+      specialistType: 'pmc_specialist',
+      specialistInterval: 99,
+      maxSpecialists: 0,
+      hasRamTruck: true,
+      ramTruckInterval: 30,
+      maxRamTrucks: 2,
+      hasTank: true,
+      tankType: 'pmc_heavy_tank',
+      tankInterval: 75,
+      maxTanks: 1,
+      hiddenDetection: true,
+      branchLabel: 'L4 · M1A2 Abrams MBT',
+    };
+  }
+  if (lvl === 3) {
+    return {
+      spawnInterval: 14,
+      squadUnitType: 'pmc_conscript',
+      squadCount: 1,
+      maxSquadAlive: 4,
+      squadHpBonus: 20,
+      squadDmgBonus: 5,
+      hasStriker: true,
+      strikerInterval: 18,
+      maxStrikers: 3,
+      hasMarksman: true,
+      marksmanInterval: 22,
+      maxMarksmen: 2,
+      hasSpecialists: false,
+      specialistType: 'pmc_specialist',
+      specialistInterval: 99,
+      maxSpecialists: 0,
+      hasRamTruck: true,
+      ramTruckInterval: 30,
+      maxRamTrucks: 2,
+      hasTank: false,
+      tankType: 'pmc_heavy_tank',
+      tankInterval: 99,
+      maxTanks: 0,
+      hiddenDetection: true,
+      branchLabel: 'L3 · Assault Ramming Truck',
+    };
+  }
+  if (lvl === 2) {
+    return {
+      spawnInterval: 14,
+      squadUnitType: 'pmc_conscript',
+      squadCount: 1,
+      maxSquadAlive: 4,
+      squadHpBonus: 12,
+      squadDmgBonus: 3,
+      hasStriker: true,
+      strikerInterval: 18,
+      maxStrikers: 3,
+      hasMarksman: true,
+      marksmanInterval: 22,
+      maxMarksmen: 2,
       hasSpecialists: false,
       specialistType: 'pmc_specialist',
       specialistInterval: 99,
@@ -1617,43 +1865,17 @@ export function getPMCBaseConfig(top: number, bottom: number, tier6 = false): PM
       tankType: 'pmc_light_tank',
       tankInterval: 99,
       maxTanks: 0,
-      hiddenDetection: top >= 5,
-      branchLabel: top >= 5 ? 'PMC Battalion' : top >= 4 ? 'Assault Platoon' : 'Conscript Draft',
+      hiddenDetection: true,
+      branchLabel: 'L2 · Striker & Marksman',
     };
   }
-
-  // Bottom Path Tiers 3–5: Dual-Weapon Specialists & Tanks
-  if (bottom >= 3) {
-    return {
-      spawnInterval: Math.max(8.5, 11.5 - top * 1.0),
-      squadUnitType: 'pmc_rifleman',
-      squadCount: top >= 2 ? 2 : 1,
-      maxSquadAlive: 6,
-      squadHpBonus: top * 18,
-      squadDmgBonus: top * 4,
-      hasSpecialists: true,
-      specialistType: bottom >= 5 ? 'pmc_elite_specialist' : 'pmc_specialist',
-      specialistInterval: bottom >= 5 ? 16.5 : 18.0,
-      maxSpecialists: 4,
-      hasTank: bottom >= 4,
-      tankType: bottom >= 5 ? 'pmc_heavy_tank' : 'pmc_light_tank',
-      tankInterval: 35.0,
-      maxTanks: 2,
-      hiddenDetection: bottom >= 5,
-      branchLabel: bottom >= 5 ? 'Heavy MBT Wing' : bottom >= 4 ? 'Light Armor Wing' : 'Specialist Unit',
-    };
-  }
-
-  // Base & Tiers 1–2: Base PMC Rifleman stat upgrades ONLY (alive limit 6)
-  const intervalByBottom = [15.0, 12.5, 10.5];
-  const interval = Math.max(8.5, intervalByBottom[bottom] - top * 1.2);
   return {
-    spawnInterval: interval,
-    squadUnitType: 'pmc_rifleman',
-    squadCount: top >= 2 ? 2 : 1,
-    maxSquadAlive: 6,
-    squadHpBonus: top * 18 + bottom * 15,
-    squadDmgBonus: top * 4 + bottom * 3,
+    spawnInterval: 15,
+    squadUnitType: 'pmc_conscript',
+    squadCount: 1,
+    maxSquadAlive: 4,
+    squadHpBonus: lvl * 6,
+    squadDmgBonus: lvl * 2,
     hasSpecialists: false,
     specialistType: 'pmc_specialist',
     specialistInterval: 99,
@@ -1663,24 +1885,24 @@ export function getPMCBaseConfig(top: number, bottom: number, tier6 = false): PM
     tankInterval: 99,
     maxTanks: 0,
     hiddenDetection: false,
-    branchLabel: 'PMC FOB',
+    branchLabel: lvl === 1 ? 'L1 · Conscript' : 'L0 · PMC FOB',
   };
 }
 
 export const AA_GUNNER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Flak Optics', cost: 290, summary: 'Base flak stat boost · Higher damage & range' },
-  { name: 'Heavy Flak Tubes', cost: 610, summary: 'Base flak stat boost · Larger mag & faster reload' },
-  { name: 'SAM Launcher', cost: 1950, summary: 'Dual-Tube SAM · Homing splash rockets, heavy Flying bonus' },
-  { name: 'Quad SAM Pod', cost: 8500, summary: '4-Tube SAM Turret · 4-rocket bursts at extreme range' },
-  { name: 'Aegis SAM Battery', cost: 21000, summary: 'Heavy homing salvos · Shreds Flying/Armor + Hidden Detection', grantsHidden: true },
+  { name: 'Servo Calibration', cost: 1500, summary: 'Unmanned AA Turret · Air Only · Low base ROF · Self-repairs up to 3×' },
+  { name: 'Target Tracking Pod', cost: 3400, summary: 'Extended air-lock range & higher missile damage' },
+  { name: 'CIWS Mount', cost: 7200, summary: 'Path A CIWS · High-RPM rotary cannon (Air Only)' },
+  { name: 'Phalanx Twin-Drum', cost: 15500, summary: 'Path A CIWS · Extreme rotary RPM shreds air waves' },
+  { name: 'Aegis CIWS Array', cost: 32000, summary: 'Path A CIWS · Twin rotary air-shredder + Hidden Radar', grantsHidden: true },
 ];
 
 export const AA_GUNNER_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Quick Feed', cost: 280, summary: 'Base flak stat boost · Faster fire rate & reload' },
-  { name: 'Extended Drum', cost: 580, summary: 'Base flak stat boost · Higher damage & larger magazine' },
-  { name: 'Radar Flak', cost: 1850, summary: 'Radar Dish · Nearby Hidden aura + Incendiary Burn DoT', grantsHidden: true },
-  { name: 'Sky-Burner Flak', cost: 7900, summary: 'Faster rotary flak, wider Radar aura & stronger Burn DoT', grantsHidden: true },
-  { name: 'Vulcan Sky-Sweeper', cost: 18800, summary: 'Twin rotary incendiary flak · Command Radar (+10% Range & Hidden)', grantsHidden: true },
+  { name: 'Booster Fins', cost: 1500, summary: 'Unmanned AA Turret · Air Only · Low base ROF · Self-repairs up to 3×' },
+  { name: 'Warhead Refit', cost: 3400, summary: 'Heavier air-burst AA warheads & larger tube capacity' },
+  { name: 'Rocket Barrage Pod', cost: 7200, summary: 'Path B · Pure AA Rocket Barrage salvo (Air Only)' },
+  { name: 'Quad AA Salvo', cost: 15500, summary: 'Path B · 4-missile heavy AA barrage at long range' },
+  { name: 'Sky-Cleaner Barrage', cost: 32000, summary: 'Path B · 6-missile pure AA rocket barrage + Hidden', grantsHidden: true },
 ];
 
 export interface AAGunnerStats {
@@ -1858,54 +2080,23 @@ export interface MortarStats {
   branchLabel: string;
 }
 
-export function getMortarStats(top: number, bottom: number, tier6 = false): MortarStats {
-  if (tier6) {
+export function getMortarStats(top: number, _bottom: number, _tier6 = false): MortarStats {
+  const lvl = Math.max(0, Math.min(5, top));
+  if (lvl >= 5) {
     return {
-      damage: 215,
-      fireRate: 0.35,
-      range: 46.0,
-      splashRadius: 3.8,
+      damage: 210,
+      fireRate: 0.2,
+      range: 52.0,
+      splashRadius: 3.6,
       maxAmmo: 12,
-      reloadTime: 6.4,
+      reloadTime: 7.8,
       salvoCount: 12,
-      salvoDelay: 0.1,
+      salvoDelay: 0.12,
       isMlrs: true,
-      isIncendiary: true,
+      isIncendiary: false, // White Phosphorus removed
       flyingDetection: true,
-      hiddenDetection: true,
-      armorBonusMult: 1.55,
-      stunDuration: 0,
-      firePoolDuration: 6.5,
-      firePoolRadius: 5.2,
-      firePoolDps: 105,
-      burnDps: 120,
-      burnDuration: 5.8,
-      slowMult: 0.65,
-      revealsHiddenOnHit: true,
-      branchLabel: 'APEX · Doomsday Battery',
-    };
-  }
-  // Top Path Tiers 3–5: Multi-tube MLRS Rocket Artillery
-  if (top >= 3) {
-    const dmg = [0, 0, 0, 76, 108, 138];
-    const range = [0, 0, 0, 34.0, 38.0, 42.0];
-    const splash = [0, 0, 0, 2.1, 2.5, 2.9];
-    const salvo = [0, 0, 0, 4, 8, 12];
-    const reload = [0, 0, 0, 6.2, 6.8, 7.6];
-    return {
-      damage: dmg[top] + bottom * 14,
-      fireRate: 0.25,
-      range: range[top] + bottom * 1.4,
-      splashRadius: splash[top] + bottom * 0.18,
-      maxAmmo: salvo[top],
-      reloadTime: Math.max(4.8, reload[top] - bottom * 0.25),
-      salvoCount: salvo[top],
-      salvoDelay: top >= 5 ? 0.12 : top >= 4 ? 0.14 : 0.18,
-      isMlrs: true,
-      isIncendiary: false,
-      flyingDetection: top >= 5,
-      hiddenDetection: false, // MLRS has NO Hidden Detection
-      armorBonusMult: top >= 4 ? 1.45 : 1.0,
+      hiddenDetection: false,
+      armorBonusMult: 1.5,
       stunDuration: 0,
       firePoolDuration: 0,
       firePoolRadius: 0,
@@ -1914,58 +2105,20 @@ export function getMortarStats(top: number, bottom: number, tier6 = false): Mort
       burnDuration: 0,
       slowMult: 1.0,
       revealsHiddenOnHit: false,
-      branchLabel: top >= 5 ? 'Skyburst MLRS' : top >= 4 ? 'Rocket Barrage' : 'MLRS Pod',
+      branchLabel: 'MLRS Battery',
     };
   }
-
-  // Bottom Path Tiers 3–5: Incendiary Siege Mortar
-  if (bottom >= 3) {
-    const dmg = [0, 0, 0, 125, 195, 240];
-    const range = [0, 0, 0, 26.5, 28.5, 31.0];
-    const splash = [0, 0, 0, 4.2, 5.2, 6.0];
-    const reload = [0, 0, 0, 3.0, 2.75, 2.0];
-    const poolDur = [0, 0, 0, 4.0, 5.0, 6.2];
-    const poolRad = [0, 0, 0, 3.4, 4.4, 5.4];
-    const poolDps = [0, 0, 0, 36, 58, 92];
-    const burnDps = [0, 0, 0, 42, 68, 105];
-    return {
-      damage: dmg[bottom] + top * 28,
-      fireRate: bottom >= 5 ? 0.9 : 0.36,
-      range: range[bottom] + top * 1.5,
-      splashRadius: splash[bottom] + top * 0.35,
-      maxAmmo: bottom >= 5 ? 2 : 1,
-      reloadTime: Math.max(1.4, reload[bottom] - top * 0.16),
-      salvoCount: bottom >= 5 ? 2 : 1,
-      salvoDelay: 0.24,
-      isMlrs: false,
-      isIncendiary: true,
-      flyingDetection: false,
-      hiddenDetection: bottom >= 5, // Hellfire spotter flare/scope reveals Hidden hit by blast
-      armorBonusMult: 1.0,
-      stunDuration: 0,
-      firePoolDuration: poolDur[bottom],
-      firePoolRadius: poolRad[bottom],
-      firePoolDps: poolDps[bottom],
-      burnDps: burnDps[bottom],
-      burnDuration: bottom >= 5 ? 5.5 : 4.2,
-      slowMult: bottom >= 4 ? 0.68 : 1.0,
-      revealsHiddenOnHit: bottom >= 5,
-      branchLabel: bottom >= 5 ? 'Hellfire Battery' : bottom >= 4 ? 'Thermobaric' : 'Phosphorus Mortar',
-    };
-  }
-
-  // Base & Tiers 1–2 on BOTH paths: high-arc mortar shell stat upgrades ONLY (no rockets, no fire)
-  const baseDmg = [88, 122, 164];
-  const baseRange = [24.0, 25.8, 27.6];
-  const baseSplash = [3.6, 4.2, 4.8];
-  const baseReload = [3.4, 3.1, 2.75];
+  const baseDmg = [110, 165, 240, 340, 480];
+  const baseRange = [34.0, 38.0, 42.0, 46.0, 49.0];
+  const baseSplash = [3.8, 4.4, 4.9, 5.5, 6.2];
+  const baseReload = [4.6, 4.4, 4.2, 4.0, 3.8]; // Lower ROF, massive range
   return {
-    damage: baseDmg[top] + bottom * 24,
-    fireRate: 1 / Math.max(1.7, baseReload[top] - bottom * 0.26),
-    range: baseRange[top] + bottom * 1.3,
-    splashRadius: baseSplash[top] + bottom * 0.32,
+    damage: baseDmg[lvl],
+    fireRate: 1 / baseReload[lvl],
+    range: baseRange[lvl],
+    splashRadius: baseSplash[lvl],
     maxAmmo: 1,
-    reloadTime: Math.max(1.7, baseReload[top] - bottom * 0.26),
+    reloadTime: baseReload[lvl],
     salvoCount: 1,
     salvoDelay: 0,
     isMlrs: false,
@@ -1986,36 +2139,24 @@ export function getMortarStats(top: number, bottom: number, tier6 = false): Mort
 }
 
 export const GUNSLINGER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Heavy Cylinders', cost: 260, summary: 'Base revolver stat boost · Higher damage & range' },
-  { name: 'Hair Trigger', cost: 550, summary: 'Base revolver stat boost · Faster ROF & reload' },
-  { name: 'Bounty Hunter', cost: 1650, summary: 'Holstered High Noon quick-draw · +$15 bounty · Mark +25% dmg' },
-  { name: 'Outlaw Marshal', cost: 7200, summary: 'Faster draw & reload · +$25 bounty · Mark +35% dmg' },
-  { name: 'Grand Bounty Hunter', cost: 16800, summary: 'Fan-the-hammer speed · +$40 bounty · Mark +50% dmg & Hidden', grantsHidden: true },
+  { name: 'Hair Trigger', cost: 500, summary: 'Linear · Weapon-swap unlocked at L0 · Faster quick-draw' },
+  { name: 'Speed Loader', cost: 1150, summary: 'Linear · Faster reload & extended revolver range' },
+  { name: 'Bounty Contract', cost: 2600, summary: 'L3 · Unlocks Bounty-generation cash per kill + Mark +25% dmg' },
+  { name: 'Outlaw Marshal', cost: 5500, summary: 'L4 · Higher Bounty cash + dual-revolver speed & +35% Mark' },
+  { name: 'Grand Bounty Hunter', cost: 11500, summary: 'L5 · Max Bounty cash + +50% Mark & Hidden Detection', grantsHidden: true },
 ];
 
-export const GUNSLINGER_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Polished Sight', cost: 250, summary: 'Base revolver stat boost · Extended range & damage' },
-  { name: 'Speed Loader', cost: 550, summary: 'Base revolver stat boost · Quicker 6-round reload' },
-  { name: 'Double-Barrel Shotgun', cost: 1600, summary: '2-shell two-handed shotgun · Heavy buckshot blast & break-action reload' },
-  { name: 'Dual Revolvers', cost: 7400, summary: 'Dual-wield 12-round revolvers · High-speed alternating left-right fire' },
-  { name: 'Antique Bolt-Action', cost: 17400, summary: 'Long-range precision rifle · 5-round stripper clip & Hidden', grantsHidden: true },
-];
+export const GUNSLINGER_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export const ASSASSIN_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Subsonic Rounds', cost: 340, summary: 'Base pistol stat boost · Higher damage & range' },
-  { name: 'Tuned Suppressor', cost: 680, summary: 'Base pistol stat boost · Faster fire rate & reload' },
-  { name: 'Shadow Marksman', cost: 2250, summary: 'Two-handed Sniper + Hidden Detection · Spawns Stealthed Assault Rifle ops (100% Loyal)', grantsHidden: true },
-  { name: 'Phantom Cell', cost: 9900, summary: 'Heavy AP sniper · Adds Stealthed Sniper Operative spawns (100% Loyal)', grantsHidden: true },
-  { name: 'Explosive Sniper', cost: 25800, summary: 'Explosive AoE Sniper rounds · Frequent Stealth Rifle & Sniper squads (100% Loyal)', grantsHidden: true },
+  { name: 'Subsonic Darts', cost: 320, summary: 'Linear (No Spawns) · Marking dart on Strongest enemy (+18% incoming DMG)' },
+  { name: 'Tuned Suppressor', cost: 750, summary: 'Faster dart ROF, longer range & +24% damage amplification mark' },
+  { name: 'Cloaked Spotter', cost: 1650, summary: 'Hidden Detection · Permanent cloak · +32% Strongest target mark', grantsHidden: true },
+  { name: 'Shadow Executioner', cost: 3400, summary: 'High crit dart · +42% incoming DMG amplification mark on Strongest', grantsHidden: true },
+  { name: 'Silent Reaper', cost: 6800, summary: 'Apex stealth killer · +55% team DMG amplification mark on Strongest', grantsHidden: true },
 ];
 
-export const ASSASSIN_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Lightweight Slide', cost: 320, summary: 'Base pistol stat boost · Faster fire rate & reload' },
-  { name: 'Carbon Grip', cost: 650, summary: 'Base pistol stat boost · Extended range & damage' },
-  { name: 'Cloaked Operative', cost: 2150, summary: 'Tower turns Hidden (immune to Elite targeting) · Stealth bonus dmg · Fast Knife/Pistol spawns', grantsHidden: true },
-  { name: 'Nightstalker', cost: 9400, summary: 'Higher Stealth bonus, 35% crit · Rapid Knife/Pistol Assassin spawns (100% Loyal)', grantsHidden: true },
-  { name: 'Silent Reaper', cost: 24600, summary: 'Lethal Stealth Pistol (50% crit, x2.6 bonus) · Relentless Knife/Pistol Assassins', grantsHidden: true },
-];
+export const ASSASSIN_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export interface AssassinStats {
   damage: number;
@@ -2045,132 +2186,31 @@ export interface AssassinStats {
   branchLabel: string;
 }
 
-export function getAssassinStats(topTier: number, bottomTier: number, tier6 = false): AssassinStats {
-  if (tier6) {
-    return {
-      damage: 460,
-      fireRate: 1.55,
-      range: 28.5,
-      maxAmmo: 10,
-      reloadTime: 1.45,
-      weaponMode: 'apex',
-      hiddenDetection: true,
-      flyingDetection: true,
-      isCloaked: true,
-      armorPiercing: true,
-      splashRadius: 5.2,
-      stealthBonusMult: 2.6,
-      critChance: 0.45,
-      critMult: 2.1,
-      hasRifleSpawns: true,
-      rifleInterval: 11.5,
-      maxRifleAlive: 4,
-      hasSniperSpawns: true,
-      sniperInterval: 16.5,
-      maxSniperAlive: 2,
-      hasBladeSpawns: true,
-      bladeInterval: 5.8,
-      maxBladeAlive: 6,
-      branchLabel: 'Apex Phantom (T6)',
-    };
-  }
-  if (topTier >= 3) {
-    const damage = topTier === 5 ? 360 : topTier === 4 ? 215 : 130;
-    const fireRate = topTier === 5 ? 1.05 : topTier === 4 ? 0.92 : 0.8;
-    const range = topTier === 5 ? 27.0 : topTier === 4 ? 24.5 : 22.0;
-    const maxAmmo = topTier === 5 ? 8 : topTier === 4 ? 6 : 5;
-    const reloadTime = topTier === 5 ? 1.65 : topTier === 4 ? 1.85 : 2.05;
-    return {
-      damage,
-      fireRate,
-      range,
-      maxAmmo,
-      reloadTime,
-      weaponMode: 'sniper',
-      hiddenDetection: true,
-      flyingDetection: true,
-      isCloaked: false,
-      armorPiercing: topTier >= 4,
-      splashRadius: topTier >= 5 ? 4.8 : 0,
-      stealthBonusMult: 1.0,
-      critChance: topTier >= 4 ? 0.15 : 0,
-      critMult: 1.75,
-      hasRifleSpawns: true,
-      rifleInterval: topTier === 5 ? 12.0 : topTier === 4 ? 14.0 : 16.0,
-      maxRifleAlive: topTier === 5 ? 4 : topTier === 4 ? 3 : 2,
-      hasSniperSpawns: topTier >= 4,
-      sniperInterval: topTier === 5 ? 17.5 : 21.0,
-      maxSniperAlive: topTier === 5 ? 2 : 1,
-      hasBladeSpawns: false,
-      bladeInterval: 99,
-      maxBladeAlive: 0,
-      branchLabel:
-        topTier === 5
-          ? 'Explosive Sniper'
-          : topTier === 4
-          ? 'Phantom Cell'
-          : 'Shadow Marksman',
-    };
-  }
-  if (bottomTier >= 3) {
-    const damage = bottomTier === 5 ? 115 : bottomTier === 4 ? 76 : 52;
-    const fireRate = bottomTier === 5 ? 4.2 : bottomTier === 4 ? 3.2 : 2.5;
-    const range = bottomTier === 5 ? 19.0 : bottomTier === 4 ? 17.5 : 16.5;
-    const maxAmmo = bottomTier === 5 ? 18 : bottomTier === 4 ? 14 : 12;
-    const reloadTime = bottomTier === 5 ? 0.95 : bottomTier === 4 ? 1.15 : 1.3;
-    return {
-      damage,
-      fireRate,
-      range,
-      maxAmmo,
-      reloadTime,
-      weaponMode: 'cloaked_pistol',
-      hiddenDetection: true,
-      flyingDetection: true,
-      isCloaked: true,
-      armorPiercing: bottomTier >= 4,
-      splashRadius: 0,
-      stealthBonusMult: bottomTier === 5 ? 2.6 : bottomTier === 4 ? 2.0 : 1.55,
-      critChance: bottomTier === 5 ? 0.5 : bottomTier === 4 ? 0.35 : 0.2,
-      critMult: bottomTier === 5 ? 2.0 : 1.75,
-      hasRifleSpawns: false,
-      rifleInterval: 99,
-      maxRifleAlive: 0,
-      hasSniperSpawns: false,
-      sniperInterval: 99,
-      maxSniperAlive: 0,
-      hasBladeSpawns: true,
-      bladeInterval: bottomTier === 5 ? 5.2 : bottomTier === 4 ? 6.8 : 8.5,
-      maxBladeAlive: bottomTier === 5 ? 6 : bottomTier === 4 ? 5 : 4,
-      branchLabel:
-        bottomTier === 5
-          ? 'Silent Reaper'
-          : bottomTier === 4
-          ? 'Nightstalker'
-          : 'Cloaked Operative',
-    };
-  }
-  // Base Tiers 0–2: suppressed pistol one-handed stat boosts ONLY
-  const damage = 26 + topTier * 10 + bottomTier * 7;
-  const fireRate = 1.65 + topTier * 0.2 + bottomTier * 0.32;
-  const range = 15.0 + topTier * 1.1 + bottomTier * 0.85;
-  const maxAmmo = 10 + Math.min(4, topTier + bottomTier);
-  const reloadTime = Math.max(1.05, 1.55 - topTier * 0.08 - bottomTier * 0.14);
+export function getAssassinStats(topTier: number, _bottomTier: number, _tier6 = false): AssassinStats {
+  const lvl = Math.max(0, Math.min(5, topTier));
+  const damages = [28, 46, 72, 110, 175, 265];
+  const rates = [1.4, 1.55, 1.7, 1.9, 2.1, 2.4];
+  const ranges = [16.5, 18.5, 21.0, 23.5, 26.0, 29.0];
+  const mags = [8, 9, 10, 12, 14, 16];
+  const reloads = [1.55, 1.45, 1.35, 1.25, 1.15, 1.0];
+  const markMults = [1.12, 1.18, 1.24, 1.32, 1.42, 1.55];
+  const labels = ['Marking Operative', 'Subsonic Darts', 'Tuned Suppressor', 'Cloaked Spotter', 'Shadow Executioner', 'Silent Reaper'];
   return {
-    damage,
-    fireRate,
-    range,
-    maxAmmo,
-    reloadTime,
-    weaponMode: 'pistol',
-    hiddenDetection: true, // Innate Hidden Detection from base level
+    damage: damages[lvl],
+    fireRate: rates[lvl],
+    range: ranges[lvl],
+    maxAmmo: mags[lvl],
+    reloadTime: reloads[lvl],
+    weaponMode: lvl >= 3 ? 'cloaked_pistol' : 'pistol',
+    hiddenDetection: true,
     flyingDetection: true,
-    isCloaked: false,
-    armorPiercing: false,
+    isCloaked: lvl >= 3,
+    armorPiercing: lvl >= 3,
     splashRadius: 0,
-    stealthBonusMult: 1.0,
-    critChance: 0,
-    critMult: 1.5,
+    stealthBonusMult: markMults[lvl], // Incoming damage amp on marked Strongest target
+    critChance: lvl >= 4 ? 0.35 : lvl >= 2 ? 0.15 : 0,
+    critMult: lvl >= 5 ? 2.2 : 1.75,
+    // Spawning removed across all levels per Master Rework
     hasRifleSpawns: false,
     rifleInterval: 99,
     maxRifleAlive: 0,
@@ -2180,41 +2220,29 @@ export function getAssassinStats(topTier: number, bottomTier: number, tier6 = fa
     hasBladeSpawns: false,
     bladeInterval: 99,
     maxBladeAlive: 0,
-    branchLabel: topTier > 0 || bottomTier > 0 ? 'Suppressed Pistol +' : 'Assassin',
+    branchLabel: labels[lvl],
   };
 }
 
 export const SUPPLY_TRUCK_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Extended Comms', cost: 340, summary: 'Base aura boost · Wider radius & +14% reload aura' },
-  { name: 'Ammo Racks', cost: 690, summary: 'Base aura boost · +18% reload aura & faster field repair' },
-  { name: 'Armed Convoy', cost: 1950, summary: 'Mounts automated Roof MG Turret (reloads ammo) to defend nearby towers' },
-  { name: 'Rocket Support Truck', cost: 8200, summary: 'Adds splash Rocket Pod (hits Flying) + stronger +25% Reload Aura' },
-  { name: 'Mobile Fortress', cost: 21500, summary: 'Heavy armor plating, dual MG + Rocket Barrage, Hidden Radar & +35% Reload/ROF Aura', grantsHidden: true },
+  { name: 'Reinforced Chassis', cost: 1100, summary: 'Linear · Heavy HP armor plating (repairable by Engineers) & wider supply aura' },
+  { name: 'Ammo Racks', cost: 2500, summary: 'Linear · +18% reload aura & faster field supply pulses' },
+  { name: 'Armed Logistics', cost: 5400, summary: 'Linear · Roof MG defense turret + +$350/wave Supply Cash' },
+  { name: 'Armored Rocket Convoy', cost: 11500, summary: 'Linear · High HP + splash Rocket Pod + +25% Reload Aura' },
+  { name: 'Grand Command Convoy', cost: 24000, summary: 'Linear · Massive HP, betrayal immunity, Hidden Radar & +35% Reload/ROF Aura', grantsHidden: true },
 ];
 
-export const SUPPLY_TRUCK_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Field Tools', cost: 360, summary: 'Base aura boost · Faster tower/unit repair & slightly wider radius' },
-  { name: 'Morale Broadcast', cost: 720, summary: 'Base aura boost · Stronger morale aura (-45% betrayal chance) & +15% reload' },
-  { name: 'Tactical Logistics', cost: 2100, summary: 'Faster Tower/Unit repair · Morale Shield (-75% betrayal) & +$350/wave Supply Cash' },
-  { name: 'Hazard Convoy', cost: 8600, summary: 'Incendiary Defense Flares (burn AoE) vs close enemies · +20% Max HP to nearby towers' },
-  { name: 'Grand Command Convoy', cost: 22800, summary: 'Massive aura · Rapid healing, 100% Betrayal Immunity, +30% Tower HP & DR, +$1,100/wave' },
-];
+export const SUPPLY_TRUCK_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export const JTAC_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Calibrated Sidearm', cost: 320, summary: 'Base pistol stat boost · Higher damage & range' },
-  { name: 'Fast Mag & Slide', cost: 660, summary: 'Base pistol stat boost · Faster fire rate & reload' },
-  { name: 'Airstrike Designator', cost: 2150, summary: 'Calls in a fast blocky Strike Jet firing a cannon strafe along the path' },
-  { name: 'Rocket Strike', cost: 7400, summary: 'Strike Jet fires Guided Air-to-Ground Rockets (splash, hits Flying)' },
-  { name: 'A-10 Warthog', cost: 21800, summary: 'Heavy A-10 Warthog performs devastating gatling strafes + heavy rocket salvos' },
+  { name: 'A-10 Strafe Link', cost: 2500, summary: 'L1 · Tactical Tablet calls manual A-10 Warthog gun runs (AC-130/VTOL at L5)' },
+  { name: 'F-16 Precision Bombs', cost: 5600, summary: 'L2 · Upgrades manual tablet strike with F-16 precision bombs & faster CD' },
+  { name: 'Precision Optics', cost: 12000, summary: 'L3 · Enhanced strike accuracy, blast radius & Hidden lock', grantsHidden: true },
+  { name: 'Heavy Air-Support Net', cost: 26000, summary: 'L4 · Boosted A-10/F-16 payloads & tighter airspace turnaround' },
+  { name: 'AC-130 & VTOL Uplink', cost: 55000, summary: 'L5 MAX ($104,700 total) · Unlocks manual AC-130 Spectre & VTOL Gunships!', grantsHidden: true },
 ];
 
-export const JTAC_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Extended Barrel', cost: 300, summary: 'Base pistol stat boost · Higher damage & range' },
-  { name: 'Quick Loader', cost: 630, summary: 'Base pistol stat boost · Faster reload & larger mag' },
-  { name: 'Napalm & Flares', cost: 2050, summary: 'Incendiary Plane drops Fire/Burn AoE + Hidden-revealing Illumination Flares', grantsHidden: true },
-  { name: 'Heavy Napalm Bomber', cost: 7100, summary: 'Wider Napalm Fire carpet, stronger Burn DoT & faster strike cooldown', grantsHidden: true },
-  { name: 'Stratofortress Carpet Bombing', cost: 20500, summary: 'Massive Bomber blankets road in heavy Napalm + continuous Hidden-revealing Flares', grantsHidden: true },
-];
+export const JTAC_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export interface JTACStats {
   // Sidearm (close self-defense)
@@ -2279,24 +2307,24 @@ export function getJTACStats(topTier: number, bottomTier: number, tier6 = false)
     };
   }
   if (topTier >= 3) {
-    const isA10 = topTier >= 5;
-    const hasRockets = topTier >= 4;
+    const isMax = topTier >= 5;
+    const isL4 = topTier >= 4;
     return {
       damage: 24 + topTier * 5 + bottomTier * 5,
       fireRate: 2.1 + topTier * 0.14 + bottomTier * 0.12,
       range: 15.5 + topTier * 0.65 + bottomTier * 0.6,
       maxAmmo: 12 + Math.min(4, bottomTier * 2),
       reloadTime: Math.max(0.95, 1.45 - topTier * 0.08 - bottomTier * 0.1),
-      hiddenDetection: false,
+      hiddenDetection: true,
       flyingDetection: true,
       hasJetStrike: true,
-      jetKind: isA10 ? 'a10' : 'strike_jet',
-      strikeCooldown: isA10 ? 7.8 : hasRockets ? 9.2 : 10.2,
-      strafeShots: isA10 ? 12 : hasRockets ? 8 : 7,
-      strafeDamage: isA10 ? 140 : hasRockets ? 68 : 42,
-      rocketCount: isA10 ? 6 : hasRockets ? 4 : 0,
-      rocketDamage: isA10 ? 285 : hasRockets ? 155 : 0,
-      rocketSplash: isA10 ? 4.4 : 3.4,
+      jetKind: isMax || isL4 ? 'a10' : 'strike_jet',
+      strikeCooldown: isMax ? 7.2 : isL4 ? 8.5 : 9.5,
+      strafeShots: isMax ? 12 : isL4 ? 10 : 8,
+      strafeDamage: isMax ? 140 : isL4 ? 90 : 58,
+      rocketCount: isMax ? 6 : isL4 ? 4 : 3,
+      rocketDamage: isMax ? 285 : isL4 ? 195 : 135,
+      rocketSplash: isMax ? 4.4 : isL4 ? 3.8 : 3.4,
       hasNapalm: false,
       napalmDrops: 0,
       napalmRadius: 0,
@@ -2307,7 +2335,7 @@ export function getJTACStats(topTier: number, bottomTier: number, tier6 = false)
       hasFlares: false,
       flareRadius: 0,
       flareDuration: 0,
-      branchLabel: isA10 ? 'A-10 Warthog' : hasRockets ? 'Rocket Strike' : 'Airstrike Designator',
+      branchLabel: isMax ? 'AC-130 & VTOL Command' : isL4 ? 'Heavy Air-Support Net' : 'Precision Optics',
     };
   }
   if (bottomTier >= 3) {
@@ -2342,7 +2370,10 @@ export function getJTACStats(topTier: number, bottomTier: number, tier6 = false)
       branchLabel: isStrato ? 'Stratofortress' : isHeavy ? 'Heavy Napalm Bomber' : 'Napalm & Flares',
     };
   }
-  // Tiers 0–2: Base sidearm stat upgrades ONLY (no planes, rockets, or napalm)
+  // Tiers 0–2: Manual Tactical Tablet calls lighter A-10 strafes (L0–L1) or F-16 precision bombs (L2).
+  // AC-130 & VTOL strictly unlock at Max Level (L5).
+  const isF16 = topTier >= 2;
+  const isL1 = topTier >= 1;
   return {
     damage: 20 + topTier * 7 + bottomTier * 6,
     fireRate: 1.9 + topTier * 0.25 + bottomTier * 0.18,
@@ -2351,14 +2382,14 @@ export function getJTACStats(topTier: number, bottomTier: number, tier6 = false)
     reloadTime: Math.max(0.95, 1.48 - topTier * 0.12 - bottomTier * 0.14),
     hiddenDetection: false,
     flyingDetection: true,
-    hasJetStrike: false,
-    jetKind: 'none',
-    strikeCooldown: 99,
-    strafeShots: 0,
-    strafeDamage: 0,
-    rocketCount: 0,
-    rocketDamage: 0,
-    rocketSplash: 0,
+    hasJetStrike: true,
+    jetKind: isF16 ? 'strike_jet' : 'a10',
+    strikeCooldown: isF16 ? 10.5 : isL1 ? 12.0 : 14.0,
+    strafeShots: isF16 ? 6 : isL1 ? 6 : 5,
+    strafeDamage: isF16 ? 40 : isL1 ? 30 : 22,
+    rocketCount: isF16 ? 2 : 0,
+    rocketDamage: isF16 ? 95 : 0,
+    rocketSplash: isF16 ? 3.0 : 0,
     hasNapalm: false,
     napalmDrops: 0,
     napalmRadius: 0,
@@ -2369,25 +2400,19 @@ export function getJTACStats(topTier: number, bottomTier: number, tier6 = false)
     hasFlares: false,
     flareRadius: 0,
     flareDuration: 0,
-    branchLabel: topTier > 0 || bottomTier > 0 ? 'JTAC Sidearm +' : 'JTAC',
+    branchLabel: isF16 ? 'F-16 Precision Bombs' : isL1 ? 'A-10 Strafe Link' : 'JTAC',
   };
 }
 
 export const DRONE_OPERATOR_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'High-RPM Motors', cost: 310, summary: 'Base Micro-Drone stat boost · Higher burst damage & fire rate' },
-  { name: 'Extended Antenna', cost: 640, summary: 'Base Micro-Drone stat boost · Longer range & faster recharge' },
-  { name: 'FPV Strike Drones', cost: 2100, summary: 'Periodically launches FPV Explosive Drones that dive-bomb strongest enemies for heavy splash' },
-  { name: 'Hunter-Killer Swarm', cost: 7600, summary: 'Launches 2 FPV Drones per cycle + adds Armed Quadcopter Gunship (bullets + mini-rockets, hits Flying)' },
-  { name: 'Reaper Gunship', cost: 22400, summary: 'Heavy Assault Gunship (twin gatling + guided rockets) + rapid Heavy FPV Strike Drones' },
+  { name: 'High-RPM Motors', cost: 2000, summary: 'Linear · Tactical Tablet unlocked for manual drone type & target assignment' },
+  { name: 'Extended Antenna', cost: 4500, summary: 'Linear · Longer manual drone command range & faster recharge' },
+  { name: 'FPV Strike Drones', cost: 9500, summary: 'Linear · Unlocks manual FPV explosive strike drone assignment' },
+  { name: 'Thermal Recon Drones', cost: 20500, summary: 'Linear · Unlocks Thermal Recon drones with Hidden Detection aura', grantsHidden: true },
+  { name: 'Reaper Swarm Link', cost: 44000, summary: 'Linear · Full Reaper Gunship + manual FPV/Thermal target assignment', grantsHidden: true },
 ];
 
-export const DRONE_OPERATOR_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'LiPo Battery Pack', cost: 295, summary: 'Base Micro-Drone stat boost · Larger mag & faster recharge' },
-  { name: 'Optical Zoom Lens', cost: 610, summary: 'Base Micro-Drone stat boost · Wider range & higher burst damage' },
-  { name: 'Thermal Recon Drone', cost: 2050, summary: 'Grants Hidden Detection Aura to nearby towers + drops Incendiary Thermite Bomblets (Burn AoE)', grantsHidden: true },
-  { name: 'Pyro-Swarm Drones', cost: 7200, summary: '2 Incendiary-Drop Drones, stronger Burn DoT, wider Hidden Aura & +15% Thermal Damage Mark', grantsHidden: true },
-  { name: 'Solaris Drone Swarm', cost: 21200, summary: '3 Heavy Thermal/Incendiary Drones with Napalm Burn DoT, +25% Damage Mark & wide Hidden Aura', grantsHidden: true },
-];
+export const DRONE_OPERATOR_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export interface DroneOperatorStats {
   damage: number;
@@ -2425,11 +2450,11 @@ export interface DroneOperatorStats {
 }
 
 export const COBALT_9_UPGRADES: UpgradeInfo[] = [
-  { name: 'Flux Accelerator', cost: 1250, summary: 'Boosts assault/minigun fire rate, +12 capacitor rounds, +1.0 range & Flying Detection' },
-  { name: 'Thermal Optic Array', cost: 2150, summary: 'Grants Hidden Detection, +2.0 range, higher Railgun damage & faster mode lock', grantsHidden: true },
-  { name: 'CS-9 Hyper-Rail', cost: 5400, summary: 'Overcharged Railgun pierces 4 targets & ignores ALL armor/radioactive resistance; Minigun adds electric splash' },
-  { name: 'Cobalt Tempest', cost: 12800, summary: 'Heavy rotary plasma feed, 6-target piercing Railgun, +40% vs resistant targets & expanded capacitor' },
-  { name: 'Singularity Storm', cost: 26500, summary: 'Twin-core storm cannon with heavy electric splash & 8-target piercing Railgun obliterating bosses & mutants' },
+  { name: 'Flux Accelerator', cost: 4200, summary: 'Low attack speed · Massive single-target rail-plasma hits & Flying Detection' },
+  { name: 'Thermal Optic Array', cost: 9800, summary: 'Grants Hidden Detection, +2.0 range & heavier single-target slugs', grantsHidden: true },
+  { name: 'CS-9 Hyper-Rail', cost: 24000, summary: 'Ignores ALL armor/radioactive resistance · Huge single-target burst' },
+  { name: 'Cobalt Tempest', cost: 58000, summary: 'Overcharged heavy capacitor · Massive single-target DPS vs bosses' },
+  { name: 'Singularity Storm', cost: 180000, summary: 'MAX ($180,000) · Catastrophic single-target plasma beams obliterating bosses' },
 ];
 
 export const COBALT_9_TOP_UPGRADES: UpgradeInfo[] = COBALT_9_UPGRADES;
@@ -2454,17 +2479,17 @@ export interface Cobalt9Stats {
 export function getCobalt9Stats(tier: number, _bottomTier = 0): Cobalt9Stats {
   const hidden = tier >= 2;
   const flying = tier >= 1;
-  let minigunDamage = 24;
-  let minigunFireRate = 6.2;
-  let railgunDamage = 120;
-  let railgunFireRate = 1 / 1.4;
-  let railgunPierceCount = 2;
+  let minigunDamage = 95;
+  let minigunFireRate = 0.8; // Low attack speed, massive single-target DPS
+  let railgunDamage = 480;
+  let railgunFireRate = 0.42;
+  let railgunPierceCount = 1;
   let railgunSplash = 0;
   let resistBonusMult = 1.0;
-  let range = 24.0;
-  let maxAmmo = 38;
-  let reloadTime = 1.6;
-  let branchLabel = 'Adaptive Dual-Mode';
+  let range = 26.0;
+  let maxAmmo = 14;
+  let reloadTime = 2.0;
+  let branchLabel = 'Single-Target Rail';
 
   if (tier >= 1) {
     minigunFireRate += 1.8;
@@ -2538,11 +2563,11 @@ export function getCobalt9Stats(tier: number, _bottomTier = 0): Cobalt9Stats {
 }
 
 export const HEADHUNTER_UPGRADES: UpgradeInfo[] = [
-  { name: 'Void Edge', cost: 550, summary: 'Splash melee + x2 vs Defense · 12% slow · 25% resist shred' },
-  { name: 'Serrated Cleaver', cost: 1250, summary: 'Wider splash · 16% slow · 40% resist shred · faster swings' },
-  { name: 'Phantom Severance', cost: 3200, summary: 'Hidden & Flying Detection · 19% slow · Purges ALL resistances', grantsHidden: true },
-  { name: 'Abyssal Executioner', cost: 8400, summary: '2.6× 5th-swing Crit · 22% slow · 85% shred & massive Void splash' },
-  { name: 'Void Sovereign', cost: 21000, summary: '3× 5th-swing Crit · 25% slow · 100% Purge & Kill Immune' },
+  { name: 'Void Edge', cost: 550, summary: 'Uncapped pierce · 18% slow · Slow heavy swings · x2 vs Defense' },
+  { name: 'Serrated Cleaver', cost: 1250, summary: 'Uncapped pierce · 24% slow · 40% resist shred' },
+  { name: 'Phantom Severance', cost: 2800, summary: 'Hidden & Flying · Uncapped pierce · 30% slow · Purges ALL resistances', grantsHidden: true },
+  { name: 'Abyssal Executioner', cost: 6200, summary: '2.6× 5th Crit · Uncapped pierce · 36% slow · 85% shred' },
+  { name: 'Void Sovereign', cost: 13500, summary: '3× 5th Crit · Uncapped pierce · 42% slow · 100% Purge & Kill Immune' },
 ];
 
 export const HEADHUNTER_TOP_UPGRADES: UpgradeInfo[] = HEADHUNTER_UPGRADES;
@@ -2573,11 +2598,11 @@ export interface HeadhunterStats {
 }
 
 export function getHeadhunterStats(tier: number, _bottomTier = 0): HeadhunterStats {
-  let damage = 10;
-  let fireRate = 1.25; // 0.8s cooldown (matches photo)
-  let range = 7.0;
-  let splashRadius = 2.2;
-  let cleaveCount = 3;
+  let damage = 22;
+  let fireRate = 0.65; // Slow attack speed balanced by uncapped pierce + slow
+  let range = 7.2;
+  let splashRadius = 2.8;
+  let cleaveCount = 999; // Uncapped pierce/target limit per shot
   const defenseBonusMult = 2.0; // x2 damage to enemies with defense/resistance
   const critEvery = 5;
   let critMult = 2.2;
@@ -2692,11 +2717,11 @@ export function getHeadhunterStats(tier: number, _bottomTier = 0): HeadhunterSta
 
 // ---------- LEVIATHAN (One-Path Challenge Tower · Water/Fire/Metal Mode Switch) ----------
 export const LEVIATHAN_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Cryo Manifold', cost: 2400, summary: 'Water: 35% slow & faster freeze · Fire: +Burn DoT · Metal: +25% DPS' },
-  { name: 'Sub-Zero Barrel', cost: 4800, summary: 'Hidden Detection · Water: 1.8s freeze · Fire: 30% def melt · +ROF', grantsHidden: true },
-  { name: 'Permafrost Core', cost: 10200, summary: 'Water: splash chill (2.6s freeze, +25% brittle) · Fire: 55% melt · Metal: +75% DPS' },
-  { name: 'Glacial Rail-Forge', cost: 21500, summary: 'Water: 60% slow (3.4s freeze) · Fire: PURGE resists · Metal: Armor Pierce' },
-  { name: 'Absolute Zero Reactor', cost: 42000, summary: 'Water: 4.2s AoE freeze & 3× vs Fire · Fire: 100% melt · Metal: Max DPS beam' },
+  { name: 'Cryo Manifold', cost: 5000, summary: 'Water: 35% slow & faster freeze · Fire: +Burn DoT · Metal: +25% DPS' },
+  { name: 'Sub-Zero Barrel', cost: 11500, summary: 'Hidden Detection · Water: 1.8s freeze · Fire: 30% def melt · +ROF', grantsHidden: true },
+  { name: 'Permafrost Core', cost: 22000, summary: 'Water: splash chill (2.6s freeze, +25% brittle) · Fire: 55% melt · Metal: +75% DPS' },
+  { name: 'Glacial Rail-Forge', cost: 36000, summary: 'Water: 60% slow (3.4s freeze) · Fire: PURGE resists · Metal: Armor Pierce' },
+  { name: 'Absolute Zero Reactor', cost: 52000, summary: 'Total $133,000 cumulative · 4.2s AoE freeze · 100% melt · Max Metal DPS beam' },
 ];
 
 export const LEVIATHAN_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -2850,13 +2875,13 @@ export function getLeviathanStats(topTier: number, _bottomTier = 0): LeviathanSt
   };
 }
 
-// ---------- SCRAPYARD (One-Path Vehicle Spawner · Unlocked on Elite Two-Lane Scrapyard) ----------
+// ---------- SCRAPYARD (One-Path Single-Vehicle Spawner) ----------
 export const SCRAPYARD_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Welded Bumpers', cost: 520, summary: 'Spare buggies gain +40% HP · faster dispatch (11.4s)' },
-  { name: 'Pickup Frame', cost: 1250, summary: 'Upgrades spawns to Scrap Trucks · max 3 active (9.8s)' },
-  { name: 'Mounted Gunners', cost: 3100, summary: 'Deploys 2× Scrap Gun-Trucks per cycle · max 4 active (8.2s)' },
-  { name: 'Heavy Twin-Rig', cost: 7800, summary: 'Hidden Detection · Armored Gun-Truck convoy · max 6 active (6.8s)', grantsHidden: true },
-  { name: 'War-Rig Juggernaut', cost: 17500, summary: 'Relentless War-Rig convoy (max 8 active, 5.4s cycle)' },
+  { name: 'Upgraded Fast Scrap Car', cost: 600, summary: 'L1 · Faster ram speed & HP (no gunner) · 14s · Max 2' },
+  { name: 'Gunner Scrap Car', cost: 4500, summary: 'L2 · Fast Scrap Car + passenger shooter · 18s · Max 2' },
+  { name: 'Scrap Pickup Truck', cost: 9000, summary: 'L3 · Side-hanging AK-47 gunner (Hidden ONLY) · 22s · Max 2', grantsHidden: true },
+  { name: 'Reinforced Scrap Pickup', cost: 18500, summary: 'L4 · Reinforced armor (HP 4,500 → 12,500) · 22s · Max 2', grantsHidden: true },
+  { name: 'Silver Armored Semi-Truck', cost: 45000, summary: 'L5 · White plate armor gunner w/ M60 LMG · 35s · Max 1' },
 ];
 
 export const SCRAPYARD_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -2867,35 +2892,50 @@ export interface ScrapyardStats {
   batchCount: number;
   maxAlive: number;
   hpMult: number;
+  overrideHp?: number;
   hiddenDetection: boolean;
+  flyingDetection?: boolean;
   branchLabel: string;
 }
 
 export function getScrapyardStats(topTier: number, _bottomTier = 0): ScrapyardStats {
   const tier = Math.min(5, Math.max(0, topTier));
   const unitByTier: UnitType[] = ['scrap_buggy', 'scrap_buggy', 'scrap_truck', 'scrap_guntruck', 'scrap_guntruck', 'scrap_warrig'];
-  const intervalByTier = [13.5, 11.4, 9.8, 8.2, 6.8, 5.4];
-  const maxByTier = [2, 2, 3, 4, 6, 8];
-  const batchCount = tier >= 3 ? 2 : 1;
-  const labels = ['Salvage Lot', 'Welded Bumpers', 'Pickup Frame', 'Mounted Gunners', 'Heavy Twin-Rig', 'War-Rig Juggernaut'];
+  const intervalByTier = [16, 14, 18, 22, 22, 35];
+  const maxByTier = [2, 2, 2, 2, 2, 1];
+  const labels = [
+    'L0 · Unarmed Fast Scrap Car',
+    'L1 · Upgraded Fast Scrap Car',
+    'L2 · Gunner Scrap Car',
+    'L3 · Scrap Pickup Truck',
+    'L4 · Reinforced Scrap Pickup',
+    'L5 · Silver Armored Semi-Truck',
+  ];
+  const overrideHp = tier === 4 ? 12500 : tier === 3 ? 4500 : tier === 5 ? 28000 : undefined;
   return {
     spawnInterval: intervalByTier[tier],
     unitType: unitByTier[tier],
-    batchCount,
+    batchCount: 1, // Single-unit rule strictly enforced
     maxAlive: maxByTier[tier],
-    hpMult: 1 + tier * 0.22 + (tier >= 1 ? 0.18 : 0),
-    hiddenDetection: tier >= 4,
+    hpMult: tier === 1 ? 1.45 : tier === 2 ? 1.9 : 1.0,
+    overrideHp,
+    hiddenDetection: tier === 3 || tier === 4,
+    flyingDetection: tier >= 5,
     branchLabel: labels[tier],
   };
 }
 
-// ---------- STRIKE TEAM (One-Path Contract Tower · Limit 1 · Men -> Vehicles -> Mechs) ----------
+// ---------- OMEGA TEAM (formerly Strike Team · 10-Level Linear Elite Combined-Arms · Limit 1) ----------
 export const STRIKE_TEAM_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Recon Detail', cost: 680, summary: 'Hidden Detection · Better squad rifles & faster spawns (8.8s)', grantsHidden: true },
-  { name: 'AA Support Team', cost: 1650, summary: 'Flying Detection · Deploys 2 troopers per cycle (7.6s)' },
-  { name: 'Turret Vehicles', cost: 4200, summary: 'Deploys armored Strike Turret Trucks onto the lane (6.4s)' },
-  { name: 'Mech Hangar', cost: 11200, summary: 'Unlocks Strike Mechs with miniguns & rockets · max 2 Trucks (5.2s)' },
-  { name: 'Titan Strike Division', cost: 26500, summary: '3× NVG Squads + 3 Turret Trucks + 2 Strike Mechs (4.2s)' },
+  { name: 'Breacher Detail', cost: 3500, summary: 'L2 · Slot 2: Breacher (Benelli M4) · 18s · Max 3' },
+  { name: 'Omega Assaulter', cost: 5800, summary: 'L3 · Replaces HK416 → Omega Assaulter (SCAR-H) · 14s · Max 4' },
+  { name: 'Heavy Breacher', cost: 9200, summary: 'L4 · Replaces M4 → Heavy Breacher (Shield + AA-12) · 18s · Max 3' },
+  { name: 'Combat UGV', cost: 15000, summary: 'L5 · Slot 3: Combat UGV (7.62mm turret) · 32s · Max 2' },
+  { name: 'Tier-1 Marksman', cost: 24000, summary: 'L6 · Replaces SCAR-H → Tier-1 Marksman (M110 SASS) · 14s · Max 4' },
+  { name: 'Heavy Demolisher', cost: 38000, summary: 'L7 · Replaces AA-12 → Heavy Demolisher (EOD + Carl Gustaf) · 18s · Max 3' },
+  { name: 'Heavy UGV & Drone', cost: 58000, summary: 'L8 · Upgrades UGV → Heavy UGV (30mm autocannon + quadcopter) · 32s · Max 2' },
+  { name: 'M2 Bradley IFV', cost: 85000, summary: 'L9 · Slot 4: M2 Bradley IFV (25mm + TOW) · 85s · Max 1' },
+  { name: 'M1A2 SEPv3 Abrams', cost: 135000, summary: 'L10 · Upgrades Bradley → M1A2 SEPv3 Abrams MBT (120mm + Trophy APS) · 85s · Max 1' },
 ];
 
 export const STRIKE_TEAM_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -2905,6 +2945,9 @@ export interface StrikeTeamStats {
   squadUnitType: UnitType;
   squadCount: number;
   maxSquadAlive: number;
+  hasBreacher?: boolean;
+  breacherInterval?: number;
+  maxBreacherAlive?: number;
   hasTruck: boolean;
   truckInterval: number;
   maxTruckAlive: number;
@@ -2917,24 +2960,34 @@ export interface StrikeTeamStats {
 }
 
 export function getStrikeTeamStats(topTier: number, _bottomTier = 0): StrikeTeamStats {
-  const tier = Math.min(5, Math.max(0, topTier));
-  const intervalByTier = [10.5, 8.8, 7.6, 6.4, 5.2, 4.2];
-  const squadCount = tier >= 5 ? 3 : tier >= 2 ? 2 : 1;
-  const maxSquadAlive = 4 + tier;
-  const hasTruck = tier >= 3;
-  const hasMech = tier >= 4;
-  const labels = ['Forward Camp', 'Recon Detail', 'AA Support Team', 'Turret Vehicles', 'Mech Hangar', 'Titan Strike Division'];
+  const tier = Math.min(10, Math.max(1, topTier + 1));
+  const labels = [
+    'L0 · Omega FOB',
+    'L1 · Assaulter (HK416)',
+    'L2 · Breacher (Benelli M4)',
+    'L3 · Omega Assaulter (SCAR-H)',
+    'L4 · Heavy Breacher (Shield+AA-12)',
+    'L5 · Combat UGV (7.62mm)',
+    'L6 · Tier-1 Marksman (M110 SASS)',
+    'L7 · Heavy Demolisher (Carl Gustaf)',
+    'L8 · Heavy UGV (30mm+Drone)',
+    'L9 · M2 Bradley IFV',
+    'L10 · M1A2 SEPv3 Abrams MBT',
+  ];
   return {
-    spawnInterval: intervalByTier[tier],
+    spawnInterval: 14,
     squadUnitType: 'strike_trooper',
-    squadCount,
-    maxSquadAlive,
-    hasTruck,
-    truckInterval: Math.max(11, 24 - tier * 2.2),
-    maxTruckAlive: tier >= 5 ? 3 : tier >= 4 ? 2 : 1,
-    hasMech,
-    mechInterval: Math.max(18, 34 - tier * 2.6 - (tier >= 5 ? 6 : 0)),
-    maxMechAlive: tier >= 5 ? 2 : 1,
+    squadCount: 1, // Single-unit sequential spawning
+    maxSquadAlive: 4,
+    hasBreacher: tier >= 2,
+    breacherInterval: 18,
+    maxBreacherAlive: 3,
+    hasTruck: tier >= 5, // Slot 3: Combat UGV -> Heavy UGV
+    truckInterval: 32,
+    maxTruckAlive: 2,
+    hasMech: tier >= 9, // Slot 4: M2 Bradley IFV -> M1A2 SEPv3 Abrams MBT
+    mechInterval: 85,
+    maxMechAlive: 1,
     hiddenDetection: tier >= 1,
     flyingDetection: tier >= 2,
     branchLabel: labels[tier],
@@ -2943,11 +2996,11 @@ export function getStrikeTeamStats(topTier: number, _bottomTier = 0): StrikeTeam
 
 // ---------- VOIDMINER (One-Path Melee/Void Drill · Essence Heal, Overheal Max HP & Cash) ----------
 export const VOID_MINER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Phase Optics', cost: 650, summary: 'Innate Hidden boosted · +Essence yield & +18 base heal/round' },
-  { name: 'Twin Auger Pods', cost: 1650, summary: 'Faster drill damage (8) · +45 base heal/round & +$120/round' },
-  { name: 'Siphon Turbine', cost: 4200, summary: 'Heavy Void extraction · +95 base heal/round & +$280/round' },
-  { name: 'Rift Borehead', cost: 10500, summary: 'High melee DPS · +175 base heal/round & +$540/round' },
-  { name: 'Abyssal Overcore', cost: 24000, summary: 'Massive drill extraction · +320 base heal/round & +$1,050/round' },
+  { name: 'Phase Optics', cost: 1400, summary: 'Innate Hidden boosted · +Essence yield & +18 base heal/round' },
+  { name: 'Twin Auger Pods', cost: 3200, summary: 'Faster drill damage (8) · +45 base heal/round & +$120/round' },
+  { name: 'Siphon Turbine', cost: 7500, summary: 'Heavy Void extraction · +95 base heal/round & +$280/round' },
+  { name: 'Rift Borehead', cost: 16500, summary: 'High melee DPS · +175 base heal/round & +$540/round' },
+  { name: 'Abyssal Overcore', cost: 36000, summary: 'Massive drill extraction · +320 base heal/round & +$1,050/round' },
 ];
 
 export const VOID_MINER_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -2997,11 +3050,11 @@ export function getVoidMinerStats(topTier: number, _bottomTier = 0): VoidMinerSt
 
 // ---------- ARBALIST (One-Path Embedded Explosive Bolts · Death & Manual Chain Detonation) ----------
 export const ARBALIST_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Sky-Tracker Sight', cost: 520, summary: 'Flying Detection · Faster reload (2.5s) & bigger bolt blast' },
-  { name: 'Thermite Barbs', cost: 1350, summary: 'Hidden Detection · 2× bolt blast dmg & wider chain radius', grantsHidden: true },
-  { name: 'Repeating Loader', cost: 3400, summary: 'Fires 2 bolts per shot · heavy chain-reaction blasts' },
-  { name: 'Volatile Quiver', cost: 8600, summary: 'Massive AoE blasts (6.2r) · huge stack bonus on detonation' },
-  { name: 'Cataclysm Arbalest', cost: 20500, summary: '3-bolt volley · armor-shredding super-chain explosions' },
+  { name: 'Sky-Tracker Sight', cost: 6500, summary: 'Flying Detection · Faster reload (2.5s) & bigger bolt blast' },
+  { name: 'Thermite Barbs', cost: 15000, summary: 'Hidden Detection · 2× bolt blast dmg & wider chain radius', grantsHidden: true },
+  { name: 'Repeating Loader', cost: 31000, summary: 'Fires 2 bolts per shot · heavy chain-reaction blasts' },
+  { name: 'Volatile Quiver', cost: 62000, summary: 'Massive AoE blasts (6.2r) · huge stack bonus on detonation' },
+  { name: 'Cataclysm Arbalest', cost: 115000, summary: '3-bolt volley · armor-shredding super-chain explosions' },
 ];
 
 export const ARBALIST_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -3049,11 +3102,11 @@ export function getArbalistStats(topTier: number, _bottomTier = 0): ArbalistStat
 
 // ---------- MELTDOWN (Event · One-Path Molten Metal Artillery · Slow, Ignite, Cluster Bombs, Napalm Airstrike) ----------
 export const MELTDOWN_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Thermal Optics', cost: 2800, summary: 'Hidden Detection · +Molten blast radius & faster 4.4s reload', grantsHidden: true },
-  { name: 'Slag Cluster Core', cost: 5800, summary: 'Splits into 4 cluster bombs on impact · stronger burn DoT' },
-  { name: 'Foundry Pressure', cost: 11500, summary: '250 dmg · 24% slow · 5 heavy cluster bombs · wider AoE' },
-  { name: 'Volcanic Chamber', cost: 22000, summary: '355 dmg · 3.3s CD · 6 superheated clusters & armor melt' },
-  { name: 'Detour Cataclysm', cost: 38000, summary: '520 dmg · Unlocks controlled Napalm Airstrike ability!' },
+  { name: 'Thermal Optics', cost: 5500, summary: 'Hidden Detection · +Molten blast radius & faster 4.4s reload', grantsHidden: true },
+  { name: 'Slag Cluster Core', cost: 12800, summary: 'Splits into 4 cluster bombs on impact · stronger burn DoT' },
+  { name: 'Foundry Pressure', cost: 26500, summary: '250 dmg · 24% slow · 5 heavy cluster bombs · wider AoE' },
+  { name: 'Volcanic Chamber', cost: 52000, summary: '355 dmg · 3.3s CD · 6 superheated clusters & armor melt' },
+  { name: 'Detour Cataclysm', cost: 98000, summary: '520 dmg · Unlocks controlled Napalm Airstrike ability!' },
 ];
 
 export const MELTDOWN_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -3104,11 +3157,11 @@ export function getMeltdownStats(topTier: number, _bottomTier = 0): MeltdownStat
 
 // ---------- HARVESTER (Expert · One-Path Siphon Laser Support · +25% Buff & Multi-Weapon Scaling) ----------
 export const HARVESTER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Amplifier Conduits', cost: 2400, summary: 'Stronger siphon laser (18) · wider link reach & faster beam' },
-  { name: 'Dual-Core Rig', cost: 5200, summary: 'Adds shoulder laser emitter (2 weapons) · higher siphon bonus' },
-  { name: 'Omni-Relay', cost: 10800, summary: 'Siphons armor-piercing & splash energy · +28% nearby buff' },
-  { name: 'Orbital Drone Pod', cost: 21000, summary: 'Deploys hovering drone cannon (3 weapons) · rapid 0.22s fire' },
-  { name: 'Apex Synthesizer', cost: 36000, summary: 'Full 4-weapon array · +35% DMG/Range aura · massive siphon DPS' },
+  { name: 'Amplifier Conduits', cost: 7200, summary: 'Stronger siphon laser (18) · wider link reach & faster beam' },
+  { name: 'Dual-Core Rig', cost: 16500, summary: 'Adds shoulder laser emitter (2 weapons) · higher siphon bonus' },
+  { name: 'Omni-Relay', cost: 34000, summary: 'Siphons armor-piercing & splash energy · +28% nearby buff' },
+  { name: 'Orbital Drone Pod', cost: 68000, summary: 'Deploys hovering drone cannon (3 weapons) · rapid 0.22s fire' },
+  { name: 'Apex Synthesizer', cost: 125000, summary: '4 floating laser turrets · +35% DMG/Range aura · massive siphon DPS' },
 ];
 
 export const HARVESTER_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -3150,13 +3203,13 @@ export function getHarvesterStats(topTier: number, _bottomTier = 0): HarvesterSt
   };
 }
 
-// ---------- CONTRACTOR (Intermediate · One-Path Spawner + Machine Pistol; Max Lv.5 = Machine Laser Pistol 48 DMG Burst) ----------
+// ---------- CONTRACTOR (5-Level Linear · Auto-9 + Prison Transport deploying 1 convict sequentially) ----------
 export const CONTRACTOR_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Chain-Gang Quotas', cost: 850, summary: 'Deploys 2 prisoners every 10.5s · +pistol fire rate & range' },
-  { name: 'Hardened Wardens', cost: 1850, summary: 'Adds Trained Killer escort · faster 9.5s spawn cycle' },
-  { name: 'Tactical Visor', cost: 3600, summary: 'Hidden Detection · 2 Trained Killers + 2 Prisoners per wave', grantsHidden: true },
-  { name: 'Black-Site Payroll', cost: 7400, summary: 'Stronger Trained Killers · higher alive cap & 8.2s cycle' },
-  { name: 'Directorate Syndicate', cost: 15500, summary: 'Max prisoner wave & elite Trained Killer death squad' },
+  { name: 'Crowbar Inmate', cost: 950, summary: 'L1 · Auto-9 pistol + Prison Truck deploys 1 Crowbar Inmate (Melee) · 12s · Max 5' },
+  { name: 'Crook (Pistol)', cost: 2200, summary: 'L2 · Upgrades convict → Crook (Semi-Auto Pistol) · 13s · Max 5' },
+  { name: 'Slasher (Knife)', cost: 4800, summary: 'L3 · Upgrades convict → Slasher (Combat Knife, Fast) · 14s · Max 4 · Hidden', grantsHidden: true },
+  { name: 'Mercenary (AK-47)', cost: 10500, summary: 'L4 · Upgrades convict → Mercenary (AK-47 Rifle) · 16s · Max 4' },
+  { name: 'Elite Mercenary (AS Val)', cost: 23000, summary: 'L5 · Upgrades convict → Elite Mercenary (Suppressed AS Val) · 18s · Max 3' },
 ];
 
 export const CONTRACTOR_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -3176,40 +3229,44 @@ export interface ContractorStats {
   branchLabel: string;
 }
 
-export function getContractorStats(topTier: number, _bottomTier = 0, laserMastery = false): ContractorStats {
+export function getContractorStats(topTier: number, _bottomTier = 0, _laserMastery = false): ContractorStats {
   const tier = Math.min(5, Math.max(0, topTier));
-  const baseDmg = [6, 10, 16, 24, 34, 48];
+  const baseDmg = [8, 12, 18, 26, 38, 54];
   const baseRates = [1 / 0.21, 1 / 0.19, 1 / 0.17, 1 / 0.15, 1 / 0.135, 1 / 0.12];
   const ranges = [22.0, 23.5, 25.0, 27.0, 29.0, 31.5];
-  const pCount = [1, 2, 2, 2, 3, 4];
-  const pMax = [4, 6, 7, 8, 10, 12];
-  const kCount = [0, 0, 1, 2, 2, 3];
-  const kMax = [0, 0, 2, 4, 5, 7];
-  const intervals = [12.0, 10.5, 9.5, 8.8, 8.2, 7.4];
-  const labels = ['Contractor', 'Chain-Gang Quotas', 'Hardened Wardens', 'Tactical Visor', 'Black-Site Payroll', 'Directorate Syndicate'];
+  const pMax = [5, 5, 5, 4, 4, 3];
+  const intervals = [12, 12, 13, 14, 16, 18];
+  const labels = [
+    'L0 · Auto-9 Contractor',
+    'L1 · Crowbar Inmate (Melee)',
+    'L2 · Crook (Semi-Auto Pistol)',
+    'L3 · Slasher (Combat Knife)',
+    'L4 · Mercenary (AK-47)',
+    'L5 · Elite Mercenary (AS Val)',
+  ];
   return {
-    damage: laserMastery ? 48 : baseDmg[tier],
-    fireRate: laserMastery ? 1 / 0.42 : baseRates[tier],
+    damage: baseDmg[tier],
+    fireRate: baseRates[tier],
     range: ranges[tier],
-    burstCount: laserMastery ? 3 : 1,
-    prisonerCount: pCount[tier],
-    maxPrisoners: pMax[tier],
-    killerCount: kCount[tier],
-    maxKillers: kMax[tier],
+    burstCount: 1,
+    prisonerCount: tier <= 2 ? 1 : 0, // Strictly 1 sequential convict per cycle
+    maxPrisoners: tier <= 2 ? pMax[tier] : 0,
+    killerCount: tier >= 3 ? 1 : 0,
+    maxKillers: tier >= 3 ? pMax[tier] : 0,
     spawnInterval: intervals[tier],
-    hiddenDetection: tier >= 3, // Hidden Detection LVL 3 (matches photo)
-    flyingDetection: tier >= 3,
+    hiddenDetection: tier >= 3,
+    flyingDetection: tier >= 4,
     branchLabel: labels[tier],
   };
 }
 
 // ---------- SONIC SOLDIER (Advanced · 5 Mastered Towers Gate + 5,000 CR · Piercing Slowing Soundwaves & Overcharged Sonic Boom) ----------
 export const SONIC_SOLDIER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Focused Amplifier', cost: 1100, summary: '32 soundwave dmg · stronger 28% slow & wider sonic pierce' },
-  { name: 'Harmonic Optics', cost: 2400, summary: 'Hidden Detection · faster 1.65s CD & stronger Sonic Boom', grantsHidden: true },
-  { name: 'Resonance Capacitor', cost: 4900, summary: 'Charges Overcharge in 3 shots · massive 52% Sonic Boom slow' },
-  { name: 'Sub-Bass Disruptor', cost: 9800, summary: '98 dmg · 60% slow on boom · wide 6.2r shockwave blast' },
-  { name: 'Apex Sonic Core', cost: 19500, summary: '155 dmg · rapid 1.2s CD · Overcharge every 2 shots · 70% slow!' },
+  { name: 'Focused Amplifier', cost: 400, summary: 'Infinite-pierce sonic waves · stronger slow & wider wave' },
+  { name: 'Harmonic Optics', cost: 900, summary: 'Hidden Detection · faster CD & stronger Sonic Boom', grantsHidden: true },
+  { name: 'Resonance Capacitor', cost: 1900, summary: 'Charges Overcharge in 3 shots · massive Sonic Boom slow' },
+  { name: 'Sub-Bass Disruptor', cost: 3800, summary: 'Low DPS, premier control · 60% slow on boom · wide shockwave' },
+  { name: 'Apex Sonic Core', cost: 7500, summary: 'Infinite-pierce control · Overcharge every 2 shots · 70% slow!' },
 ];
 
 export const SONIC_SOLDIER_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -3234,15 +3291,15 @@ export interface SonicSoldierStats {
 
 export function getSonicSoldierStats(topTier: number, _bottomTier = 0): SonicSoldierStats {
   const tier = Math.min(5, Math.max(0, topTier));
-  const damages = [20, 32, 48, 70, 98, 155];
-  const fireRates = [1 / 2.0, 1 / 1.85, 1 / 1.65, 1 / 1.5, 1 / 1.35, 1 / 1.2];
+  const damages = [14, 22, 34, 48, 66, 95]; // Low DPS, premier early-game slow/control
+  const fireRates = [1 / 2.6, 1 / 2.45, 1 / 2.3, 1 / 2.15, 1 / 2.0, 1 / 1.85];
   const ranges = [24.0, 26.0, 28.0, 30.0, 32.5, 35.0];
-  const pierce = [3, 4, 5, 6, 7, 9];
-  const slowMult = [0.78, 0.72, 0.68, 0.64, 0.58, 0.52];
+  const pierce = [999, 999, 999, 999, 999, 999]; // Infinite-pierce sonic waves
+  const slowMult = [0.62, 0.56, 0.52, 0.48, 0.42, 0.36]; // Heavy slow
   const overchargeShots = [4, 4, 3, 3, 3, 2];
-  const boomDmg = [65, 105, 165, 245, 360, 560];
+  const boomDmg = [55, 85, 130, 195, 290, 440];
   const boomRad = [4.0, 4.5, 5.0, 5.6, 6.2, 7.2];
-  const boomSlowMult = [0.55, 0.52, 0.48, 0.45, 0.4, 0.3];
+  const boomSlowMult = [0.48, 0.44, 0.4, 0.36, 0.32, 0.28];
   const labels = ['Sonic Soldier', 'Focused Amplifier', 'Harmonic Optics', 'Resonance Capacitor', 'Sub-Bass Disruptor', 'Apex Sonic Core'];
   return {
     damage: damages[tier],
@@ -3265,11 +3322,11 @@ export function getSonicSoldierStats(topTier: number, _bottomTier = 0): SonicSol
 
 // ---------- MARKSMAN (Project Mire Reward · One-Path Sniper -> Laser Sniper -> Nuclear Sniper) ----------
 export const MARKSMAN_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Thermal Optics', cost: 650, summary: 'Hidden Detection · +Range (29) & stronger sniper rounds', grantsHidden: true },
-  { name: 'High-Velocity Rounds', cost: 1650, summary: 'Armor-Piercing · Pierces 2 targets, 320 DMG & 31 Rng' },
-  { name: 'Laser Sniper', cost: 4400, summary: 'Swaps to Laser Sniper · Instant piercing cyan laser beams (pierce 4, 540 DMG)' },
-  { name: 'Overcharged Laser', cost: 11200, summary: 'High-energy laser splash (3.2r) · 880 DMG, pierce 5, 37 Rng' },
-  { name: 'Nuclear Sniper', cost: 26500, summary: 'Nuclear Bullets · 6.8r blast, 1,850 DMG, heavy Radiation DoT & 22% slow' },
+  { name: 'Thermal Optics', cost: 2100, summary: 'Hidden Detection · +Range (29) & stronger sniper rounds', grantsHidden: true },
+  { name: 'High-Velocity Rounds', cost: 4600, summary: 'Armor-Piercing · Pierces 2 targets, 320 DMG & 31 Rng' },
+  { name: 'Laser Sniper', cost: 9800, summary: 'Swaps to Laser Sniper · Instant piercing cyan laser beams (pierce 4, 540 DMG)' },
+  { name: 'Overcharged Laser', cost: 21000, summary: 'High-energy laser splash (3.2r) · 880 DMG, pierce 5, 37 Rng' },
+  { name: 'Nuclear Sniper', cost: 42000, summary: 'Nuclear Bullets · 6.8r blast, 1,850 DMG, heavy Radiation DoT & 22% slow' },
 ];
 
 export const MARKSMAN_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -3292,7 +3349,26 @@ export interface MarksmanStats {
   branchLabel: string;
 }
 
-export function getMarksmanStats(topTier: number, _bottomTier = 0): MarksmanStats {
+export function getMarksmanStats(topTier: number, _bottomTier = 0, tier6 = false): MarksmanStats {
+  if (tier6) {
+    return {
+      damage: 18500,
+      fireRate: 0.14, // 1 Nuclear Payload round every 7 seconds
+      range: 50,
+      maxAmmo: 1,
+      reloadTime: 7.0,
+      weaponMode: 'nuclear',
+      hiddenDetection: true,
+      flyingDetection: true,
+      pierceCount: 0,
+      armorPiercing: true,
+      splashRadius: 9.5,
+      radDps: 420,
+      radDuration: 7.0,
+      slowMult: 0.65,
+      branchLabel: 'L6 · Nuclear Payload Shot',
+    };
+  }
   const tier = Math.min(5, Math.max(0, topTier));
   const damages = [140, 210, 320, 540, 880, 1850];
   const rates = [0.55, 0.6, 0.65, 0.78, 0.9, 0.85];
@@ -3330,6 +3406,139 @@ export function getMarksmanStats(topTier: number, _bottomTier = 0): MarksmanStat
     radDuration: radDur[tier],
     slowMult: slowMult[tier],
     branchLabel: labels[tier],
+  };
+}
+
+// ---------- VANGUARD MECH (One-Path Heavy Mech · Land · Limit 2 · PlaneDrop) ----------
+export const VANGUARD_MECH_TOP_UPGRADES: UpgradeInfo[] = [
+  { name: 'Reinforced Armor Plating', cost: 7500, summary: 'Heavy chest & shoulder plates · Stronger twin autocannons & bigger mag', deltas: '+18 DMG · +2.0 Rng · +8 Mag' },
+  { name: 'Thermal Visor', cost: 17500, summary: 'Glowing thermal cockpit optics · Unlocks Hidden Detection + faster fire rate', grantsHidden: true, deltas: '+Hidden · +22 DMG · +2.5 Rng' },
+  { name: 'Shoulder Rocket Pod', cost: 36000, summary: 'Mounted missile pod · Splash rockets + Flying enemy engagement', deltas: '+Rockets · +Air · +3.0 Rng' },
+  { name: 'Dual Rotary Miniguns', cost: 72000, summary: 'Replaces twin autocannons with dual rotary miniguns for massive sustained DPS', deltas: '+Miniguns · +4.3 ROF · +50 Mag' },
+  { name: 'Shoulder Rail-Laser Cannon', cost: 135000, summary: 'Heavy piercing shoulder rail-laser + faster rocket salvo cooldown', deltas: '+Rail-Laser · +Pierce 4 · +140 DMG' },
+];
+
+export const VANGUARD_MECH_BOTTOM_UPGRADES: UpgradeInfo[] = [];
+
+export interface VanguardMechStats {
+  damage: number;
+  fireRate: number;
+  range: number;
+  maxAmmo: number;
+  reloadTime: number;
+  hiddenDetection: boolean;
+  flyingDetection: boolean;
+  hasMiniguns: boolean;
+  hasRockets: boolean;
+  rocketCount: number;
+  rocketDamage: number;
+  rocketSplash: number;
+  rocketCooldown: number;
+  hasRailLaser: boolean;
+  railDamage: number;
+  railPierce: number;
+  railCooldown: number;
+  branchLabel: string;
+}
+
+export function getVanguardMechStats(topTier: number, tier6 = false): VanguardMechStats {
+  if (tier6) {
+    return {
+      damage: 78,
+      fireRate: 11.2,
+      range: 31.0,
+      maxAmmo: 140,
+      reloadTime: 1.8,
+      hiddenDetection: true,
+      flyingDetection: true,
+      hasMiniguns: true,
+      hasRockets: true,
+      rocketCount: 4,
+      rocketDamage: 340,
+      rocketSplash: 3.8,
+      rocketCooldown: 3.2,
+      hasRailLaser: true,
+      railDamage: 950,
+      railPierce: 6,
+      railCooldown: 4.0,
+      branchLabel: 'APEX · Titan Overdrive',
+    };
+  }
+  const t = Math.max(0, Math.min(5, topTier));
+  const labels = [
+    'Autocannon Frame',
+    'Reinforced Plating',
+    'Thermal Recon',
+    'Rocket Support',
+    'Rotary Vanguard',
+    'Rail-Laser Titan',
+  ];
+  const damages = [34, 52, 74, 98, 56, 66];
+  const rates = [4.2, 4.6, 5.1, 5.5, 9.2, 10.0];
+  const ranges = [17.5, 19.5, 22.0, 25.0, 26.5, 29.0];
+  const mags = [32, 40, 48, 56, 96, 115];
+  const reloads = [1.85, 1.8, 1.75, 1.7, 2.1, 2.0];
+  return {
+    damage: damages[t],
+    fireRate: rates[t],
+    range: ranges[t],
+    maxAmmo: mags[t],
+    reloadTime: reloads[t],
+    hiddenDetection: t >= 2,
+    flyingDetection: t >= 3,
+    hasMiniguns: t >= 4,
+    hasRockets: t >= 3,
+    rocketCount: t >= 5 ? 2 : 1,
+    rocketDamage: t >= 5 ? 260 : t >= 4 ? 210 : 165,
+    rocketSplash: t >= 5 ? 3.4 : 2.9,
+    rocketCooldown: t >= 5 ? 4.2 : t >= 4 ? 4.8 : 5.5,
+    hasRailLaser: t >= 5,
+    railDamage: t >= 5 ? 520 : 0,
+    railPierce: t >= 5 ? 4 : 0,
+    railCooldown: 5.2,
+    branchLabel: labels[t],
+  };
+}
+
+// ---------- SCOUT (NEW Early-Game Tower · Linear 5-Level Fast Low-Cost Rifleman) ----------
+export const SCOUT_TOP_UPGRADES: UpgradeInfo[] = [
+  { name: 'Light Carbine', cost: 180, summary: 'Faster cyclic fire rate & +2 damage', deltas: '+2 DMG · +0.8 ROF' },
+  { name: 'Binocular Sight', cost: 420, summary: 'Unlocks Hidden Detection & +2.0 range', grantsHidden: true, deltas: '+Hidden · +2.0 Rng' },
+  { name: 'Quick-Reload Rig', cost: 950, summary: 'Bigger 28-round magazine & rapid reload', deltas: '+10 Mag · -0.35s Rld' },
+  { name: 'Marksman Carbine', cost: 2100, summary: 'High-velocity rounds & Flying engagement', deltas: '+8 DMG · +Air' },
+  { name: 'Vanguard Recon Scout', cost: 4500, summary: 'Apex early-game rapid carbine with strong sustained DPS', deltas: '+12 DMG · +1.5 ROF · +3.0 Rng' },
+];
+
+export const SCOUT_BOTTOM_UPGRADES: UpgradeInfo[] = [];
+
+export interface ScoutStats {
+  damage: number;
+  fireRate: number;
+  range: number;
+  maxAmmo: number;
+  reloadTime: number;
+  hiddenDetection: boolean;
+  flyingDetection: boolean;
+  branchLabel: string;
+}
+
+export function getScoutStats(topTier: number): ScoutStats {
+  const t = Math.max(0, Math.min(5, topTier));
+  const damages = [5, 7, 10, 14, 22, 34];
+  const rates = [3.2, 4.0, 4.6, 5.2, 6.2, 7.7];
+  const ranges = [11.5, 12.5, 14.5, 15.5, 17.5, 20.5];
+  const mags = [14, 18, 18, 28, 32, 40];
+  const reloads = [1.45, 1.35, 1.25, 0.9, 0.85, 0.75];
+  const labels = ['Scout', 'Light Carbine', 'Binocular Sight', 'Quick-Reload Rig', 'Marksman Carbine', 'Vanguard Recon Scout'];
+  return {
+    damage: damages[t],
+    fireRate: rates[t],
+    range: ranges[t],
+    maxAmmo: mags[t],
+    reloadTime: reloads[t],
+    hiddenDetection: t >= 2,
+    flyingDetection: t >= 4,
+    branchLabel: labels[t],
   };
 }
 
@@ -4074,9 +4283,9 @@ export function getEngineerStats(top: number, bottom: number, tier6 = false): En
       sentryRocketSplash: 0,
       sentryHidden: false,
       sentryDualBarrels: false,
-      hasRepairDrone: true,
-      healRadius: healRadius[bottom],
-      healPerSec: healPerSec[bottom],
+      hasRepairDrone: false,
+      healRadius: 0,
+      healPerSec: 0,
       hasThermite: true,
       thermiteCooldown: thermCd[bottom],
       thermiteClusterCount: cluster[bottom],
@@ -4365,52 +4574,8 @@ export interface GunboatStats {
   branchLabel: string;
 }
 
-export function getGunboatStats(top: number, bottom: number, tier6 = false): GunboatStats {
-  if (tier6) {
-    return {
-      damage: 112,
-      fireRate: 12.0,
-      range: 21.5,
-      maxAmmo: 120,
-      reloadTime: 1.5,
-      rocketChance: 0.5,
-      rocketDamage: 245,
-      rocketSplash: 5.5,
-      rocketSalvo: 3,
-      isGreekFire: true,
-      burnDps: 130,
-      burnDuration: 6.2,
-      hiddenDetection: true,
-      flyingDetection: true,
-      hasDualWeapons: true,
-      branchLabel: 'APEX · Dreadnought Cruiser',
-    };
-  }
-  // Greek Fire cone & Burn DoT ONLY unlock starting at Tier 3 (0-3 to 0-5)
-  if (bottom >= 3) {
-    const dpsTable = [0, 0, 0, 84, 128, 195];
-    const burnTable = [0, 0, 0, 48, 72, 108];
-    const rangeTable = [12.5, 12.5, 12.5, 12.4, 13.2, 14.2];
-    const durTable = [0, 0, 0, 4.5, 5.2, 6.0];
-    const tankTable = [28, 36, 46, 50, 62, 78];
-    return {
-      damage: dpsTable[bottom] + top * 8,
-      fireRate: 6.5,
-      range: rangeTable[bottom] + top * 0.6,
-      maxAmmo: tankTable[bottom],
-      reloadTime: 2.1,
-      rocketChance: 0,
-      rocketDamage: 0,
-      rocketSplash: 0,
-      rocketSalvo: 0,
-      isGreekFire: true,
-      burnDps: burnTable[bottom] + top * 4,
-      burnDuration: durTable[bottom],
-      hiddenDetection: false,
-      flyingDetection: false,
-      branchLabel: 'Greek Fire Boat',
-    };
-  }
+export function getGunboatStats(top: number, _bottom: number, _tier6 = false): GunboatStats {
+  // Linear waterway patrol vessel — Greek Fire and Hidden Detection removed per Master Rework
 
   // Tiers 0–2 on BOTH paths keep the base machine-gun bullet attack (NO rockets, NO fire AoE)
   const dmgTable = [22, 27, 34, 42, 54, 70];
@@ -4421,28 +4586,39 @@ export function getGunboatStats(top: number, bottom: number, tier6 = false): Gun
   const rDmg = [0, 0, 0, 95, 140, 210];
   const rSplash = [0, 0, 0, 3.8, 4.4, 5.2];
   const rSalvo = [0, 0, 0, 1, 2, 3];
+  const lvl = Math.max(0, Math.min(5, top));
   return {
-    damage: dmgTable[top] + bottom * 8,
-    fireRate: rateTable[top] + bottom * 0.55,
-    range: rangeTable[top] + bottom * 0.6,
-    maxAmmo: magTable[top] + bottom * 8,
+    damage: dmgTable[lvl],
+    fireRate: rateTable[lvl],
+    range: rangeTable[lvl],
+    maxAmmo: magTable[lvl],
     reloadTime: 1.9,
-    rocketChance: rChance[top],
-    rocketDamage: rDmg[top],
-    rocketSplash: rSplash[top],
-    rocketSalvo: rSalvo[top],
+    rocketChance: rChance[lvl],
+    rocketDamage: rDmg[lvl],
+    rocketSplash: rSplash[lvl],
+    rocketSalvo: rSalvo[lvl],
     isGreekFire: false,
     burnDps: 0,
     burnDuration: 0,
     hiddenDetection: false,
     flyingDetection: true,
-    branchLabel: top >= 3 ? 'Assault Craft' : 'Patrol Boat',
+    branchLabel: lvl >= 3 ? 'Assault Craft' : 'Patrol Boat',
   };
+}
+
+export interface BarracksUnitSlotConfig {
+  id: string;
+  label: string;
+  unitType: UnitType;
+  interval: number;
+  maxAlive: number;
+  accent: 'emerald' | 'sky' | 'amber' | 'rose' | 'violet';
+  traits: string[];
 }
 
 export interface BarracksConfig {
   spawnInterval: number;
-  squadUnitType: 'pistoleero' | 'rifleman' | 'nvg';
+  squadUnitType: UnitType;
   squadCount: number;
   maxSquadAlive: number;
   hasRailtroopers: boolean;
@@ -4456,60 +4632,125 @@ export interface BarracksConfig {
   hasFlamethrower: boolean;
   flameInterval: number;
   hiddenDetection: boolean;
+  flyingDetection: boolean;
   branchLabel: string;
+  slots: BarracksUnitSlotConfig[];
 }
 
-export function getBarracksConfig(top: number, bottom: number, tier6 = false): BarracksConfig {
-  if (tier6) {
-    return {
-      spawnInterval: 5.6,
-      squadUnitType: 'nvg',
-      squadCount: 5,
-      maxSquadAlive: 12,
-      hasRailtroopers: true,
-      railInterval: 38.0,
-      railCount: 2,
-      maxRailAlive: 5,
-      hasQuadRocket: true,
-      quadInterval: 15.0,
-      hasShielder: true,
-      shieldInterval: 18.0,
-      hasFlamethrower: true,
-      flameInterval: 17.0,
-      hiddenDetection: true,
-      branchLabel: 'APEX · Taskforce HQ',
-    };
+export function getBarracksConfig(top: number, _bottom = 0, tier6 = false): BarracksConfig {
+  const lvl = tier6 ? 8 : Math.max(0, Math.min(8, top));
+  const smgUnit: UnitType = lvl >= 1 ? 'rusher' : 'gangster';
+  const smgLabel = lvl >= 1 ? 'Rusher (Dual SMG)' : 'Gangster (MAC-10)';
+  const smgInterval = tier6 ? 14.0 : 20.0;
+  const slots: BarracksUnitSlotConfig[] = [
+    {
+      id: 'smg',
+      label: smgLabel,
+      unitType: smgUnit,
+      interval: smgInterval,
+      maxAlive: tier6 ? 3 : 2,
+      accent: 'emerald',
+      traits: ['Hidden', 'Ground'],
+    },
+  ];
+  if (lvl >= 2) {
+    slots.push({
+      id: 'sniper',
+      label: lvl >= 4 ? 'Barrett Ranger' : 'CheyTac Ranger',
+      unitType: lvl >= 4 ? 'barrett_ranger' : 'cheytac_ranger',
+      interval: tier6 ? 19.0 : lvl >= 4 ? 26.0 : 28.0,
+      maxAlive: tier6 ? 2 : 1,
+      accent: 'sky',
+      traits: ['Air', 'Ground', 'Long Range'],
+    });
   }
-  const intervalByBottom = [12.0, 9.5, 7.5, 7.2, 7.0, 6.8];
-  const squadUnitType: 'pistoleero' | 'rifleman' | 'nvg' =
-    top >= 4 ? 'nvg' : top >= 2 ? 'rifleman' : 'pistoleero';
-  const squadCount = top >= 3 ? 4 : top >= 1 ? 2 : 1;
+  if (lvl >= 3) {
+    slots.push({
+      id: 'apc',
+      label: lvl >= 4 ? 'Improved APC' : 'APC Carrier',
+      unitType: lvl >= 4 ? 'improved_apc' : 'apc',
+      interval: tier6 ? 22.0 : lvl >= 4 ? 30.0 : 34.0,
+      maxAlive: tier6 ? 2 : 1,
+      accent: 'amber',
+      traits: ['Armor', 'Turret', 'Ground'],
+    });
+  }
+  if (lvl >= 4) {
+    slots.push({
+      id: 'jet',
+      label: lvl >= 5 ? 'Laser Jet Trooper' : 'Jet Trooper',
+      unitType: lvl >= 5 ? 'laser_jet_trooper' : 'jet_trooper',
+      interval: tier6 ? 20.0 : lvl >= 5 ? 28.0 : 32.0,
+      maxAlive: tier6 ? 2 : 1,
+      accent: 'violet',
+      traits: lvl >= 5 ? ['Flying', 'Laser', 'Stop-Fire'] : ['Flying', 'Air', 'Ground'],
+    });
+  }
+  if (lvl >= 6) {
+    slots.push({
+      id: 'flamer',
+      label: 'Flamethrower',
+      unitType: 'flamethrower',
+      interval: tier6 ? 21.0 : 28.0,
+      maxAlive: 1,
+      accent: 'rose',
+      traits: ['Burn DoT', 'Death Blast'],
+    });
+  }
+  if (lvl >= 7) {
+    slots.push({
+      id: 'juggernaut',
+      label: 'Juggernaut',
+      unitType: 'juggernaut',
+      interval: tier6 ? 28.0 : 40.0,
+      maxAlive: 1,
+      accent: 'amber',
+      traits: ['Minigun', 'High HP', 'Hidden'],
+    });
+  }
+  if (lvl >= 8) {
+    slots.push({
+      id: 'javelin',
+      label: 'Javelin Rocketeer',
+      unitType: 'javelin',
+      interval: tier6 ? 26.0 : 38.0,
+      maxAlive: 1,
+      accent: 'rose',
+      traits: ['Rocket', 'Tight AoE', 'Path'],
+    });
+  }
 
-  let branchLabel = 'Garrison';
-  if (top >= 5) branchLabel = 'Rail Command';
-  else if (top >= 4) branchLabel = 'NVG Squad';
-  else if (bottom >= 5) branchLabel = 'Heavy Support';
-  else if (bottom >= 4) branchLabel = 'Riot Support';
-  else if (bottom >= 3) branchLabel = 'Rocket Squad';
-  else if (top >= 2) branchLabel = 'Burst Infantry';
+  const branchLabels = [
+    'Gangster Outpost',
+    'Rusher Barracks',
+    'Ranger Garrison',
+    'Mechanized Depot',
+    'Airborne Command',
+    'Laser Wing',
+    'Pyro Detachment',
+    'Heavy Bastion',
+    'Javelin Battery',
+  ];
 
   return {
-    spawnInterval: intervalByBottom[bottom],
-    squadUnitType,
-    squadCount,
-    maxSquadAlive: 8,
-    hasRailtroopers: top >= 5,
+    spawnInterval: smgInterval,
+    squadUnitType: smgUnit,
+    squadCount: 1, // Strict single-spawn rule per slot
+    maxSquadAlive: slots.reduce((s, slot) => s + slot.maxAlive, 0),
+    hasRailtroopers: false,
     railInterval: 60.0,
-    railCount: 2,
-    maxRailAlive: 4,
-    hasQuadRocket: bottom >= 3,
+    railCount: 0,
+    maxRailAlive: 0,
+    hasQuadRocket: false,
     quadInterval: 22.0,
-    hasShielder: bottom >= 4,
+    hasShielder: false,
     shieldInterval: 25.0,
-    hasFlamethrower: bottom >= 5,
-    flameInterval: 24.0,
-    hiddenDetection: top >= 4,
-    branchLabel,
+    hasFlamethrower: lvl >= 6,
+    flameInterval: tier6 ? 21.0 : 28.0,
+    hiddenDetection: true,
+    flyingDetection: lvl >= 2,
+    branchLabel: tier6 ? 'APEX · Taskforce HQ' : branchLabels[lvl],
+    slots,
   };
 }
 
@@ -4537,6 +4778,11 @@ export interface UnitStats {
   shotgunPellets?: number;
   swapRange?: number; // Dual-weapon AI distance threshold (Specialist)
   isTank?: boolean;
+  isFlying?: boolean;
+  stopToFire?: boolean;
+  damageKind?: 'bullet' | 'laser' | 'rocket' | 'flame' | 'rail';
+  deathBlastRadius?: number;
+  deathBlastDamage?: number;
   coaxDamage?: number;
   coaxCooldown?: number;
   scale: number;
@@ -4653,6 +4899,8 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
     flyingDetection: false,
     burnDps: 42,
     burnDuration: 4.0,
+    deathBlastRadius: 3.8,
+    deathBlastDamage: 240,
     scale: 1.15,
   },
   pmc_conscript: {
@@ -5095,36 +5343,199 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
     flyingDetection: true,
     scale: 1.28,
   },
+  gangster: {
+    type: 'gangster',
+    hp: 85,
+    speed: 3.25,
+    range: 8.5,
+    damage: 11,
+    burstCount: 3,
+    burstDelay: 0.085,
+    cooldown: 0.72,
+    maxAmmo: 18,
+    reloadTime: 1.35,
+    hiddenDetection: true,
+    flyingDetection: false,
+    scale: 1.0,
+  },
+  rusher: {
+    type: 'rusher',
+    hp: 135,
+    speed: 3.85,
+    range: 9.2,
+    damage: 15,
+    burstCount: 4,
+    burstDelay: 0.065,
+    cooldown: 0.6,
+    maxAmmo: 28,
+    reloadTime: 1.25,
+    hiddenDetection: true,
+    flyingDetection: false,
+    scale: 1.02,
+  },
+  cheytac_ranger: {
+    type: 'cheytac_ranger',
+    hp: 130,
+    speed: 2.35,
+    range: 24.5,
+    damage: 135,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 1.75,
+    maxAmmo: 5,
+    reloadTime: 2.25,
+    hiddenDetection: true,
+    flyingDetection: true,
+    lockOnTime: 0.5,
+    scale: 1.04,
+  },
+  barrett_ranger: {
+    type: 'barrett_ranger',
+    hp: 185,
+    speed: 2.25,
+    range: 28.0,
+    damage: 255,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 1.6,
+    maxAmmo: 6,
+    reloadTime: 2.15,
+    hiddenDetection: true,
+    flyingDetection: true,
+    lockOnTime: 0.5,
+    scale: 1.08,
+  },
+  apc: {
+    type: 'apc',
+    hp: 620,
+    speed: 2.5,
+    range: 14.5,
+    damage: 28,
+    burstCount: 2,
+    burstDelay: 0.1,
+    cooldown: 0.68,
+    maxAmmo: 24,
+    reloadTime: 1.7,
+    hiddenDetection: false,
+    flyingDetection: true,
+    collisionResistDivisor: 16,
+    isTank: true,
+    scale: 1.08,
+  },
+  improved_apc: {
+    type: 'improved_apc',
+    hp: 960,
+    speed: 2.65,
+    range: 17.5,
+    damage: 42,
+    burstCount: 3,
+    burstDelay: 0.085,
+    cooldown: 0.58,
+    maxAmmo: 36,
+    reloadTime: 1.55,
+    hiddenDetection: true,
+    flyingDetection: true,
+    collisionResistDivisor: 24,
+    isTank: true,
+    scale: 1.15,
+  },
+  jet_trooper: {
+    type: 'jet_trooper',
+    hp: 210,
+    speed: 3.65,
+    range: 14.0,
+    damage: 22,
+    burstCount: 3,
+    burstDelay: 0.075,
+    cooldown: 0.62,
+    maxAmmo: 24,
+    reloadTime: 1.4,
+    hiddenDetection: true,
+    flyingDetection: true,
+    isFlying: true,
+    scale: 1.05,
+  },
+  laser_jet_trooper: {
+    type: 'laser_jet_trooper',
+    hp: 270,
+    speed: 3.85,
+    range: 16.5,
+    damage: 44,
+    burstCount: 2,
+    burstDelay: 0.09,
+    cooldown: 0.52,
+    maxAmmo: 20,
+    reloadTime: 1.35,
+    hiddenDetection: true,
+    flyingDetection: true,
+    isFlying: true,
+    stopToFire: true,
+    damageKind: 'laser',
+    scale: 1.08,
+  },
+  juggernaut: {
+    type: 'juggernaut',
+    hp: 1180,
+    speed: 1.45,
+    range: 20.5,
+    damage: 28,
+    burstCount: 4,
+    burstDelay: 0.055,
+    cooldown: 0.22,
+    maxAmmo: 100,
+    reloadTime: 2.6,
+    hiddenDetection: true,
+    flyingDetection: true,
+    collisionResistDivisor: 28,
+    scale: 1.28,
+  },
+  javelin: {
+    type: 'javelin',
+    hp: 340,
+    speed: 1.7,
+    range: 24.0,
+    damage: 540,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 2.8,
+    maxAmmo: 2,
+    reloadTime: 3.1,
+    hiddenDetection: true,
+    flyingDetection: true,
+    damageKind: 'rocket',
+    rocketSplash: 1.65,
+    lockOnTime: 0.5,
+    scale: 1.15,
+  },
 };
 
 export const FIRST_RESPONDERS_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Beat Patrol', cost: 450, summary: 'Deploys slow Police Officers with kevlar & air-capable pistols' },
-  { name: 'Riot Responders', cost: 1100, summary: 'Adds Riot Shielders with 25% collision resist (takes Enemy HP ÷ 4 on collision)' },
-  { name: 'Patrol Support Unit', cost: 2200, summary: 'Unlocks mid-map Police Car on roads (plus Patrol Boat on water maps)' },
-  { name: 'SWAT Breach Team', cost: 5800, summary: 'Deploys armored SWAT Operatives with Air & Hidden detection' },
-  { name: 'Military Task Force', cost: 12500, summary: 'Max Police/Riot/SWAT + deploys 2 Military Troopers (max 4) & heavy fire support' },
+  { name: 'Beat Patrol', cost: 700, summary: 'Linear · Patrol Officer (Pistol/Shotgun) · 14s · Max 4 · Sequential 1/cycle' },
+  { name: 'Field Medic', cost: 1600, summary: 'Linear · Adds Combat Medic · 16s · Max 2 (heals friendly units & towers)' },
+  { name: 'Marine Patrol Boat', cost: 3500, summary: 'Linear · Adds Marine Patrol Boat (water tiles ONLY) · 25s · Max 2' },
+  { name: 'SWAT Tactical Unit', cost: 7800, summary: 'Linear · Adds SWAT / Heavy Tactical Unit · 24s · Max 2 · Air + Hidden', grantsHidden: true },
+  { name: 'Federal Emergency Command', cost: 16500, summary: 'Linear · Boosted Medic, Patrol Officer, SWAT & water-only Marine Patrol Boat', grantsHidden: true },
 ];
 
-export const FIRST_RESPONDERS_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Field EMT', cost: 420, summary: 'Combat Medic heals damaged units & towers (Lvl 1 submerged rescue passive)' },
-  { name: 'Trauma Laser', cost: 1050, summary: 'Stronger healing laser beams & faster medic response' },
-  { name: 'Ambulance Support', cost: 2150, summary: 'Unlocks Ambulance on roads (plus Rescue Boat on water maps) to heal & stabilize' },
-  { name: 'Cryo-Stabilizers', cost: 5600, summary: '2× laser heal output + double submerged flood rescue payout' },
-  { name: 'Phoenix Protocol', cost: 12200, summary: 'Max Combat Medics & Ambulance — revives fallen units & towers ONCE!' },
-];
+export const FIRST_RESPONDERS_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export interface FirstRespondersStats {
   policeCount: number;
   maxPolice: number;
+  policeInterval?: number;
   riotCount: number;
   maxRiot: number;
   swatCount: number;
   maxSwat: number;
+  swatInterval?: number;
   militaryCount: number;
   maxMilitary: number;
   medicCount: number;
   maxMedic: number;
+  medicInterval?: number;
   hasBoat: boolean;
+  boatInterval?: number;
+  maxBoats?: number;
   boatHealerMode: boolean;
   boatDamageMult: number;
   healPerPulse: number;
@@ -5138,54 +5549,44 @@ export interface FirstRespondersStats {
   branchLabel: string;
 }
 
-export function getFirstRespondersStats(topTier: number, bottomTier: number): FirstRespondersStats {
+export function getFirstRespondersStats(topTier: number, _bottomTier = 0): FirstRespondersStats {
   const top = Math.min(5, Math.max(0, topTier));
-  const bot = Math.min(5, Math.max(0, bottomTier));
-  const policeCounts = [2, 3, 3, 3, 4, 4];
-  const maxPoliceArr = [4, 6, 6, 6, 8, 8];
-  const riotCounts = [0, 0, 2, 2, 2, 3];
-  const maxRiotArr = [0, 0, 3, 4, 4, 6];
-  const swatCounts = [0, 0, 0, 0, 1, 2];
-  const maxSwatArr = [0, 0, 0, 0, 2, 4];
-  const militaryCounts = [0, 0, 0, 0, 0, 2];
-  const maxMilitaryArr = [0, 0, 0, 0, 0, 4];
-  const medicCounts = [0, 1, 1, 2, 2, 3];
-  const maxMedicArr = [0, 2, 3, 4, 5, 6];
-  const hasBoat = top >= 3 || bot >= 3; // Unlocks Police Car / Ambulance (and Boat on water maps) at tier 3 on either path
-  const boatHealerMode = bot >= 1;
-  const healPerPulse = bot === 0 ? 0 : [0, 22, 40, 62, 105, 165][bot];
-  const healInterval = bot === 0 ? 3.5 : [3.5, 2.8, 2.3, 1.9, 1.5, 1.2][bot];
-  const spawnInterval =
-    top > 0
-      ? [11.5, 10.2, 9.4, 8.8, 8.2, 7.2][top]
-      : [11.5, 10.4, 9.2, 8.6, 8.0, 7.0][bot];
-  const branchLabel =
-    top > 0
-      ? ['First Responders', 'Beat Patrol', 'Riot Responders', 'Patrol Support Unit', 'SWAT Breach Team', 'Military Task Force'][top]
-      : ['First Responders', 'Field EMT', 'Trauma Laser', 'Ambulance Support', 'Cryo-Stabilizers', 'Phoenix Protocol'][bot];
+  const labels = [
+    'L0 · Emergency Desk',
+    'L1 · Beat Patrol',
+    'L2 · Field Medic',
+    'L3 · Marine Patrol Boat',
+    'L4 · SWAT Tactical Unit',
+    'L5 · Federal Command',
+  ];
   return {
-    policeCount: policeCounts[top],
-    maxPolice: maxPoliceArr[top],
-    riotCount: riotCounts[top],
-    maxRiot: maxRiotArr[top],
-    swatCount: swatCounts[top],
-    maxSwat: maxSwatArr[top],
-    militaryCount: militaryCounts[top],
-    maxMilitary: maxMilitaryArr[top],
-    medicCount: medicCounts[bot],
-    maxMedic: maxMedicArr[bot],
-    hasBoat,
-    boatHealerMode,
-    boatDamageMult: top > 0 ? [1.0, 1.2, 1.4, 1.85, 2.25, 3.0][top] : 1.0,
-    healPerPulse,
-    healInterval,
-    hasRevive: bot >= 5,
-    rescueValuePerUnit: bot >= 4 ? 240 : bot >= 2 ? 180 : 120,
-    spawnInterval,
-    range: 22 + Math.max(top, bot) * 2.0,
+    policeCount: 1, // Strictly 1 sequential unit per cycle
+    maxPolice: 4,
+    policeInterval: 14,
+    riotCount: 0,
+    maxRiot: 0,
+    swatCount: top >= 4 ? 1 : 0,
+    maxSwat: top >= 4 ? 2 : 0,
+    swatInterval: 24,
+    militaryCount: 0,
+    maxMilitary: 0,
+    medicCount: top >= 2 ? 1 : 0,
+    maxMedic: top >= 2 ? 2 : 0,
+    medicInterval: 16,
+    hasBoat: top >= 3,
+    boatInterval: 25,
+    maxBoats: top >= 3 ? 2 : 0,
+    boatHealerMode: top >= 3,
+    boatDamageMult: [1.0, 1.15, 1.3, 1.65, 2.0, 2.5][top],
+    healPerPulse: [0, 0, 38, 56, 85, 130][top],
+    healInterval: top >= 5 ? 1.5 : 2.2,
+    hasRevive: top >= 5,
+    rescueValuePerUnit: top >= 4 ? 240 : top >= 2 ? 180 : 120,
+    spawnInterval: 14,
+    range: 22 + top * 2.0,
     hiddenDetection: top >= 4,
     flyingDetection: true,
-    branchLabel,
+    branchLabel: labels[top],
   };
 }
 

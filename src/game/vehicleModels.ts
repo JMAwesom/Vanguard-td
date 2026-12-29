@@ -1082,3 +1082,100 @@ export function createMedicBagGroup(): THREE.Group {
   addRedCross(g, -0.155, -0.08, 0.18, 'x', 0.24);
   return g;
 }
+
+/**
+ * 6x6 Armored Personnel Carrier for the reworked Barracks (Lvl 3 APC / Lvl 4 Improved APC).
+ */
+export function createBarracksAPCModel(improved = false): R6Rig {
+  const rootPivot = new THREE.Group();
+  const hullMat = vMat(improved ? 0x2f3b32 : 0x4b5c42, 0.72, 0.22);
+  const armorMat = vMat(improved ? 0x4a5562 : 0x3a4635, 0.62, 0.34);
+  const darkMetal = vMat(0x1f252b, 0.45, 0.62);
+  const tireMat = vMat(0x181b1f, 0.88, 0.1);
+  const rimMat = vMat(improved ? 0x64748b : 0x525d4c, 0.5, 0.45);
+  const visorMat = vMat(improved ? 0x38bdf8 : 0xfbbf24, 0.2, 0.3, improved ? 0x0ea5e9 : 0xd97706, 1.3);
+
+  const w = improved ? 1.56 : 1.42;
+  const h = improved ? 0.82 : 0.72;
+  const d = improved ? 2.55 : 2.3;
+
+  // Main armored chassis + sloped glacis plate
+  addBox(rootPivot, w, h, d, 0, 0.72, 0, hullMat);
+  const glacis = addBox(rootPivot, w * 0.94, 0.46, 0.55, 0, 0.68, d * 0.5 + 0.12, armorMat);
+  glacis.rotation.x = 0.45;
+  // Side skirts & improved reactive armor blocks
+  addBox(rootPivot, 0.12, 0.38, d * 0.96, w * 0.52, 0.58, 0, armorMat);
+  addBox(rootPivot, 0.12, 0.38, d * 0.96, -w * 0.52, 0.58, 0, armorMat);
+  if (improved) {
+    for (const z of [-0.75, -0.15, 0.45]) {
+      addBox(rootPivot, 0.16, 0.26, 0.48, w * 0.58, 0.74, z, darkMetal);
+      addBox(rootPivot, 0.16, 0.26, 0.48, -w * 0.58, 0.74, z, darkMetal);
+    }
+    // Front bullbar & headlights
+    addBox(rootPivot, w * 0.92, 0.16, 0.16, 0, 0.52, d * 0.5 + 0.38, darkMetal);
+  }
+  // Driver armored viewport
+  addBox(rootPivot, 0.76, 0.16, 0.1, 0, 0.95, d * 0.5 - 0.02, visorMat, false);
+  // Roof hatch + rear ramp detail
+  addBox(rootPivot, 0.65, 0.1, 0.65, 0, 1.15, -0.55, armorMat);
+  addBox(rootPivot, 0.92, 0.58, 0.1, 0, 0.7, -d * 0.5 - 0.04, darkMetal);
+  // 6x6 wheels
+  const wheels: THREE.Object3D[] = [];
+  for (const sx of [-w * 0.52, w * 0.52]) {
+    for (const sz of [-0.78, 0, 0.78]) {
+      wheels.push(makeWheel(rootPivot, sx, 0.36, sz, 0.36, 0.24, tireMat, rimMat));
+    }
+  }
+  // Rotating turret on roof
+  const turretPivot = new THREE.Group();
+  turretPivot.position.set(0, 1.16, 0.12);
+  addBox(turretPivot, improved ? 0.96 : 0.8, improved ? 0.42 : 0.34, improved ? 1.05 : 0.88, 0, 0.2, 0, armorMat);
+  if (improved) {
+    // Thermal optic pod + side smoke dischargers
+    addBox(turretPivot, 0.26, 0.22, 0.28, -0.34, 0.48, 0.2, darkMetal);
+    addBox(turretPivot, 0.18, 0.12, 0.08, -0.34, 0.48, 0.35, visorMat, false);
+    addBox(turretPivot, 0.22, 0.16, 0.42, 0.54, 0.26, 0.05, darkMetal);
+  }
+  const weaponPivot = new THREE.Group();
+  weaponPivot.position.set(0, 0.22, 0.36);
+  if (improved) {
+    // Twin autocannon barrels
+    const bL = new THREE.Mesh(vCyl(0.05, 0.058, 1.25, 8), darkMetal);
+    bL.rotation.x = Math.PI / 2;
+    bL.position.set(-0.1, 0, 0.56);
+    const bR = new THREE.Mesh(vCyl(0.05, 0.058, 1.25, 8), darkMetal);
+    bR.rotation.x = Math.PI / 2;
+    bR.position.set(0.1, 0, 0.56);
+    weaponPivot.add(bL, bR);
+  } else {
+    const barrel = new THREE.Mesh(vCyl(0.06, 0.072, 1.08, 8), darkMetal);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0, 0.48);
+    weaponPivot.add(barrel);
+  }
+  const muzzlePoint = new THREE.Object3D();
+  muzzlePoint.position.set(0, 0, improved ? 1.24 : 1.06);
+  const muzzleFlash = makeFlash(improved ? 0x38bdf8 : 0xfde047, improved ? 0.34 : 0.28);
+  muzzleFlash.position.copy(muzzlePoint.position);
+  weaponPivot.add(muzzlePoint, muzzleFlash);
+  turretPivot.add(weaponPivot);
+  rootPivot.add(turretPivot);
+
+  return {
+    rootPivot,
+    torsoPivot: turretPivot,
+    headPivot: turretPivot,
+    leftArmPivot: dummyPivot(),
+    rightArmPivot: dummyPivot(),
+    leftLegPivot: dummyPivot(),
+    rightLegPivot: dummyPivot(),
+    weaponPivot,
+    muzzlePoint,
+    muzzleFlash,
+    weaponKind: 'none',
+    isTank: true,
+    turretPivot,
+    wheels,
+  };
+}
+

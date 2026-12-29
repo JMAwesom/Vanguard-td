@@ -39,7 +39,8 @@ export function applyTowerMotion(
   rig: Pick<R6Rig, 'headPivot' | 'torsoPivot'> | undefined,
   time: number,
   dt: number,
-  lowQuality = false
+  lowQuality = false,
+  skipGroupBreathe = false
 ): void {
   // Recoil is set instantly by the weapon; follow quickly on kick, settle slower on recovery.
   const targetKick = t.recoil;
@@ -58,7 +59,7 @@ export function applyTowerMotion(
 
   const squash = kick * (KICK[t.type] ?? 0);
   const breathe = !lowQuality && CREWED.has(t.type) ? Math.sin(time * 2.0 + t.id * 1.73) * 0.012 : 0;
-  const groupBreathe = rig ? 0 : breathe;
+  const groupBreathe = rig || skipGroupBreathe ? 0 : breathe;
   t.group.scale.set(
     1 + squash * 0.5 - groupBreathe * 0.4 + popScale * 0.6,
     1 - squash + groupBreathe + popScale,
