@@ -86,7 +86,7 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 md:p-6">
+    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 md:p-6">
       <div className="fob-panel relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden border border-[#9a8458]">
         <div className="fob-hazard-muted h-1.5 w-full shrink-0" />
 

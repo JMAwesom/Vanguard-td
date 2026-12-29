@@ -142,6 +142,17 @@ import {
 } from './hybridAnim';
 import { buildMap, BuiltMap } from './maps';
 import { buildThroneRoomScene, ThroneRoomScene } from './throneScene';
+import { buildCommandLobbyScene, CommandLobbyScene, LobbyActivePrompt, LobbyStationId } from './commandLobbyScene';
+import {
+  CAMPAIGN_OPERATIONS,
+  CampaignMapNode,
+  CampaignThemeOverride,
+  getForgeBlueprintProgress,
+  isAllFrontsCleared,
+  isCampaignNodeUnlocked,
+  isSandboxUnlocked,
+} from './campaign';
+import { buildCampaignFx, CampaignFx } from './campaignFx';
 import { buildForgeFactoryScene, ForgeFactoryScene } from './forgeScene';
 import { BountyBackdrop, createBountyBackdrop } from './bountyScene';
 import {
@@ -267,6 +278,7 @@ import {
   getChallengeLoadoutStatus,
   resetProfile as wipeStoredProfile,
   saveProfile,
+  getLevelFromXp,
 } from './profile';
 
 interface TowerEntity {
@@ -934,7 +946,18 @@ export class VanguardEngine {
 
   // Game state
   private phase: GamePhase = 'title';
-  private lobbyBackdrop: 'map' | 'throne' | 'forge' | 'bounty' = 'map';
+  private lobbyBackdrop: 'map' | 'throne' | 'forge' | 'bounty' | 'command' = 'map';
+  private commandLobby: CommandLobbyScene | null = null;
+  private commandClock = 0;
+  private lobbyInputPaused = false;
+  private lobbyPointer: { x: number; y: number; moved: boolean; button: number } | null = null;
+  private lobbyPromptCb: ((p: LobbyActivePrompt | null) => void) | null = null;
+  private lobbyStationCb: ((id: LobbyStationId) => void) | null = null;
+  private lobbyBlueprint: 'cobalt_9' | 'headhunter' | 'vanguard_mech' = 'cobalt_9';
+  private activeCampaignNode: CampaignMapNode | null = null;
+  private campaignFx: CampaignFx | null = null;
+  private campaignRestore: { mesh: THREE.Mesh; material: THREE.Material | THREE.Material[]; clone: THREE.Material }[] = [];
+  private campaignSunColor: THREE.Color | null = null;
   private throneRoom: ThroneRoomScene | null = null;
   private forgeFactory: ForgeFactoryScene | null = null;
   private bountyBackdrop: BountyBackdrop | null = null;
@@ -1525,6 +1548,10 @@ export class VanguardEngine {
 
   private handleWheel = (e: WheelEvent) => {
     e.preventDefault();
+    if (this.isCommandLobbyActive()) {
+      if (!this.lobbyInputPaused) this.commandLobby?.addCameraZoom(e.deltaY * 0.01);
+      return;
+    }
     this.camDistGoal = THREE.MathUtils.clamp(this.camDistGoal + e.deltaY * 0.03, 18, 72);
   };
 
@@ -1608,6 +1635,18 @@ export class VanguardEngine {
   }
 
   private handlePointerMove = (e: PointerEvent) => {
+    if (this.lobbyPointer) {
+      const lp = this.lobbyPointer;
+      const dx = e.clientX - lp.x;
+      const dy = e.clientY - lp.y;
+      if (!lp.moved && Math.abs(dx) + Math.abs(dy) > 5) lp.moved = true;
+      if (lp.moved && this.commandLobby && !this.lobbyInputPaused) {
+        this.commandLobby.addCameraOrbit(-dx * 0.006, dy * 0.004);
+        lp.x = e.clientX;
+        lp.y = e.clientY;
+      }
+      return;
+    }
     if (this.isRightDragging) {
       const dx = e.clientX - this.lastDragX;
       const dy = e.clientY - this.lastDragY;
@@ -1671,6 +1710,12 @@ export class VanguardEngine {
 
   private handlePointerDown = (e: PointerEvent) => {
     this.audio.unlock();
+    if (this.isCommandLobbyActive()) {
+      if (e.button === 0 || e.button === 2) {
+        this.lobbyPointer = { x: e.clientX, y: e.clientY, moved: false, button: e.button };
+      }
+      return;
+    }
     if (e.button === 2) {
       if (this.airstrikeTargeting) {
         this.airstrikeTargeting = false;
@@ -1740,6 +1785,17 @@ export class VanguardEngine {
   };
 
   private handlePointerUp = (e: PointerEvent) => {
+    if (this.lobbyPointer) {
+      const lp = this.lobbyPointer;
+      this.lobbyPointer = null;
+      if (!lp.moved && lp.button === 0 && this.commandLobby && this.isCommandLobbyActive() && !this.lobbyInputPaused) {
+        this.updateNdc(e);
+        this.raycaster.setFromCamera(this.ndc, this.camera);
+        const hit = this.commandLobby.handlePointerClickWorld(this.raycaster);
+        if (hit) this.lobbyStationCb?.(hit);
+      }
+      return;
+    }
     if (e.button === 2) this.isRightDragging = false;
     if (e.button === 0) this.ac130Firing = false;
   };
@@ -3294,9 +3350,11 @@ export class VanguardEngine {
     this.enqueueWave(this.wave + 1, this.waveActive ? this.waveClock : 0);
   }
 
-  public setLobbyBackdrop(mode: 'map' | 'throne' | 'forge' | 'bounty') {
+  public setLobbyBackdrop(mode: 'map' | 'throne' | 'forge' | 'bounty' | 'command') {
     if (this.lobbyBackdrop === mode) return;
     this.lobbyBackdrop = mode;
+    if (mode === 'command' && this.phase === 'title') this.audio.startBaseAmbience();
+    else this.audio.stopBaseAmbience();
     if (mode === 'throne' && this.phase === 'title') {
       if (!this.throneRoom) {
         this.throneRoom = buildThroneRoomScene();
@@ -3309,6 +3367,7 @@ export class VanguardEngine {
       this.sunLight.visible = false;
       this.rimLight.visible = false;
       this.throneRoom.group.visible = true;
+      if (this.commandLobby) this.commandLobby.group.visible = false;
       this.scene.background = new THREE.Color(0x0c0812);
       this.scene.fog = new THREE.FogExp2(0x130c1d, 0.024);
     } else if (mode === 'forge' && this.phase === 'title') {
@@ -3318,6 +3377,7 @@ export class VanguardEngine {
         this.mountForgeShowcaseModel(this.forgeShowcaseType);
       }
       if (this.throneRoom) this.throneRoom.group.visible = false;
+      if (this.commandLobby) this.commandLobby.group.visible = false;
       if (this.bountyBackdrop) this.bountyBackdrop.group.visible = false;
       this.builtMap.group.visible = false;
       this.hemiLight.visible = false;
@@ -3332,6 +3392,7 @@ export class VanguardEngine {
         this.scene.add(this.bountyBackdrop.group);
       }
       if (this.throneRoom) this.throneRoom.group.visible = false;
+      if (this.commandLobby) this.commandLobby.group.visible = false;
       if (this.forgeFactory) this.forgeFactory.group.visible = false;
       this.builtMap.group.visible = false;
       this.hemiLight.visible = false;
@@ -3340,8 +3401,29 @@ export class VanguardEngine {
       this.bountyBackdrop.group.visible = true;
       this.scene.background = new THREE.Color(0x2d1812);
       this.scene.fog = new THREE.FogExp2(0x4a2618, 0.02);
+    } else if (mode === 'command' && this.phase === 'title') {
+      if (!this.commandLobby) {
+        this.commandLobby = buildCommandLobbyScene({
+          onFootstep: () => this.audio.playLobbyFootstep(this.keysPressed.has('ShiftLeft') || this.keysPressed.has('ShiftRight')),
+          onPromptChange: (p) => this.lobbyPromptCb?.(p),
+        });
+        this.commandLobby.setKeys(this.keysPressed);
+        this.scene.add(this.commandLobby.group);
+      }
+      if (this.throneRoom) this.throneRoom.group.visible = false;
+      if (this.forgeFactory) this.forgeFactory.group.visible = false;
+      if (this.bountyBackdrop) this.bountyBackdrop.group.visible = false;
+      this.builtMap.group.visible = false;
+      this.hemiLight.visible = false;
+      this.sunLight.visible = false;
+      this.rimLight.visible = false;
+      this.commandLobby.group.visible = true;
+      this.scene.background = new THREE.Color(0x9fb8cc);
+      this.scene.fog = new THREE.FogExp2(0xa9bfd0, 0.0075);
+      this.syncCommandLobbyProfile();
     } else {
       if (this.throneRoom) this.throneRoom.group.visible = false;
+      if (this.commandLobby) this.commandLobby.group.visible = false;
       if (this.forgeFactory) this.forgeFactory.group.visible = false;
       if (this.bountyBackdrop) this.bountyBackdrop.group.visible = false;
       this.builtMap.group.visible = true;
@@ -3375,6 +3457,168 @@ export class VanguardEngine {
     if (this.forgeFactory) {
       this.mountForgeShowcaseModel(type);
     }
+  }
+
+  // ── Walkable command lobby + Global Campaign ──────────────────────────────
+
+  public setLobbyListeners(opts: {
+    onPrompt?: (p: LobbyActivePrompt | null) => void;
+    onStation?: (id: LobbyStationId) => void;
+  }) {
+    this.lobbyPromptCb = opts.onPrompt ?? null;
+    this.lobbyStationCb = opts.onStation ?? null;
+  }
+
+  /** While a menu/modal is open the Commander stands still and key presses are ignored by the lobby. */
+  public setLobbyInputPaused(paused: boolean) {
+    this.lobbyInputPaused = paused;
+    if (paused) this.keysPressed.clear();
+  }
+
+  public setLobbyBlueprint(target: 'cobalt_9' | 'headhunter' | 'vanguard_mech') {
+    if (this.lobbyBlueprint === target) return;
+    this.lobbyBlueprint = target;
+    this.syncCommandLobbyProfile();
+  }
+
+  public focusLobbyStation(id: LobbyStationId | null) {
+    this.commandLobby?.focusStation(id);
+  }
+
+  public resetLobbyCommander() {
+    this.commandLobby?.resetCommander();
+  }
+
+  /** Push level / loadout / blueprint progress into the 3D lobby (locks, turntables, forge pedestal). */
+  public syncCommandLobbyProfile() {
+    if (!this.commandLobby) return;
+    const p = this.profile;
+    this.commandLobby.syncProfileState({
+      accountLevel: getLevelFromXp(p.xp).level,
+      equippedTowers: p.equippedTowers,
+      activeBlueprint: this.lobbyBlueprint,
+      blueprintProgress: getForgeBlueprintProgress(
+        p.materials as Parameters<typeof getForgeBlueprintProgress>[0],
+        p.unlockedTowers,
+        this.lobbyBlueprint
+      ),
+      createTowerPreview: (type) => {
+        try {
+          return this.createTowerPreviewRoot(type);
+        } catch {
+          return null;
+        }
+      },
+    });
+  }
+
+  private isCommandLobbyActive() {
+    return this.phase === 'title' && this.lobbyBackdrop === 'command' && !!this.commandLobby;
+  }
+
+  /** Launch a campaign map node (or a sandbox run on its map). Returns false if gated. */
+  public startCampaignNode(node: CampaignMapNode, isSandbox = false): boolean {
+    if (this.profile.equippedTowers.length === 0) return false;
+    const level = getLevelFromXp(this.profile.xp).level;
+    if (isSandbox) {
+      if (!isSandboxUnlocked(level)) return false;
+    } else if (!isCampaignNodeUnlocked(node, this.profile.completedCampaignNodes ?? [], level)) {
+      return false;
+    }
+    this.startGame(node.baseMapId, node.difficulty, isSandbox);
+    if (this.phase !== 'playing') return false;
+    this.activeCampaignNode = node;
+    this.applyCampaignTheme(node);
+    this.emitSnapshot(true);
+    return true;
+  }
+
+  public getActiveCampaignNode(): CampaignMapNode | null {
+    return this.activeCampaignNode;
+  }
+
+  private clearCampaignVisuals() {
+    const hadTheme = this.activeCampaignNode !== null || this.campaignRestore.length > 0;
+    this.activeCampaignNode = null;
+    for (const r of this.campaignRestore) {
+      r.mesh.material = r.material;
+      r.clone.dispose();
+    }
+    this.campaignRestore = [];
+    if (this.campaignSunColor) {
+      this.sunLight.color.copy(this.campaignSunColor);
+      this.campaignSunColor = null;
+    }
+    if (hadTheme && this.phase !== 'title') this.applyMapAtmosphere();
+    if (this.campaignFx) {
+      this.scene.remove(this.campaignFx.group);
+      this.campaignFx.dispose();
+      this.campaignFx = null;
+    }
+  }
+
+  /** Re-skin the underlying map for a campaign node: sky/fog, ground & water tint, weather and a themed perimeter. */
+  private applyCampaignTheme(node: CampaignMapNode) {
+    const t: CampaignThemeOverride = node.theme;
+    this.scene.background = new THREE.Color(t.skyColor);
+    this.scene.fog = new THREE.FogExp2(t.fogColor, t.fogDensity);
+    const ground = this.builtMap.group.getObjectByName('ground') as THREE.Mesh | undefined;
+    if (ground) {
+      // Clone so the shared map material of other runs is not tinted permanently
+      const orig = ground.material as THREE.MeshStandardMaterial;
+      const mat = orig.clone();
+      mat.color.setHex(t.groundColor);
+      this.campaignRestore.push({ mesh: ground, material: orig, clone: mat });
+      ground.material = mat;
+    }
+    for (const w of this.builtMap.waterMeshes) {
+      const m = w.material as THREE.MeshStandardMaterial;
+      if (m && m.color) {
+        const clone = m.clone();
+        clone.color.setHex(t.waterColor);
+        this.campaignRestore.push({ mesh: w, material: m, clone });
+        w.material = clone;
+      }
+    }
+    if (!this.campaignSunColor) this.campaignSunColor = this.sunLight.color.clone();
+    this.sunLight.color.lerp(new THREE.Color(t.accentColor), 0.22);
+    if (this.campaignFx) {
+      this.scene.remove(this.campaignFx.group);
+      this.campaignFx.dispose();
+    }
+    this.campaignFx = buildCampaignFx(node, this.effectsQuality === 'low');
+    this.scene.add(this.campaignFx.group);
+  }
+
+  private handleCampaignVictory() {
+    const node = this.activeCampaignNode;
+    if (!node || this.isSandbox) return;
+    const done = this.profile.completedCampaignNodes ?? (this.profile.completedCampaignNodes = []);
+    const firstClear = !done.includes(node.key);
+    if (firstClear) {
+      done.push(node.key);
+      this.profile.credits += node.rewardCredits;
+      this.matchCreditsEarned += node.rewardCredits;
+      for (const [mat, amt] of Object.entries(node.rewardMaterials ?? {})) {
+        const key = mat as keyof typeof this.profile.materials;
+        this.profile.materials[key] = (this.profile.materials[key] ?? 0) + (amt ?? 0);
+      }
+      this.addFloatingText(0, 8.2, 0, `CAMPAIGN: ${node.name.toUpperCase()} SECURED · +${node.rewardCredits} CR`, '#f0ad42', 1.2);
+    }
+    const op = CAMPAIGN_OPERATIONS[node.difficulty];
+    const claimed = this.profile.claimedOperationBonuses ?? (this.profile.claimedOperationBonuses = []);
+    const bonusKey = `${node.difficulty}:all_fronts`;
+    if (isAllFrontsCleared(node.difficulty, done) && !claimed.includes(bonusKey)) {
+      claimed.push(bonusKey);
+      this.profile.credits += op.allFrontsBonusCredits;
+      this.matchCreditsEarned += op.allFrontsBonusCredits;
+      for (const [mat, amt] of Object.entries(op.allFrontsBonusMaterials)) {
+        const key = mat as keyof typeof this.profile.materials;
+        this.profile.materials[key] = (this.profile.materials[key] ?? 0) + (amt ?? 0);
+      }
+      this.addFloatingText(0, 9.8, 0, `${op.codename}: ALL THREE FRONTS CLEARED · +${op.allFrontsBonusCredits} CR BONUS`, '#9ec278', 1.3);
+    }
+    this.persistProfile();
   }
 
   public startGame(mapId?: MapId, difficulty?: DifficultyId, isSandbox = false) {
@@ -3643,6 +3887,7 @@ export class VanguardEngine {
     this.phase = 'title';
     if (this.lobbyBackdrop === 'throne') {
       if (this.throneRoom) this.throneRoom.group.visible = true;
+      if (this.commandLobby) this.commandLobby.group.visible = false;
       if (this.forgeFactory) this.forgeFactory.group.visible = false;
       if (this.bountyBackdrop) this.bountyBackdrop.group.visible = false;
       this.builtMap.group.visible = false;
@@ -3654,6 +3899,7 @@ export class VanguardEngine {
     } else if (this.lobbyBackdrop === 'forge') {
       if (this.forgeFactory) this.forgeFactory.group.visible = true;
       if (this.throneRoom) this.throneRoom.group.visible = false;
+      if (this.commandLobby) this.commandLobby.group.visible = false;
       if (this.bountyBackdrop) this.bountyBackdrop.group.visible = false;
       this.builtMap.group.visible = false;
       this.hemiLight.visible = false;
@@ -3664,6 +3910,7 @@ export class VanguardEngine {
     } else if (this.lobbyBackdrop === 'bounty') {
       if (this.bountyBackdrop) this.bountyBackdrop.group.visible = true;
       if (this.throneRoom) this.throneRoom.group.visible = false;
+      if (this.commandLobby) this.commandLobby.group.visible = false;
       if (this.forgeFactory) this.forgeFactory.group.visible = false;
       this.builtMap.group.visible = false;
       this.hemiLight.visible = false;
@@ -3671,6 +3918,10 @@ export class VanguardEngine {
       this.rimLight.visible = false;
       this.scene.background = new THREE.Color(0x2d1812);
       this.scene.fog = new THREE.FogExp2(0x4a2618, 0.02);
+    } else if (this.lobbyBackdrop === 'command') {
+      // re-apply the walkable-lobby visuals (phase is now 'title')
+      this.lobbyBackdrop = 'map';
+      this.setLobbyBackdrop('command');
     } else {
       this.resetCamera();
     }
@@ -3678,6 +3929,11 @@ export class VanguardEngine {
   }
 
   public restartCurrentMatch() {
+    if (this.activeCampaignNode) {
+      const node = this.activeCampaignNode;
+      this.startCampaignNode(node, this.isSandbox);
+      return;
+    }
     if (this.activeNightmareChapter) {
       this.startNightmareChapter(this.activeNightmareChapter.chapter);
       return;
@@ -3809,6 +4065,7 @@ export class VanguardEngine {
   }
 
   private resetMatchState() {
+    this.clearCampaignVisuals();
     this.ac130Active = false;
     this.ac130Firing = false;
     this.ac130Cooldown = 0;
@@ -4516,16 +4773,9 @@ export class VanguardEngine {
 
   // --- Ghost & Placement ---
 
-  private rebuildGhost(type: TowerType) {
-    if (this.ghostType === type) return;
-    this.ghostType = type;
-    while (this.ghostGroup.children.length > 0) {
-      const c = this.ghostGroup.children[0];
-      this.ghostGroup.remove(c);
-      disposeObject3D(c);
-    }
-    const cfg = TOWER_CONFIGS[type];
-    const mesh =
+  /** Un-upgraded tower model, used for placement ghosts and the lobby armory turntables. */
+  private createTowerPreviewRoot(type: TowerType): THREE.Object3D {
+    return (
       type === 'ranger'
         ? createRangerModel(0, 0).rootPivot
         : type === 'recon_sniper'
@@ -4580,7 +4830,20 @@ export class VanguardEngine {
         ? createPMCBaseModel().rootPivot
         : type === 'gunboat'
         ? createGunboatModel(0, 0).rootPivot
-        : createBarracksModel().rootPivot;
+        : createBarracksModel().rootPivot
+    );
+  }
+
+  private rebuildGhost(type: TowerType) {
+    if (this.ghostType === type) return;
+    this.ghostType = type;
+    while (this.ghostGroup.children.length > 0) {
+      const c = this.ghostGroup.children[0];
+      this.ghostGroup.remove(c);
+      disposeObject3D(c);
+    }
+    const cfg = TOWER_CONFIGS[type];
+    const mesh = this.createTowerPreviewRoot(type);
 
     mesh.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
@@ -6530,7 +6793,7 @@ export class VanguardEngine {
     } else if (this.detourCutsceneActive) {
       this.updateDetourCutscene(rawDt);
       this.updateBeamsAndParticles(rawDt);
-    } else if (!skipVisuals && !this.ac130Active && !(this.phase === 'title' && (this.lobbyBackdrop === 'throne' || this.lobbyBackdrop === 'forge'))) {
+    } else if (!skipVisuals && !this.ac130Active && !(this.phase === 'title' && (this.lobbyBackdrop === 'throne' || this.lobbyBackdrop === 'forge' || this.lobbyBackdrop === 'command'))) {
       this.updateCamera(rawDt);
     }
 
@@ -6580,7 +6843,17 @@ export class VanguardEngine {
       }
     } else if (this.phase === 'title') {
       if (!skipVisuals) {
-        if (this.lobbyBackdrop === 'throne' && this.throneRoom) {
+        if (this.lobbyBackdrop === 'command' && this.commandLobby) {
+          this.commandClock += rawDt;
+          this.commandLobby.update(
+            Math.min(rawDt, 0.05),
+            this.commandClock,
+            this.camera,
+            Math.max(1, this.container.clientWidth),
+            Math.max(1, this.container.clientHeight),
+            this.lobbyInputPaused
+          );
+        } else if (this.lobbyBackdrop === 'throne' && this.throneRoom) {
           this.throneClock += rawDt;
           this.throneRoom.update(this.throneClock, rawDt);
           // Dramatic royal camera framing the obsidian throne & floating golden crown above the Challenges deck
@@ -6789,6 +7062,7 @@ export class VanguardEngine {
   }
 
   private animateEnvironment(dt: number) {
+    if (this.campaignFx) this.campaignFx.update(dt, this.camTarget);
     this.builtMap.animateAmbient(dt);
     const t = performance.now() * 0.001;
     // Scroll river water texture smoothly with gentle cross-current sway
@@ -7030,6 +7304,7 @@ export class VanguardEngine {
       return;
     }
     this.phase = 'victory';
+    this.handleCampaignVictory();
     this.camShake = 0.9;
     this.fireworkSpawnTimer = 0.35;
     this.audio.playVictoryFanfare();
@@ -16623,6 +16898,13 @@ export class VanguardEngine {
     disposeObject3D(this.unitHoverRangeGroup);
     disposeObject3D(this.airstrikePreviewGroup);
     this.builtMap.dispose();
+    this.audio.stopBaseAmbience();
+    this.clearCampaignVisuals();
+    if (this.commandLobby) {
+      this.scene.remove(this.commandLobby.group);
+      this.commandLobby.dispose();
+      this.commandLobby = null;
+    }
     if (this.throneRoom) {
       this.scene.remove(this.throneRoom.group);
       this.throneRoom.dispose();

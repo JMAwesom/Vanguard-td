@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Anchor,
@@ -20,6 +20,7 @@ import {
   FastForward,
   Flame,
   FlaskConical,
+  Globe2,
   Heart,
   Home,
   Keyboard,
@@ -56,6 +57,9 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { GlobalCampaignModal } from './components/GlobalCampaignModal';
+import { CONTRACTS_LEVEL_REQ, FORGE_LEVEL_REQ } from './game/campaign';
+import type { LobbyActivePrompt, LobbyStationId } from './game/commandLobbyScene';
 import { TowerCompareModal } from './components/TowerCompareModal';
 import {
   AudioRadioModal,
@@ -213,6 +217,11 @@ export default function App() {
   const [rebindingTarget, setRebindingTarget] = useState<'airstrike' | TowerType | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
+  const [showCampaign, setShowCampaign] = useState(false);
+  const [lobbyPrompt, setLobbyPrompt] = useState<LobbyActivePrompt | null>(null);
+  const lobbyPromptRef = useRef<LobbyActivePrompt | null>(null);
+  const [lobbyNotice, setLobbyNotice] = useState<string>('');
+  const handleStationRef = useRef<(id: LobbyStationId) => void>(() => {});
   const [skipToast, setSkipToast] = useState<{ id: number; amount: number } | null>(null);
   const lastSkipIdRef = useRef<number>(0);
   const [matToast, setMatToast] = useState<{ id: number; label: string } | null>(null);
@@ -243,6 +252,13 @@ export default function App() {
       }
     );
     engineRef.current = engine;
+    engine.setLobbyListeners({
+      onPrompt: (p) => {
+        lobbyPromptRef.current = p;
+        setLobbyPrompt(p);
+      },
+      onStation: (id) => handleStationRef.current(id),
+    });
     const initialProfile = engine.getProfile();
     setProfile(initialProfile);
     setNameDraft(initialProfile.name);
@@ -255,11 +271,13 @@ export default function App() {
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
-    if (snap?.phase !== 'title' || !lobbyPanelOpen) {
+    if (snap?.phase !== 'title') {
       engine.setLobbyBackdrop('map');
       return;
     }
-    if (lobbyTab === 'fabrication') {
+    if (!lobbyPanelOpen) {
+      engine.setLobbyBackdrop('command');
+    } else if (lobbyTab === 'fabrication') {
       engine.setLobbyBackdrop('forge');
       if (selectedFab === 'cobalt_9' || selectedFab === 'headhunter') {
         engine.setForgeShowcaseTower(selectedFab);
@@ -268,10 +286,72 @@ export default function App() {
       engine.setLobbyBackdrop('throne');
     } else if (lobbyTab === 'mastery' && masterySubTab === 'contracts') {
       engine.setLobbyBackdrop('bounty');
-    } else {
+    } else if (lobbyTab === 'deploy' && deploySubTab === 'operations') {
       engine.setLobbyBackdrop('map');
+    } else {
+      engine.setLobbyBackdrop('command');
     }
   }, [snap?.phase, lobbyPanelOpen, lobbyTab, deploySubTab, masterySubTab, selectedFab]);
+
+  // Walkable lobby: freeze the Commander while any panel/modal is open, keep the 3D lobby in sync with the profile
+  const lobbyWalking =
+    !lobbyPanelOpen && !showCodex && !showCompare && !showAudioModal && !showResetConfirm && !showCampaign;
+  useEffect(() => {
+    engineRef.current?.setLobbyInputPaused(!lobbyWalking);
+  }, [lobbyWalking, snap?.phase]);
+  useEffect(() => {
+    engineRef.current?.setLobbyBlueprint(selectedFab);
+    engineRef.current?.syncCommandLobbyProfile();
+  }, [profile, selectedFab, snap?.phase, lobbyPanelOpen]);
+
+  const showLobbyNotice = useCallback((msg: string) => {
+    setLobbyNotice(msg);
+    window.setTimeout(() => setLobbyNotice((cur) => (cur === msg ? '' : cur)), 3200);
+  }, []);
+
+  handleStationRef.current = (id: LobbyStationId) => {
+    const engine = engineRef.current;
+    if (!engine || snap?.phase !== 'title') return;
+    const level = getLevelFromXp(profile.xp).level;
+    engine.playUiLatch();
+    if (id === 'command_post') {
+      setShowCampaign(true);
+    } else if (id === 'armory') {
+      setLobbyTab('loadout');
+      setLobbyPanelOpen(true);
+    } else if (id === 'contracts') {
+      if (level < CONTRACTS_LEVEL_REQ) {
+        showLobbyNotice(`CONTRACTS TERMINAL LOCKED — REACH ACCOUNT LEVEL ${CONTRACTS_LEVEL_REQ} (YOU ARE LV.${level})`);
+        return;
+      }
+      setMasterySubTab('contracts');
+      setLobbyTab('mastery');
+      setLobbyPanelOpen(true);
+    } else if (id === 'forge') {
+      if (level < FORGE_LEVEL_REQ) {
+        showLobbyNotice(`PROTOTYPE FORGE SEALED — REACH ACCOUNT LEVEL ${FORGE_LEVEL_REQ} (YOU ARE LV.${level})`);
+        return;
+      }
+      setLobbyTab('fabrication');
+      setLobbyPanelOpen(true);
+    } else if (id === 'motor_pool') {
+      setLobbyTab('profile');
+      setLobbyPanelOpen(true);
+    }
+  };
+
+  // [E] to interact with the station the Commander is standing at
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyE' || e.repeat) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const p = lobbyPromptRef.current;
+      if (p && snap?.phase === 'title' && lobbyWalking) handleStationRef.current(p.id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [snap?.phase, lobbyWalking]);
 
   useEffect(() => {
     if (!snap || snap.phase !== 'playing') {
@@ -538,7 +618,11 @@ export default function App() {
 
       {/* Lobby / Title Overlay — Forward Operating Base (FOB) Command Screen */}
       {snap && snap.phase === 'title' && (
-        <div className="pointer-events-auto absolute inset-0 z-20 flex flex-col items-center justify-center overflow-hidden bg-[#0e120c]/26 p-3 md:p-5">
+        <div
+          className={`absolute inset-0 z-20 flex flex-col items-center justify-center overflow-hidden p-3 md:p-5 ${
+            lobbyWalking ? 'pointer-events-none' : 'pointer-events-auto bg-[#0e120c]/26'
+          }`}
+        >
           {/* Top-Left: Game Masthead, Fictional Unit Crest & Waving Pennant */}
           <div className="pointer-events-auto fixed left-3 top-3 z-30 flex items-start gap-2.5">
             <div className="fob-panel-olive flex items-center gap-3 px-3.5 py-2">
@@ -700,6 +784,7 @@ export default function App() {
             {/* Left / Secondary Nav Strip (scrollable on mobile, ≥44px targets) */}
             <div className="fob-panel flex w-full max-w-full items-center gap-1 overflow-x-auto p-1 touch-pan-x md:order-1 md:w-auto">
               {([
+                { id: 'campaign', label: 'GLOBAL OPS', accent: '#48d1e8', icon: <Globe2 className="h-4 w-4" />, onClick: () => { engineRef.current?.playUiClick(); setShowCampaign(true); }, active: showCampaign },
                 { id: 'shop', label: 'SHOP', accent: '#c2ac7c', icon: <ShoppingBag className="h-4 w-4" />, onClick: () => openLobbyTab('shop'), active: lobbyPanelOpen && lobbyTab === 'shop' },
                 { id: 'loadout', label: 'INVENTORY', accent: '#7fa163', icon: <Layers className="h-4 w-4" />, onClick: () => openLobbyTab('loadout'), active: lobbyPanelOpen && lobbyTab === 'loadout' },
                 { id: 'profile', label: 'BADGES', accent: '#b88c4a', icon: <Trophy className="h-4 w-4" />, badge: claimableCount > 0 ? claimableCount : undefined, onClick: () => openLobbyTab('profile'), active: lobbyPanelOpen && lobbyTab === 'profile' },
@@ -755,6 +840,59 @@ export default function App() {
               ))}
             </div>
           </nav>
+
+          {/* Walkable lobby: diegetic [E] prompt, controls hint, locked-station notice */}
+          {lobbyWalking && lobbyPrompt && lobbyPrompt.visible && (
+            <button
+              onClick={() => handleStationRef.current(lobbyPrompt.id)}
+              className={`pointer-events-auto fixed z-30 -translate-x-1/2 -translate-y-full border px-3 py-1.5 text-left font-mono text-[11px] font-bold uppercase tracking-[0.12em] shadow-lg backdrop-blur-sm transition hover:brightness-125 ${
+                lobbyPrompt.locked
+                  ? 'border-[#b05a3c] bg-[#2a1a14]/90 text-[#e8b9a4]'
+                  : 'border-[#f0ad42] bg-[#1b2016]/90 text-[#f6dfa8]'
+              }`}
+              style={{ left: lobbyPrompt.screenX, top: lobbyPrompt.screenY }}
+            >
+              <span className="mr-2 inline-flex h-5 min-w-[20px] items-center justify-center border border-current px-1 text-[10px]">
+                E
+              </span>
+              {lobbyPrompt.label}
+              {lobbyPrompt.reqLevel !== undefined && (
+                <span className="ml-2 inline-flex items-center gap-1 text-[10px] opacity-90">
+                  {lobbyPrompt.locked && <Lock className="h-3 w-3" />}LV.{lobbyPrompt.reqLevel}
+                </span>
+              )}
+            </button>
+          )}
+          {lobbyWalking && (
+            <div className="pointer-events-none fixed bottom-[148px] left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap border border-[#3d463e] bg-[#12160f]/70 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#c9c0a8] lg:block">
+              WASD MOVE · SHIFT SPRINT · E INTERACT · DRAG ORBIT · SCROLL ZOOM
+            </div>
+          )}
+          {lobbyNotice && (
+            <div className="pointer-events-none fixed left-1/2 top-24 z-40 -translate-x-1/2 border border-[#b05a3c] bg-[#2a1a14]/95 px-4 py-2 font-mono text-xs font-bold uppercase tracking-[0.14em] text-[#f0c9b4]">
+              {lobbyNotice}
+            </div>
+          )}
+          <GlobalCampaignModal
+            open={showCampaign}
+            onClose={() => setShowCampaign(false)}
+            accountLevel={levelInfo.level}
+            completedCampaignNodes={profile.completedCampaignNodes ?? []}
+            onPlayClick={() => engineRef.current?.playUiClick()}
+            onLaunchNode={(node, isSandbox) => {
+              const ok = engineRef.current?.startCampaignNode(node, isSandbox);
+              if (ok) {
+                setShowCampaign(false);
+                setLobbyPanelOpen(false);
+              } else {
+                showLobbyNotice(
+                  profile.equippedTowers.length === 0
+                    ? 'EQUIP AT LEAST ONE TOWER AT THE ARMORY BEFORE DEPLOYING'
+                    : 'OPERATION LOCKED — CHECK LEVEL AND PREVIOUS MAP CLEARS'
+                );
+              }
+            }}
+          />
 
           {/* Unified FOB Steel Dossier Deck — opens when a nav button is clicked */}
           {lobbyPanelOpen && (

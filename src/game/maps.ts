@@ -515,6 +515,7 @@ export function buildMap(
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
+  ground.name = 'ground';
   ground.receiveShadow = true;
   group.add(ground);
 

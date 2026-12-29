@@ -1,0 +1,236 @@
+import * as THREE from 'three';
+import type { CampaignMapNode, CampaignTheater, CampaignWeather } from './campaign';
+
+/**
+ * Light-weight per-node battlefield dressing for the Global Campaign:
+ *  - weather particles (rain / snow / dust / embers) that follow the camera target
+ *  - a themed perimeter ring of silhouettes (alpine ridges, neon towers, mesas, ...) outside the playable area
+ * Both are cheap (one Points + a handful of InstancedMeshes) and scale down on low effects quality.
+ */
+
+export interface CampaignFx {
+  group: THREE.Group;
+  update: (dt: number, focus: THREE.Vector3) => void;
+  dispose: () => void;
+}
+
+function hashString(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed: number) {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface WeatherSpec {
+  color: number;
+  size: number;
+  count: number;
+  fallSpeed: number; // negative rises
+  drift: number;
+  opacity: number;
+  additive: boolean;
+}
+
+const WEATHER: Record<Exclude<CampaignWeather, 'clear'>, WeatherSpec> = {
+  rain: { color: 0xb8c8d8, size: 0.16, count: 700, fallSpeed: 26, drift: 3, opacity: 0.55, additive: false },
+  snow: { color: 0xffffff, size: 0.26, count: 520, fallSpeed: 2.6, drift: 1.4, opacity: 0.9, additive: false },
+  dust: { color: 0xd9b27a, size: 0.34, count: 360, fallSpeed: 0.3, drift: 9, opacity: 0.38, additive: false },
+  ember: { color: 0xff8a3c, size: 0.24, count: 300, fallSpeed: -2.4, drift: 1.6, opacity: 0.95, additive: true },
+};
+
+const AREA_XZ = 70;
+const AREA_Y = 26;
+
+function buildWeather(weather: CampaignWeather, lowQuality: boolean) {
+  if (weather === 'clear') return null;
+  const spec = WEATHER[weather];
+  const count = Math.round(spec.count * (lowQuality ? 0.4 : 1));
+  const pos = new Float32Array(count * 3);
+  const rnd = mulberry32(0x5eed + count);
+  for (let i = 0; i < count; i++) {
+    pos[i * 3] = (rnd() - 0.5) * AREA_XZ * 2;
+    pos[i * 3 + 1] = rnd() * AREA_Y;
+    pos[i * 3 + 2] = (rnd() - 0.5) * AREA_XZ * 2;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({
+    color: spec.color,
+    size: spec.size,
+    transparent: true,
+    opacity: spec.opacity,
+    depthWrite: false,
+    blending: spec.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    sizeAttenuation: true,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  points.renderOrder = 5;
+  return { points, spec, pos, geo, mat };
+}
+
+function addInstanced(
+  group: THREE.Group,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  placements: { x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number }[],
+  disposables: { dispose: () => void }[]
+) {
+  if (placements.length === 0) return;
+  const mesh = new THREE.InstancedMesh(geo, mat, placements.length);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const s = new THREE.Vector3();
+  const p = new THREE.Vector3();
+  placements.forEach((pl, i) => {
+    e.set(0, pl.ry, 0);
+    q.setFromEuler(e);
+    s.set(pl.sx, pl.sy, pl.sz);
+    p.set(pl.x, pl.y, pl.z);
+    m.compose(p, q, s);
+    mesh.setMatrixAt(i, m);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.frustumCulled = false;
+  group.add(mesh);
+  disposables.push(geo, mat);
+}
+
+function ringPoints(rnd: () => number, count: number, rMin: number, rMax: number) {
+  const out: { x: number; z: number; a: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + (rnd() - 0.5) * 0.18;
+    const r = rMin + rnd() * (rMax - rMin);
+    out.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, a });
+  }
+  return out;
+}
+
+const THEATER_STYLE: Record<CampaignTheater, { kind: 'ridge' | 'towers' | 'mesa' | 'mixed'; tone: number; accentGlow: boolean }> = {
+  hub: { kind: 'mixed', tone: 0x59614f, accentGlow: false },
+  europe: { kind: 'ridge', tone: 0x6c7380, accentGlow: false },
+  asia: { kind: 'towers', tone: 0x3a4658, accentGlow: true },
+  heartland: { kind: 'mesa', tone: 0x8a5c3e, accentGlow: false },
+};
+
+function buildPerimeter(node: CampaignMapNode, lowQuality: boolean, disposables: { dispose: () => void }[]) {
+  const group = new THREE.Group();
+  const rnd = mulberry32(hashString(node.key));
+  const style = THEATER_STYLE[node.theater];
+  const tone = new THREE.Color(style.tone);
+  const mix = new THREE.Color(node.theme.fogColor);
+  tone.lerp(mix, 0.45);
+  const density = lowQuality ? 0.55 : 1;
+  const mat = new THREE.MeshStandardMaterial({ color: tone, roughness: 0.95, metalness: 0.02, flatShading: true });
+
+  if (style.kind === 'ridge' || style.kind === 'mixed') {
+    const geo = new THREE.ConeGeometry(1, 1, 5);
+    const pts = ringPoints(rnd, Math.round(26 * density), 92, 118).map((p) => {
+      const h = 14 + rnd() * 30;
+      return { x: p.x, y: h / 2 - 0.5, z: p.z, sx: 12 + rnd() * 16, sy: h, sz: 12 + rnd() * 16, ry: rnd() * 3 };
+    });
+    addInstanced(group, geo, mat, pts, disposables);
+    // pine/tree belt in front of the ridge
+    const treeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(node.theme.accentColor).lerp(new THREE.Color(0x2c4a2a), 0.6), roughness: 1, flatShading: true });
+    const treeGeo = new THREE.ConeGeometry(1, 1, 6);
+    const trees = ringPoints(rnd, Math.round(64 * density), 82, 92).map((p) => {
+      const h = 4 + rnd() * 4;
+      return { x: p.x, y: h / 2, z: p.z, sx: 1.6 + rnd(), sy: h, sz: 1.6 + rnd(), ry: rnd() * 3 };
+    });
+    addInstanced(group, treeGeo, treeMat, trees, disposables);
+  }
+
+  if (style.kind === 'towers') {
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const pts = ringPoints(rnd, Math.round(48 * density), 88, 114).map((p) => {
+      const h = 10 + rnd() * 38;
+      return { x: p.x, y: h / 2, z: p.z, sx: 4 + rnd() * 6, sy: h, sz: 4 + rnd() * 6, ry: rnd() * 3 };
+    });
+    addInstanced(group, geo, mat, pts, disposables);
+    if (style.accentGlow) {
+      // neon window strips: thin emissive boxes on a subset of towers
+      const glowMat = new THREE.MeshBasicMaterial({ color: node.theme.accentColor });
+      const strips = ringPoints(rnd, Math.round(30 * density), 87, 112).map((p) => {
+        const h = 6 + rnd() * 18;
+        return { x: p.x * 0.985, y: h, z: p.z * 0.985, sx: 0.5, sy: 0.35, sz: 5.5, ry: -p.a };
+      });
+      addInstanced(group, new THREE.BoxGeometry(1, 1, 1), glowMat, strips, disposables);
+    }
+  }
+
+  if (style.kind === 'mesa') {
+    const geo = new THREE.CylinderGeometry(0.8, 1, 1, 7);
+    const pts = ringPoints(rnd, Math.round(24 * density), 92, 120).map((p) => {
+      const h = 10 + rnd() * 22;
+      return { x: p.x, y: h / 2 - 0.5, z: p.z, sx: 14 + rnd() * 14, sy: h, sz: 12 + rnd() * 12, ry: rnd() * 3 };
+    });
+    addInstanced(group, geo, mat, pts, disposables);
+  }
+
+  if (node.theme.weather === 'ember') {
+    // lava glow band at the horizon for volcanic nodes
+    const glowGeo = new THREE.TorusGeometry(100, 1.4, 6, 48);
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xff5a1c, transparent: true, opacity: 0.55 });
+    const glow = new THREE.Mesh(glowGeo, glowMat);
+    glow.rotation.x = Math.PI / 2;
+    glow.position.y = 0.4;
+    group.add(glow);
+    disposables.push(glowGeo, glowMat);
+  }
+
+  disposables.push(mat);
+  return group;
+}
+
+export function buildCampaignFx(node: CampaignMapNode, lowQuality: boolean): CampaignFx {
+  const group = new THREE.Group();
+  group.name = 'campaign-fx';
+  const disposables: { dispose: () => void }[] = [];
+  group.add(buildPerimeter(node, lowQuality, disposables));
+
+  const weather = buildWeather(node.theme.weather, lowQuality);
+  if (weather) {
+    group.add(weather.points);
+    disposables.push(weather.geo, weather.mat);
+  }
+  const wrapSpan = AREA_XZ * 2;
+
+  return {
+    group,
+    update(dt: number, focus: THREE.Vector3) {
+      if (!weather) return;
+      const { pos, spec, points } = weather;
+      const h = Math.min(dt, 0.05);
+      for (let i = 0; i < pos.length; i += 3) {
+        pos[i + 1] -= spec.fallSpeed * h;
+        pos[i] += (Math.sin(pos[i + 1] * 0.31 + i) * spec.drift) * h;
+        pos[i + 2] += spec.drift * 0.25 * h;
+        if (pos[i + 1] < 0) pos[i + 1] += AREA_Y;
+        else if (pos[i + 1] > AREA_Y) pos[i + 1] -= AREA_Y;
+        if (pos[i] > AREA_XZ) pos[i] -= wrapSpan;
+        else if (pos[i] < -AREA_XZ) pos[i] += wrapSpan;
+        if (pos[i + 2] > AREA_XZ) pos[i + 2] -= wrapSpan;
+        else if (pos[i + 2] < -AREA_XZ) pos[i + 2] += wrapSpan;
+      }
+      (points.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      points.position.set(focus.x, 0, focus.z);
+    },
+    dispose() {
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}
