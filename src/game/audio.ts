@@ -778,10 +778,192 @@ export class GameAudio {
 
   public dispose() {
     this.stopMusicLoop();
+    this.stopBaseAmbience();
     if (this.ctx && this.ctx.state !== 'closed') {
       this.ctx.close().catch(() => {});
     }
     this.ctx = null;
+  }
+
+
+  // ── Command base ambience (walkable lobby): hum, radar ping, radio chatter, metallic footsteps ──
+  private baseAmbience: {
+    nodes: AudioScheduledSourceNode[];
+    gain: GainNode;
+    timer: number;
+  } | null = null;
+  private lastFootstepAt = 0;
+
+  public startBaseAmbience() {
+    if (this.baseAmbience) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.55, ctx.currentTime + 1.6);
+    gain.connect(bus);
+
+    // Low electrical hum (two detuned sines + filtered air handling noise)
+    const nodes: AudioScheduledSourceNode[] = [];
+    for (const hz of [55, 82.6]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = hz;
+      const g = ctx.createGain();
+      g.gain.value = hz < 60 ? 0.05 : 0.022;
+      osc.connect(g);
+      g.connect(gain);
+      osc.start();
+      nodes.push(osc);
+    }
+    const air = ctx.createBufferSource();
+    air.buffer = this.getNoiseBuffer(ctx);
+    air.loop = true;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    const ag = ctx.createGain();
+    ag.gain.value = 0.035;
+    air.connect(lp);
+    lp.connect(ag);
+    ag.connect(gain);
+    air.start();
+    nodes.push(air);
+
+    let tick = 0;
+    const timer = window.setInterval(() => {
+      if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+      tick++;
+      if (tick % 6 === 0) this.playRadarPing(gain);
+      if (tick % 9 === 4) this.playRadioChatter(gain);
+    }, 1000);
+    this.baseAmbience = { nodes, gain, timer };
+  }
+
+  public stopBaseAmbience() {
+    const amb = this.baseAmbience;
+    if (!amb) return;
+    this.baseAmbience = null;
+    window.clearInterval(amb.timer);
+    const ctx = this.ctx;
+    if (ctx && ctx.state !== 'closed') {
+      const t = ctx.currentTime;
+      amb.gain.gain.cancelScheduledValues(t);
+      amb.gain.gain.setValueAtTime(Math.max(0.0001, amb.gain.gain.value), t);
+      amb.gain.gain.linearRampToValueAtTime(0.0001, t + 0.5);
+      for (const n of amb.nodes) {
+        try {
+          n.stop(t + 0.55);
+        } catch {
+          /* already stopped */
+        }
+      }
+    }
+  }
+
+  private playRadarPing(dest: AudioNode) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1180, now);
+    osc.frequency.exponentialRampToValueAtTime(1020, now + 0.5);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.05, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
+    osc.connect(g);
+    g.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.95);
+  }
+
+  /** Distant, unintelligible radio squelch: short noise bursts through a narrow band, like a crackling net. */
+  private playRadioChatter(dest: AudioNode) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const bursts = 3 + Math.floor(Math.random() * 3);
+    let t = now;
+    for (let i = 0; i < bursts; i++) {
+      const len = 0.09 + Math.random() * 0.22;
+      const ns = ctx.createBufferSource();
+      ns.buffer = this.getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1100 + Math.random() * 900;
+      bp.Q.value = 4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.028, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      ns.connect(bp);
+      bp.connect(g);
+      g.connect(dest);
+      ns.start(t, Math.random() * 0.5, len + 0.02);
+      t += len + 0.05 + Math.random() * 0.12;
+    }
+    // closing squelch tone
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.value = 1500;
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.012, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    osc.connect(og);
+    og.connect(dest);
+    osc.start(t);
+    osc.stop(t + 0.06);
+  }
+
+  /** Metallic boot step on steel grating; `sprint` makes it a little sharper and louder. */
+  public playLobbyFootstep(sprint = false) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastFootstepAt < 120) return;
+    this.lastFootstepAt = nowMs;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    const ns = ctx.createBufferSource();
+    ns.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = (sprint ? 1900 : 1500) + Math.random() * 400;
+    bp.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(sprint ? 0.1 : 0.07, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.07);
+    ns.connect(bp);
+    bp.connect(g);
+    g.connect(bus);
+    ns.start(now, Math.random() * 0.4, 0.09);
+
+    // low thud + faint metal ring
+    const thud = ctx.createOscillator();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(130, now);
+    thud.frequency.exponentialRampToValueAtTime(60, now + 0.08);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(sprint ? 0.09 : 0.065, now);
+    tg.gain.exponentialRampToValueAtTime(0.0008, now + 0.1);
+    thud.connect(tg);
+    tg.connect(bus);
+    thud.start(now);
+    thud.stop(now + 0.12);
+
+    const ring = ctx.createOscillator();
+    ring.type = 'triangle';
+    ring.frequency.value = 2100 + Math.random() * 500;
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(0.008, now);
+    rg.gain.exponentialRampToValueAtTime(0.0003, now + 0.12);
+    ring.connect(rg);
+    rg.connect(bus);
+    ring.start(now);
+    ring.stop(now + 0.13);
   }
 
   private startMusicLoop() {
