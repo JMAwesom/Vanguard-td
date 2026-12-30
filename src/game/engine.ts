@@ -9133,6 +9133,12 @@ export class VanguardEngine {
         t.spawnTimer = spawnedAny ? st.spawnInterval : 1.0;
       }
     }
+    // Holding-cell door: slides open just before a spawn, closes after
+    {
+      const door = rig.cellDoor;
+      const want = this.waveActive && t.spawnTimer < 0.7 ? 0.62 : 0;
+      door.position.z += (want - door.position.z) * (1 - Math.exp(-6 * dt));
+    }
 
     // 2) Sidearm combat (machine pistol base, Lv. 5 = glowing cyan Machine Laser Pistol 48 DMG 3-round burst!)
     t.cooldown = Math.max(0, t.cooldown - dt);
