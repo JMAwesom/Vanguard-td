@@ -6808,9 +6808,9 @@ export function createArbalistModel(tier = 0): ArbalistRig {
   const upperBody = new THREE.Group();
   rootPivot.add(upperBody);
 
-  const rustArmorMat = new THREE.MeshStandardMaterial({ color: 0x7a4228, roughness: 0.48, metalness: 0.35 });
+  const rustArmorMat = new THREE.MeshStandardMaterial({ color: 0x2b3036, roughness: 0.42, metalness: 0.55 }); // dark gunmetal armor
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.38, metalness: 0.68 });
-  const tanMat = new THREE.MeshStandardMaterial({ color: 0xc2b086, roughness: 0.62, metalness: 0.12 });
+  const tanMat = new THREE.MeshStandardMaterial({ color: 0x4a1d1f, roughness: 0.6, metalness: 0.2 }); // crimson-dark trim/collar
   const goldMat = new THREE.MeshStandardMaterial({
     color: 0xf59e0b,
     emissive: 0xd97706,
@@ -6824,7 +6824,7 @@ export function createArbalistModel(tier = 0): ArbalistRig {
     emissive: 0x0ea5e9,
     emissiveIntensity: 1.5,
   });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0xc9cbb2, roughness: 0.55 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0x353a41, roughness: 0.45, metalness: 0.5 });
 
   // Legs with rust armor, black straps, tan boots, and cyan knee plate
   for (const lx of [-0.34, 0.34]) {

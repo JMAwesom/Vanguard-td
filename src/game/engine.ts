@@ -371,6 +371,8 @@ interface TowerEntity {
   cobaltPendingMode?: 'minigun' | 'railgun';
   cobaltSwapSwapped?: boolean;
   cobaltSwapFlash?: number;
+  /** Mastery-3 instant swap: seconds left of the visible barrel/rail morph (0.28s). */
+  cobaltMorph?: number;
   upgradePop?: number;
   supplyTruckRig?: SupplyTruckRig;
   supplyDeckMesh?: THREE.Group;
@@ -9540,8 +9542,11 @@ export class VanguardEngine {
       } else {
         // Mastery 3 (Instant Swap): zero firing delay, brief snap + flash
         t.cobaltMode = desiredMode;
-        rig.minigunModeGroup.visible = desiredMode === 'minigun';
-        rig.railModeGroup.visible = desiredMode === 'railgun';
+        // Both barrels stay visible while the incoming one extends and the outgoing one retracts
+        rig.minigunModeGroup.visible = true;
+        rig.railModeGroup.visible = true;
+        t.cobaltMorph = 0.28;
+        this.audio.playReloadLock();
         t.cobaltSwapFlash = 0.16;
         this.spawnBurstParticles(
           t.x,
@@ -9558,6 +9563,28 @@ export class VanguardEngine {
       t.cobaltSwapFlash = Math.max(0, (t.cobaltSwapFlash ?? 0) - dt);
     }
     const swapSnap = (t.cobaltSwapFlash ?? 0) > 0 ? (t.cobaltSwapFlash ?? 0) / 0.16 : 0;
+
+    if ((t.cobaltMorph ?? 0) > 0) {
+      t.cobaltMorph = Math.max(0, (t.cobaltMorph ?? 0) - dt);
+      const p = 1 - (t.cobaltMorph ?? 0) / 0.28;
+      const toRail = t.cobaltMode === 'railgun';
+      const inc = toRail ? rig.railModeGroup : rig.minigunModeGroup;
+      const out = toRail ? rig.minigunModeGroup : rig.railModeGroup;
+      inc.visible = true;
+      inc.scale.z = 0.35 + 0.65 * p;
+      inc.position.z = -(1 - p) * 0.5;
+      out.visible = p < 0.5;
+      out.scale.z = 1 - p * 0.65;
+      out.position.z = -p * 0.5;
+      if ((t.cobaltMorph ?? 0) <= 0) {
+        for (const g of [rig.minigunModeGroup, rig.railModeGroup]) {
+          g.scale.z = 1;
+          g.position.z = 0;
+        }
+        rig.minigunModeGroup.visible = t.cobaltMode === 'minigun';
+        rig.railModeGroup.visible = t.cobaltMode === 'railgun';
+      }
+    }
 
     if (desiredMode === 'minigun') {
       rig.rotaryBarrel.rotation.z += dt * 22;
