@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyDirectionalFlinch, poseSoldierDeath, strideFreq, yawDelta } from './rigMotion';
 import type { R6Rig } from './models';
 import { disposeObject3D } from './models';
 import type { EnemyType } from './types';
@@ -99,6 +100,7 @@ export interface EnemyAnimSubject {
   rig: R6Rig;
   walkPhase: number;
   hitFlinch?: number;
+  hitFromYaw?: number;
   lastYaw?: number;
   bankRoll?: number;
   entranceAge?: number;
@@ -183,7 +185,10 @@ export function applyEnemyLocomotion(
   const gait = classifyEnemyGait(e.type);
   const frozen = realSpeed <= 0.01;
   if (!frozen) {
-    const freq = gait === 'scout' ? 5.2 : gait === 'heavy' ? 2.8 : gait === 'infected' ? 3.4 : 4.1;
+    // Stride-matched: cadence follows each gait's leg swing and the model's size so planted feet don't skate.
+    const gaitAmp = gait === 'scout' ? 0.88 : gait === 'heavy' ? 0.42 : gait === 'infected' ? 0.56 : 0.62;
+    const modelScale = e.rig.rootPivot.userData.baseScale ?? e.rig.rootPivot.scale.y;
+    const freq = strideFreq(gaitAmp, modelScale);
     e.walkPhase += dt * realSpeed * freq;
   }
   const s = Math.sin(e.walkPhase);
@@ -236,6 +241,11 @@ export function applyEnemyLocomotion(
     e.rig.torsoPivot.rotation.y = isDistant ? 0 : s * 0.095;
     e.rig.torsoPivot.position.y = 1.25 + Math.abs(s) * 0.075;
     e.rig.headPivot.rotation.x = -0.02;
+  }
+
+  if (flinch > 0.02 && !isDistant) {
+    const rel = e.hitFromYaw !== undefined ? yawDelta(e.hitFromYaw, e.rig.rootPivot.rotation.y) : Math.PI;
+    applyDirectionalFlinch(e.rig, flinch, rel);
   }
 }
 
@@ -307,6 +317,10 @@ interface ActiveDeath {
   startY: number;
   fallDir: number;
   spinRate: number;
+  rig?: R6Rig;
+  yaw0: number;
+  fallPitch: number;
+  fallRoll: number;
 }
 
 /**
@@ -322,7 +336,9 @@ export class DeathFxManager {
     root: THREE.Object3D,
     shadow: THREE.Mesh,
     kind: DeathKind,
-    quality: EffectsQuality
+    quality: EffectsQuality,
+    rig?: R6Rig,
+    hitFromYaw?: number
   ): void {
     this.scene = scene;
     const cap = quality === 'low' ? 12 : 28;
@@ -340,6 +356,16 @@ export class DeathFxManager {
       startY: root.position.y,
       fallDir: Math.random() < 0.5 ? -1 : 1,
       spinRate: (Math.random() < 0.5 ? -1 : 1) * (kind === 'aircraft' ? 9.5 : 2.1),
+      rig: kind === 'soldier' && rig && rig.leftLegPivot && !rig.isTank ? rig : undefined,
+      yaw0: root.rotation.y,
+      ...(() => {
+        // Fall away from the shot: shot from the front → fall backwards, from behind → forwards, from the side → sideways.
+        const rel = hitFromYaw !== undefined ? yawDelta(hitFromYaw, root.rotation.y) : Math.random() * Math.PI * 2 - Math.PI;
+        return {
+          fallPitch: -Math.cos(rel) * (Math.PI * 0.46),
+          fallRoll: Math.sin(rel) * -0.55,
+        };
+      })(),
     });
   }
 
@@ -349,7 +375,9 @@ export class DeathFxManager {
       d.elapsed += dt;
       const p = Math.min(1, d.elapsed / d.duration);
 
-      if (d.kind === 'soldier') {
+      if (d.kind === 'soldier' && d.rig) {
+        poseSoldierDeath(d.root, d.rig, p, d.yaw0, d.fallPitch, d.fallRoll, d.fallDir, d.startY, quality);
+      } else if (d.kind === 'soldier') {
         const fallT = Math.min(1, p / 0.45);
         const fallEase = 1 - Math.pow(1 - fallT, 3);
         d.root.rotation.x = -fallEase * (Math.PI * 0.46);
