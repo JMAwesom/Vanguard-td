@@ -64,7 +64,6 @@ import { TowerCompareModal } from './components/TowerCompareModal';
 import {
   AudioRadioModal,
   DogTagCard,
-  EventBanner,
   RadioWaveBanner,
   StampedReportBadge,
 } from './components/MilitaryUI';
@@ -236,7 +235,7 @@ function LobbyMoveStick({ onMove }: { onMove: (x: number, y: number) => void }) 
       }}
       onPointerUp={end}
       onPointerCancel={end}
-      className="pointer-events-auto fixed bottom-[300px] left-4 z-30 sm:bottom-[184px] h-[116px] w-[116px] touch-none select-none rounded-full border border-[#9a8458]/70 bg-[#12160f]/55 backdrop-blur-sm lg:hidden"
+      className="pointer-events-auto fixed bottom-[150px] left-4 z-30 h-[116px] w-[116px] touch-none select-none rounded-full border border-[#9a8458]/70 bg-[#12160f]/55 backdrop-blur-sm lg:hidden"
       aria-label="Move stick"
     >
       <div
@@ -738,23 +737,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Left Column (desktop): Active Operation Event Banner */}
-          {!lobbyPanelOpen && (
-            <div className="pointer-events-auto fixed bottom-24 left-3 z-25 hidden md:block">
-              <EventBanner
-                index={eventIdx}
-                onPrev={() => {
-                  engineRef.current?.playUiClick();
-                  setEventIdx((i) => i - 1);
-                }}
-                onNext={() => {
-                  engineRef.current?.playUiClick();
-                  setEventIdx((i) => i + 1);
-                }}
-                onSelectEvent={handleSelectEvent}
-              />
-            </div>
-          )}
 
           {/* Bottom-Right (desktop): Equipped Squad Slots */}
           {!lobbyPanelOpen && (
@@ -802,23 +784,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Compact mobile event card above bottom dock */}
-          {!lobbyPanelOpen && (
-            <div className="pointer-events-auto fixed bottom-[132px] left-2 right-2 z-25 flex justify-center md:hidden">
-              <EventBanner
-                index={eventIdx}
-                onPrev={() => {
-                  engineRef.current?.playUiClick();
-                  setEventIdx((i) => i - 1);
-                }}
-                onNext={() => {
-                  engineRef.current?.playUiClick();
-                  setEventIdx((i) => i + 1);
-                }}
-                onSelectEvent={handleSelectEvent}
-              />
-            </div>
-          )}
 
           {/* Main Lobby Command Bar: 7 muted-accent buttons + ONE prominent Amber DEPLOY button */}
           <nav className="pointer-events-auto fixed bottom-2 left-2 right-2 z-30 flex flex-col items-center gap-2 md:bottom-3 md:flex-row md:justify-center">
@@ -920,7 +885,7 @@ export default function App() {
             <button
               onClick={() => lobbyPrompt && lobbyPrompt.visible && handleStationRef.current(lobbyPrompt.id)}
               aria-label="Interact"
-              className={`pointer-events-auto fixed bottom-[310px] right-4 z-30 sm:bottom-[212px] flex h-[72px] w-[72px] flex-col items-center justify-center rounded-full border font-mono text-[10px] font-bold uppercase tracking-[0.1em] backdrop-blur-sm lg:hidden ${
+              className={`pointer-events-auto fixed bottom-[150px] right-4 z-30 flex h-[72px] w-[72px] flex-col items-center justify-center rounded-full border font-mono text-[10px] font-bold uppercase tracking-[0.1em] backdrop-blur-sm lg:hidden ${
                 lobbyPrompt && lobbyPrompt.visible
                   ? lobbyPrompt.locked
                     ? 'border-[#b05a3c] bg-[#2a1a14]/85 text-[#e8b9a4]'
