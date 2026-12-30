@@ -3410,6 +3410,7 @@ export class VanguardEngine {
           onPromptChange: (p) => this.lobbyPromptCb?.(p),
         });
         this.commandLobby.setKeys(this.keysPressed);
+        this.commandLobby.setQuality(this.effectsQuality);
         this.scene.add(this.commandLobby.group);
       }
       if (this.throneRoom) this.throneRoom.group.visible = false;
@@ -3472,6 +3473,16 @@ export class VanguardEngine {
   }
 
   /** While a menu/modal is open the Commander stands still and key presses are ignored by the lobby. */
+  /** Virtual move stick for touch: x/y in -1..1 (y>0 = pull back). Maps onto the same WASD path as the keyboard. */
+  public setLobbyStick(x: number, y: number) {
+    const set = (code: string, on: boolean) => (on ? this.keysPressed.add(code) : this.keysPressed.delete(code));
+    set('KeyW', y < -0.3);
+    set('KeyS', y > 0.3);
+    set('KeyA', x < -0.3);
+    set('KeyD', x > 0.3);
+    set('ShiftLeft', Math.hypot(x, y) > 0.92);
+  }
+
   public setLobbyInputPaused(paused: boolean) {
     this.lobbyInputPaused = paused;
     if (paused) this.keysPressed.clear();
@@ -3563,7 +3574,7 @@ export class VanguardEngine {
   private applyCampaignTheme(node: CampaignMapNode) {
     const t: CampaignThemeOverride = node.theme;
     this.scene.background = new THREE.Color(t.skyColor);
-    this.scene.fog = new THREE.FogExp2(t.fogColor, t.fogDensity);
+    this.scene.fog = new THREE.FogExp2(t.fogColor, t.fogDensity * 0.7); // lighter so the perimeter reads from the tactical camera
     const ground = this.builtMap.group.getObjectByName('ground') as THREE.Mesh | undefined;
     if (ground) {
       // Clone so the shared map material of other runs is not tinted permanently
@@ -4257,6 +4268,7 @@ export class VanguardEngine {
     const allowShadows = !this.isSoftwareGl && q === 'high';
     this.renderer.shadowMap.enabled = allowShadows;
     if (this.sunLight) this.sunLight.castShadow = allowShadows;
+    this.commandLobby?.setQuality(q);
     this.syncLowDetailVisibility();
     this.emitSnapshot(true);
   }

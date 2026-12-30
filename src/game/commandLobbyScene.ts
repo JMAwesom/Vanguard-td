@@ -112,6 +112,8 @@ export interface CommandLobbyScene {
   addCameraZoom: (delta: number) => void;
   focusStation: (stationId: LobbyStationId | null) => void;
   getNearestStation: () => LobbyStationDef | null;
+  /** Low: fewer patrol NPCs, no weld sparks, no exterior convoy/aircraft. */
+  setQuality: (q: 'high' | 'low') => void;
   getCommanderPos: () => { x: number; z: number; yaw: number };
   resetCommander: () => void;
   dispose: () => void;
@@ -533,6 +535,8 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
     colliders.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 });
   };
 
+  let blobShadowMat: THREE.MeshBasicMaterial | null = null;
+  let blobShadowGeo: THREE.PlaneGeometry | null = null;
   // Helper: Composite Tactical R6 Humanoid NPC / Commander
   const makeSoldierRig = (
     suitHex: number,
@@ -617,6 +621,28 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
     visor.position.set(0, 0.2, 0.18);
     head.add(visor);
     root.add(head);
+
+    // Soft dark contact shadow so nobody floats over the floor tiles (works even with real shadows off)
+    if (!blobShadowMat) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const cx = c.getContext('2d')!;
+      const grad = cx.createRadialGradient(32, 32, 4, 32, 32, 31);
+      grad.addColorStop(0, 'rgba(0,0,0,0.62)');
+      grad.addColorStop(0.6, 'rgba(0,0,0,0.3)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      cx.fillStyle = grad;
+      cx.fillRect(0, 0, 64, 64);
+      blobShadowMat = tMat(
+        new THREE.MeshBasicMaterial({ map: tTex(new THREE.CanvasTexture(c)), transparent: true, depthWrite: false })
+      );
+      blobShadowGeo = tGeo(new THREE.PlaneGeometry(1.5, 1.5));
+    }
+    const blob = new THREE.Mesh(blobShadowGeo!, blobShadowMat);
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.y = 0.025;
+    blob.renderOrder = 1;
+    root.add(blob);
 
     return { root, leftArm, rightArm, leftLeg, rightLeg, head, mode: 'idle', phase: Math.random() * 6.28 };
   };
@@ -874,16 +900,16 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
   // Overhead suspended tactical ring lights
   const suspRing = new THREE.Mesh(tGeo(new THREE.TorusGeometry(4.8, 0.14, 12, 48)), darkMetalMat);
   suspRing.rotation.x = Math.PI / 2;
-  suspRing.position.set(0, 6.2, 0);
+  suspRing.position.set(0, 7.6, 0);
   group.add(suspRing);
   const suspGlow = new THREE.Mesh(tGeo(new THREE.TorusGeometry(4.65, 0.06, 8, 48)), cyanGlowMat);
   suspGlow.rotation.x = Math.PI / 2;
-  suspGlow.position.set(0, 6.08, 0);
+  suspGlow.position.set(0, 7.48, 0);
   group.add(suspGlow);
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2 + Math.PI / 4;
     const cable = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.03, 0.03, 2.7, 6)), darkMetalMat);
-    cable.position.set(Math.cos(a) * 4.8, 7.55, Math.sin(a) * 4.8);
+    cable.position.set(Math.cos(a) * 4.8, 8.95, Math.sin(a) * 4.8);
     group.add(cable);
   }
 
@@ -899,7 +925,7 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
   threatFrame.add(threatScreen);
   group.add(threatFrame);
 
-  addZoneSign(0, 5.4, 0.1, 0, 'COMMAND POST', '[E] GLOBAL OPERATIONS MAP', '#48d1e8');
+  addZoneSign(0, 4.9, 0.1, 0, 'COMMAND POST', '[E] GLOBAL OPERATIONS MAP', '#48d1e8');
 
   // 4 Seated Staff Analysts typing at curved monitor desks around the dais
   const npcs: NpcActor[] = [];
@@ -1546,8 +1572,20 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
   floorHitMesh.position.y = 0.01;
   group.add(floorHitMesh);
 
+  let lowQ = false;
   return {
     group,
+    setQuality(q: 'high' | 'low') {
+      lowQ = q === 'low';
+      sparks.visible = !lowQ;
+      patrolAircraft.visible = !lowQ;
+      for (const t of convoyLights) t.visible = !lowQ;
+      let seen = 0;
+      for (const n of npcs) {
+        if (n.mode !== 'patrol') continue;
+        n.root.visible = !lowQ || seen++ === 0; // keep a single patrol on Low
+      }
+    },
     setKeys(keys: Set<string>) {
       activeKeys = keys;
     },
@@ -1659,14 +1697,14 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
       foamStrip.position.z = -20 + ((elapsed * 3.5) % 12) - 6;
 
       // Highway convoy headlight movement
-      for (let i = 0; i < convoyLights.length; i++) {
+      if (!lowQ) for (let i = 0; i < convoyLights.length; i++) {
         convoyLights[i].position.x = -34 + ((elapsed * 11 + i * 32) % 96);
       }
 
       // Distant VTOL patrol orbit
       const paAngle = elapsed * 0.16;
-      patrolAircraft.position.set(Math.cos(paAngle) * 76 - 10, 26 + Math.sin(elapsed * 0.5) * 1.8, Math.sin(paAngle) * 58 - 42);
-      patrolAircraft.rotation.y = -paAngle;
+      if (!lowQ) patrolAircraft.position.set(Math.cos(paAngle) * 76 - 10, 26 + Math.sin(elapsed * 0.5) * 1.8, Math.sin(paAngle) * 58 - 42);
+      if (!lowQ) patrolAircraft.rotation.y = -paAngle;
 
       // Forge blast shutter physical slide (closed < Lv.75, open >= Lv.75)
       const targetShutterOffset = forgeUnlocked ? 3.55 : 0;
@@ -1677,7 +1715,7 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
       gantryArms[0].rotation.y = Math.sin(elapsed * 1.1) * 0.35;
       gantryArms[1].rotation.y = -Math.sin(elapsed * 1.3) * 0.35;
       const spArr = sparkGeo.attributes.position.array as Float32Array;
-      for (let i = 0; i < sparkCount; i++) {
+      for (let i = 0; !lowQ && i < sparkCount; i++) {
         spArr[i * 3] += sparkVel[i * 3] * dt;
         spArr[i * 3 + 1] += sparkVel[i * 3 + 1] * dt;
         spArr[i * 3 + 2] += sparkVel[i * 3 + 2] * dt;

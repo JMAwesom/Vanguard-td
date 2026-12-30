@@ -111,13 +111,21 @@ function addInstanced(
 }
 
 function ringPoints(rnd: () => number, count: number, rMin: number, rMax: number) {
+  // Square-ish perimeter (the battlefield is a square): distance is measured to the square edge, not a circle,
+  // so scenery hugs the playable border evenly on every side instead of leaving big gaps at the corners.
   const out: { x: number; z: number; a: number }[] = [];
   for (let i = 0; i < count; i++) {
     const a = (i / count) * Math.PI * 2 + (rnd() - 0.5) * 0.18;
-    const r = rMin + rnd() * (rMax - rMin);
-    out.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, a });
+    const edge = rMin + rnd() * (rMax - rMin);
+    const k = edge / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
+    out.push({ x: Math.cos(a) * k, z: Math.sin(a) * k, a });
   }
   return out;
+}
+
+/** Slow rolling multiplier so skylines have saddles and peaks instead of uniform heights. */
+function skyline(a: number, seed: number) {
+  return 0.62 + 0.38 * Math.sin(a * 3 + seed) * Math.cos(a * 5 - seed * 1.7);
 }
 
 const THEATER_STYLE: Record<CampaignTheater, { kind: 'ridge' | 'towers' | 'mesa' | 'mixed'; tone: number; accentGlow: boolean }> = {
@@ -139,16 +147,33 @@ function buildPerimeter(node: CampaignMapNode, lowQuality: boolean, disposables:
 
   if (style.kind === 'ridge' || style.kind === 'mixed') {
     const geo = new THREE.ConeGeometry(1, 1, 5);
-    const pts = ringPoints(rnd, Math.round(26 * density), 92, 118).map((p) => {
-      const h = 14 + rnd() * 30;
-      return { x: p.x, y: h / 2 - 0.5, z: p.z, sx: 12 + rnd() * 16, sy: h, sz: 12 + rnd() * 16, ry: rnd() * 3 };
+    // three layers: foothills hug the border, mid ridge, tall far range (hazier through fog)
+    const layers = [
+      { n: 34, r0: 41, r1: 48, h0: 5, h1: 11, w0: 9, w1: 15 },
+      { n: 28, r0: 50, r1: 60, h0: 12, h1: 26, w0: 12, w1: 20 },
+      { n: 22, r0: 64, r1: 80, h0: 26, h1: 48, w0: 16, w1: 26 },
+    ];
+    layers.forEach((L, li) => {
+      const pts = ringPoints(rnd, Math.round(L.n * density), L.r0, L.r1).map((p) => {
+        const h = (L.h0 + rnd() * (L.h1 - L.h0)) * skyline(p.a, li * 1.9);
+        return { x: p.x, y: h / 2 - 0.5, z: p.z, sx: L.w0 + rnd() * (L.w1 - L.w0), sy: h, sz: L.w0 + rnd() * (L.w1 - L.w0), ry: rnd() * 3 };
+      });
+      addInstanced(group, geo, mat, pts, disposables);
     });
-    addInstanced(group, geo, mat, pts, disposables);
-    // pine/tree belt in front of the ridge
+    // snow caps on the tall far range
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xe8eef2, roughness: 1, flatShading: true });
+    const capGeo = new THREE.ConeGeometry(0.34, 0.3, 5);
+    const caps = ringPoints(rnd, Math.round(16 * density), 64, 80).map((p) => {
+      const h = (34 + rnd() * 14) * skyline(p.a, 3.8);
+      const w = 16 + rnd() * 8;
+      return { x: p.x, y: h * 0.86, z: p.z, sx: w, sy: h * 0.5, sz: w, ry: rnd() * 3 };
+    });
+    if (node.theater === 'europe') addInstanced(group, capGeo, capMat, caps, disposables);
+    // pine/tree belt right at the border
     const treeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(node.theme.accentColor).lerp(new THREE.Color(0x2c4a2a), 0.6), roughness: 1, flatShading: true });
     const treeGeo = new THREE.ConeGeometry(1, 1, 6);
-    const trees = ringPoints(rnd, Math.round(64 * density), 82, 92).map((p) => {
-      const h = 4 + rnd() * 4;
+    const trees = ringPoints(rnd, Math.round(90 * density), 34, 44).map((p) => {
+      const h = 4 + rnd() * 5;
       return { x: p.x, y: h / 2, z: p.z, sx: 1.6 + rnd(), sy: h, sz: 1.6 + rnd(), ry: rnd() * 3 };
     });
     addInstanced(group, treeGeo, treeMat, trees, disposables);
@@ -156,16 +181,23 @@ function buildPerimeter(node: CampaignMapNode, lowQuality: boolean, disposables:
 
   if (style.kind === 'towers') {
     const geo = new THREE.BoxGeometry(1, 1, 1);
-    const pts = ringPoints(rnd, Math.round(48 * density), 88, 114).map((p) => {
-      const h = 10 + rnd() * 38;
-      return { x: p.x, y: h / 2, z: p.z, sx: 4 + rnd() * 6, sy: h, sz: 4 + rnd() * 6, ry: rnd() * 3 };
+    const layers = [
+      { n: 40, r0: 41, r1: 49, h0: 6, h1: 18 },
+      { n: 36, r0: 52, r1: 63, h0: 14, h1: 36 },
+      { n: 26, r0: 65, r1: 79, h0: 30, h1: 64 },
+    ];
+    layers.forEach((L, li) => {
+      const pts = ringPoints(rnd, Math.round(L.n * density), L.r0, L.r1).map((p) => {
+        const h = (L.h0 + rnd() * (L.h1 - L.h0)) * skyline(p.a, li * 2.3);
+        return { x: p.x, y: h / 2, z: p.z, sx: 4 + rnd() * 6, sy: h, sz: 4 + rnd() * 6, ry: rnd() * 3 };
+      });
+      addInstanced(group, geo, mat, pts, disposables);
     });
-    addInstanced(group, geo, mat, pts, disposables);
     if (style.accentGlow) {
       // neon window strips: thin emissive boxes on a subset of towers
       const glowMat = new THREE.MeshBasicMaterial({ color: node.theme.accentColor });
-      const strips = ringPoints(rnd, Math.round(30 * density), 87, 112).map((p) => {
-        const h = 6 + rnd() * 18;
+      const strips = ringPoints(rnd, Math.round(44 * density), 42, 68).map((p) => {
+        const h = 5 + rnd() * 20;
         return { x: p.x * 0.985, y: h, z: p.z * 0.985, sx: 0.5, sy: 0.35, sz: 5.5, ry: -p.a };
       });
       addInstanced(group, new THREE.BoxGeometry(1, 1, 1), glowMat, strips, disposables);
@@ -174,16 +206,23 @@ function buildPerimeter(node: CampaignMapNode, lowQuality: boolean, disposables:
 
   if (style.kind === 'mesa') {
     const geo = new THREE.CylinderGeometry(0.8, 1, 1, 7);
-    const pts = ringPoints(rnd, Math.round(24 * density), 92, 120).map((p) => {
-      const h = 10 + rnd() * 22;
-      return { x: p.x, y: h / 2 - 0.5, z: p.z, sx: 14 + rnd() * 14, sy: h, sz: 12 + rnd() * 12, ry: rnd() * 3 };
+    const layers = [
+      { n: 26, r0: 41, r1: 49, h0: 4, h1: 10, w0: 8, w1: 14 },
+      { n: 22, r0: 52, r1: 63, h0: 10, h1: 22, w0: 12, w1: 22 },
+      { n: 16, r0: 65, r1: 82, h0: 22, h1: 40, w0: 18, w1: 30 },
+    ];
+    layers.forEach((L, li) => {
+      const pts = ringPoints(rnd, Math.round(L.n * density), L.r0, L.r1).map((p) => {
+        const h = (L.h0 + rnd() * (L.h1 - L.h0)) * skyline(p.a, li * 1.4);
+        return { x: p.x, y: h / 2 - 0.5, z: p.z, sx: L.w0 + rnd() * (L.w1 - L.w0), sy: h, sz: L.w0 + rnd() * (L.w1 - L.w0) * 0.8, ry: rnd() * 3 };
+      });
+      addInstanced(group, geo, mat, pts, disposables);
     });
-    addInstanced(group, geo, mat, pts, disposables);
   }
 
   if (node.theme.weather === 'ember') {
     // lava glow band at the horizon for volcanic nodes
-    const glowGeo = new THREE.TorusGeometry(100, 1.4, 6, 48);
+    const glowGeo = new THREE.TorusGeometry(58, 1.4, 6, 48);
     const glowMat = new THREE.MeshBasicMaterial({ color: 0xff5a1c, transparent: true, opacity: 0.55 });
     const glow = new THREE.Mesh(glowGeo, glowMat);
     glow.rotation.x = Math.PI / 2;

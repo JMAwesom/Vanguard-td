@@ -801,7 +801,7 @@ export class GameAudio {
     const bus = this.getSfxBus(ctx);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    gain.gain.linearRampToValueAtTime(0.55, ctx.currentTime + 1.6);
+    gain.gain.linearRampToValueAtTime(0.4, ctx.currentTime + 2.2); // sits beneath the music bed (music master is volume*0.34)
     gain.connect(bus);
 
     // Low electrical hum (two detuned sines + filtered air handling noise)
@@ -833,7 +833,7 @@ export class GameAudio {
 
     let tick = 0;
     const timer = window.setInterval(() => {
-      if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+      if (!this.ctx || this.ctx.state !== 'running' || this.muted || this.sfxVolume <= 0.01) return;
       tick++;
       if (tick % 6 === 0) this.playRadarPing(gain);
       if (tick % 9 === 4) this.playRadioChatter(gain);
@@ -934,7 +934,7 @@ export class GameAudio {
     bp.frequency.value = (sprint ? 1900 : 1500) + Math.random() * 400;
     bp.Q.value = 1.6;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(sprint ? 0.1 : 0.07, now);
+    g.gain.setValueAtTime(sprint ? 0.07 : 0.045, now);
     g.gain.exponentialRampToValueAtTime(0.0008, now + 0.07);
     ns.connect(bp);
     bp.connect(g);

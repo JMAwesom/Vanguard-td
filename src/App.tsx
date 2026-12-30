@@ -131,7 +131,7 @@ import {
 
 type LobbyTab = 'deploy' | 'loadout' | 'shop' | 'mastery' | 'fabrication' | 'profile';
 type DeploySubTab = 'operations' | 'challenges' | 'events';
-type MasterySubTab = 'mastery' | 'contracts';
+type MasterySubTab = 'mastery' | 'contracts' | 'challenges';
 type ShopFilter = 'all' | 'locked' | 'owned';
 
 const PROJECT_MIRE_ENEMIES: EnemyType[] = [
@@ -195,6 +195,56 @@ function formatResetCountdown(resetAt: number): string {
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
   return `${h}h ${String(m).padStart(2, '0')}m`;
+}
+
+
+/** On-screen move stick for touch / narrow viewports (lobby only). */
+function LobbyMoveStick({ onMove }: { onMove: (x: number, y: number) => void }) {
+  const baseRef = useRef<HTMLDivElement>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const activeId = useRef<number | null>(null);
+  const R = 44;
+  const update = (cx: number, cy: number) => {
+    const r = baseRef.current?.getBoundingClientRect();
+    if (!r) return;
+    let dx = cx - (r.left + r.width / 2);
+    let dy = cy - (r.top + r.height / 2);
+    const len = Math.hypot(dx, dy);
+    if (len > R) {
+      dx = (dx / len) * R;
+      dy = (dy / len) * R;
+    }
+    setKnob({ x: dx, y: dy });
+    onMove(dx / R, dy / R);
+  };
+  const end = () => {
+    activeId.current = null;
+    setKnob({ x: 0, y: 0 });
+    onMove(0, 0);
+  };
+  useEffect(() => () => onMove(0, 0), []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div
+      ref={baseRef}
+      onPointerDown={(e) => {
+        activeId.current = e.pointerId;
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        update(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (activeId.current === e.pointerId) update(e.clientX, e.clientY);
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      className="pointer-events-auto fixed bottom-[300px] left-4 z-30 sm:bottom-[184px] h-[116px] w-[116px] touch-none select-none rounded-full border border-[#9a8458]/70 bg-[#12160f]/55 backdrop-blur-sm lg:hidden"
+      aria-label="Move stick"
+    >
+      <div
+        className="absolute left-1/2 top-1/2 h-[52px] w-[52px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#f0ad42] bg-[#2a3022]/90"
+        style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
+      />
+    </div>
+  );
 }
 
 export default function App() {
@@ -282,7 +332,7 @@ export default function App() {
       if (selectedFab === 'cobalt_9' || selectedFab === 'headhunter') {
         engine.setForgeShowcaseTower(selectedFab);
       }
-    } else if (lobbyTab === 'deploy' && deploySubTab === 'challenges') {
+    } else if ((lobbyTab === 'deploy' && deploySubTab === 'challenges') || (lobbyTab === 'mastery' && masterySubTab === 'challenges')) {
       engine.setLobbyBackdrop('throne');
     } else if (lobbyTab === 'mastery' && masterySubTab === 'contracts') {
       engine.setLobbyBackdrop('bounty');
@@ -864,6 +914,25 @@ export default function App() {
             </button>
           )}
           {lobbyWalking && (
+            <LobbyMoveStick onMove={(x, y) => engineRef.current?.setLobbyStick(x, y)} />
+          )}
+          {lobbyWalking && (
+            <button
+              onClick={() => lobbyPrompt && lobbyPrompt.visible && handleStationRef.current(lobbyPrompt.id)}
+              aria-label="Interact"
+              className={`pointer-events-auto fixed bottom-[310px] right-4 z-30 sm:bottom-[212px] flex h-[72px] w-[72px] flex-col items-center justify-center rounded-full border font-mono text-[10px] font-bold uppercase tracking-[0.1em] backdrop-blur-sm lg:hidden ${
+                lobbyPrompt && lobbyPrompt.visible
+                  ? lobbyPrompt.locked
+                    ? 'border-[#b05a3c] bg-[#2a1a14]/85 text-[#e8b9a4]'
+                    : 'border-[#f0ad42] bg-[#1b2016]/90 text-[#f6dfa8]'
+                  : 'border-[#3d463e] bg-[#12160f]/55 text-[#6f7566]'
+              }`}
+            >
+              <span className="text-lg leading-none">E</span>
+              <span>USE</span>
+            </button>
+          )}
+          {lobbyWalking && (
             <div className="pointer-events-none fixed bottom-[148px] left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap border border-[#3d463e] bg-[#12160f]/70 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#c9c0a8] lg:block">
               WASD MOVE · SHIFT SPRINT · E INTERACT · DRAG ORBIT · SCROLL ZOOM
             </div>
@@ -910,7 +979,7 @@ export default function App() {
                     : lobbyTab === 'shop'
                     ? 'ARMORY / SHOP'
                     : lobbyTab === 'mastery'
-                    ? 'MASTERY & CONTRACTS'
+                    ? 'MASTERY, CONTRACTS & CHALLENGES'
                     : lobbyTab === 'fabrication'
                     ? 'PROTOTYPE FORGE'
                     : 'SERVICE RECORD'}
@@ -937,6 +1006,8 @@ export default function App() {
                       : lobbyTab === 'mastery'
                       ? masterySubTab === 'contracts'
                         ? `FRONTIER BOUNTY CONTRACTS · ${STRIKE_TEAM_CONTRACTS_REQUIRED} REQUIRED`
+                        : masterySubTab === 'challenges'
+                        ? `${profile.completedChallenges.length} / ${CHALLENGES.length} CHALLENGES CLEARED`
                         : 'TOWER MASTERY PROGRESSION'
                       : `COMMANDER PROFILE · LV.${levelInfo.level}`}
                   </span>
@@ -997,6 +1068,7 @@ export default function App() {
                     {([
                       { id: 'mastery', label: 'Tower Mastery', icon: <Star className="w-3.5 h-3.5" /> },
                       { id: 'contracts', label: 'Contracts', icon: <ScrollText className="w-3.5 h-3.5" /> },
+                      { id: 'challenges', label: `Challenges (${profile.completedChallenges.length}/${CHALLENGES.length})`, icon: <Trophy className="w-3.5 h-3.5" /> },
                     ] as { id: MasterySubTab; label: string; icon: React.ReactNode }[]).map((sub) => {
                       const active = masterySubTab === sub.id;
                       return (
@@ -1005,7 +1077,7 @@ export default function App() {
                           onClick={() => setMasterySubTab(sub.id)}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                             active
-                              ? sub.id === 'contracts'
+                              ? sub.id === 'contracts' || sub.id === 'challenges'
                                 ? 'bg-[#d99026]/20 border-[#d99026] text-[#e8c682]'
                                 : 'bg-[#c2ac7c]/20 border-[#c2ac7c] text-white'
                               : 'bg-[#1a1f19] border-[#4c564e]/70 text-[#9a927d] hover:text-[#ede7d5] hover:border-[#7d7762]'
@@ -1021,7 +1093,7 @@ export default function App() {
 
                 <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-5">
                   {/* TAB: DEPLOY -> CHALLENGES */}
-                  {lobbyTab === 'deploy' && deploySubTab === 'challenges' && (
+                  {((lobbyTab === 'deploy' && deploySubTab === 'challenges') || (lobbyTab === 'mastery' && masterySubTab === 'challenges')) && (
                     <div key="challenges" className="lobby-tab-enter">
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {CHALLENGES.map((ch) => {
