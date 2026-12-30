@@ -1,0 +1,9 @@
+<!doctype html><html><body style="margin:0"><div id="m" style="width:400px;height:400px"></div>
+<script type="module">
+import { VanguardEngine } from '../../src/game/engine.ts';
+import { TOWER_CONFIGS } from '../../src/game/types.ts';
+import * as THREE from 'three';
+window.THREE = THREE;
+const e = new VanguardEngine(document.getElementById('m'), () => {}, () => {});
+window.e = e; window.TYPES = Object.keys(TOWER_CONFIGS);
+</script></body></html>
