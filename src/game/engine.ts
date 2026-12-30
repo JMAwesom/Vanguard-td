@@ -140,6 +140,7 @@ import {
   HERO_IK_TOWERS,
   HeroIKState,
 } from './hybridAnim';
+import { rigMotionBegin, rigMotionEnd, strideFreq } from './rigMotion';
 import { buildMap, BuiltMap } from './maps';
 import { buildThroneRoomScene, ThroneRoomScene } from './throneScene';
 import { buildCommandLobbyScene, CommandLobbyScene, LobbyActivePrompt, LobbyStationId } from './commandLobbyScene';
@@ -579,6 +580,7 @@ interface EnemyEntity {
   sonicOwnerId?: number;
   isTraitor?: boolean;
   hitFlinch?: number;
+  hitFromYaw?: number;
   lastYaw?: number;
   bankRoll?: number;
   entranceAge?: number;
@@ -647,6 +649,7 @@ interface UnitEntity {
   hitProxy: THREE.Mesh;
   hitFlinch?: number;
   animState?: CrowdAnimState;
+  hitFromYaw?: number;
   skipDeathAnim?: boolean;
 }
 
@@ -6228,6 +6231,7 @@ export class VanguardEngine {
     if (!isBurn) {
       const isSignificant = actual >= Math.max(25, e.maxHp * 0.04) || kind === 'sniper' || kind === 'rail' || kind === 'rocket' || kind === 'airstrike';
       triggerHitFlinch(e, st.isBoss ? 0.45 : isSignificant ? 0.85 : 0.35);
+      if (owner) e.hitFromYaw = Math.atan2(owner.x - e.x, owner.z - e.z);
     }
     // Strict Damage-Based Economy: $1 Cash per 1 HP of actual damage dealt (never overkill)
     if (dmgForCash > 0) {
@@ -6367,6 +6371,17 @@ export class VanguardEngine {
     u.hp -= actual;
     u.flashTimer = 0.1;
     triggerHitFlinch(u, u.rig.isTank ? 0.35 : 0.75);
+    {
+      let bestD = 30 * 30;
+      for (const en of this.enemies) {
+        if (en.hp <= 0) continue;
+        const d2 = (en.x - u.x) * (en.x - u.x) + (en.z - u.z) * (en.z - u.z);
+        if (d2 < bestD) {
+          bestD = d2;
+          u.hitFromYaw = Math.atan2(en.x - u.x, en.z - u.z);
+        }
+      }
+    }
     this.addFloatingText(
       u.x + (Math.random() - 0.5) * 0.4,
       2.2,
@@ -6826,12 +6841,14 @@ export class VanguardEngine {
         }
         this.updateDetourSurvival(dt);
         this.updateWaveSpawner(dt);
+        this.rigMotionBeginAll();
         this.updateTowers(dt);
         this.updateSentries(dt);
         this.updateRepairDrones(dt);
         this.updateThermiteAndPools(dt);
         this.updateMortarShells(dt);
         this.updateUnits(dt);
+        this.rigMotionEndAll(dt);
         this.updateDroppedWeapons(dt);
         this.updateEnemies(dt);
         this.updateProjectiles(dt);
@@ -7744,6 +7761,51 @@ export class VanguardEngine {
       }
     }
     this.updateTowerMotion(dt);
+  }
+
+  private towerRigOf(t: TowerEntity): R6Rig | undefined {
+    return (
+      t.rangerRig ??
+      t.sniperRig ??
+      t.engineerRig ??
+      t.gunslingerRig ??
+      t.assassinRig ??
+      t.jtacRig ??
+      t.droneOpRig ??
+      t.marksmanRig ??
+      t.headhunterRig
+    );
+  }
+
+  /** Hybrid motion layer: restore each hero rig's raw animated pose before the animation code runs. */
+  private rigMotionBeginAll() {
+    // Hero towers listed in HERO_IK_TOWERS are owned by hybridAnim (Studio); don't double-update them.
+    for (const t of this.towers) if (!HERO_IK_TOWERS.has(t.type)) rigMotionBegin(this.towerRigOf(t));
+    for (const u of this.units) if (!u.rig.isTank && !u.rig.wheels) rigMotionBegin(u.rig);
+  }
+
+  /** ...then add hand-plant IK, recoil follow-through, head lag and directional flinch on top. */
+  private rigMotionEndAll(dt: number) {
+    const q = this.effectsQuality === 'low' ? 'low' : 'high';
+    for (const t of this.towers) {
+      if (t.hp <= 0 || this.deployFx.isDeploying(t.group) || HERO_IK_TOWERS.has(t.type)) continue;
+      const rig = this.towerRigOf(t);
+      if (!rig) continue;
+      rigMotionEnd(rig, { id: t.id, recoil: t.recoil, aimState: t.aimState, reloading: t.reloading }, t.angleY, dt, q);
+    }
+    for (const u of this.units) {
+      if (u.hp <= 0 || u.rig.isTank || u.rig.wheels || u.retreating) continue;
+      const distant = Math.hypot(u.x - this.camera.position.x, u.z - this.camera.position.z) > 55;
+      rigMotionEnd(
+        u.rig,
+        { id: u.id, recoil: u.recoil, aimState: u.aimState, reloading: u.reloading, hitFlinch: u.hitFlinch, hitFromYaw: u.hitFromYaw },
+        u.rig.rootPivot.rotation.y,
+        dt,
+        q,
+        distant,
+        false
+      );
+    }
   }
 
   private updateTowerMotion(dt: number) {
@@ -14411,7 +14473,7 @@ export class VanguardEngine {
           (e.shadowMesh.material as THREE.Material).dispose();
         } else {
           const kind: DeathKind = e.rig.rotors ? 'aircraft' : e.rig.wheels ? 'vehicle' : 'soldier';
-          this.deathFx.spawn(this.scene, e.rig.rootPivot, e.shadowMesh, kind, this.effectsQuality);
+          this.deathFx.spawn(this.scene, e.rig.rootPivot, e.shadowMesh, kind, this.effectsQuality, e.rig, e.hitFromYaw);
         }
         this.enemies.splice(i, 1);
       }
@@ -14437,7 +14499,7 @@ export class VanguardEngine {
           (u.shadowMesh.material as THREE.Material).dispose();
         } else {
           const kind: DeathKind = u.rig.isTank || u.rig.wheels ? 'vehicle' : u.rig.rotors ? 'aircraft' : 'soldier';
-          this.deathFx.spawn(this.scene, u.rig.rootPivot, u.shadowMesh, kind, this.effectsQuality);
+          this.deathFx.spawn(this.scene, u.rig.rootPivot, u.shadowMesh, kind, this.effectsQuality, u.rig, u.hitFromYaw);
         }
         this.units.splice(i, 1);
       }
