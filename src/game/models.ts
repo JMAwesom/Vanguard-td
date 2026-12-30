@@ -1093,6 +1093,41 @@ export function createR6Rig(style: HumanoidStyle): R6Rig {
   };
 }
 
+/** Visible gear progression on R6 rigs: tier 1 plates, 2 NVG mount, 3 pads, 4 exo-braces, 5 camo wraps + comms. Additive only. */
+function applyTierGear(rig: R6Rig, tier: number, camo = 0x4b5d44) {
+  if (tier <= 0) return;
+  const plate = sMat(0x2b3138, 0.5, 0.5);
+  const dark = sMat(0x14171a, 0.6, 0.4);
+  const wrap = sMat(camo, 0.92, 0.04);
+  if (tier >= 1) {
+    part(rig.torsoPivot, 0.62, 0.5, 0.08, 0, 0.1, 0.33, plate, false, true); // front ballistic plate
+    part(rig.torsoPivot, 0.62, 0.5, 0.08, 0, 0.1, -0.33, plate, false, true); // back plate
+  }
+  if (tier >= 2) {
+    part(rig.headPivot, 0.16, 0.12, 0.14, 0, 0.5, 0.34, dark, false, true); // NVG mount
+    part(rig.headPivot, 0.34, 0.1, 0.06, 0, 0.44, 0.38, sMat(0x1e293b, 0.3, 0.7, 0x22c55e, 0.5), false, true); // tube bridge
+  }
+  if (tier >= 3) {
+    part(rig.leftArmPivot, 0.42, 0.18, 0.42, 0, 0.12, 0, plate, false, true); // shoulder pad
+    part(rig.rightArmPivot, 0.42, 0.18, 0.42, 0, 0.12, 0, plate, false, true);
+    part(rig.leftLegPivot, 0.4, 0.2, 0.12, 0, -0.5, 0.24, plate, false, true); // knee pads
+    part(rig.rightLegPivot, 0.4, 0.2, 0.12, 0, -0.5, 0.24, plate, false, true);
+  }
+  if (tier >= 4) {
+    part(rig.leftArmPivot, 0.4, 0.3, 0.4, 0, -0.5, 0, dark, false, true); // forearm exo-braces
+    part(rig.rightArmPivot, 0.4, 0.3, 0.4, 0, -0.5, 0, dark, false, true);
+    part(rig.torsoPivot, 0.9, 0.12, 0.6, 0, -0.34, 0, dark, false, true); // utility belt
+  }
+  if (tier >= 5) {
+    for (let i = 0; i < 4; i++) part(rig.torsoPivot, 0.3, 0.12, 0.62, -0.3 + i * 0.2, 0.3 - (i % 2) * 0.18, 0, wrap, false, true); // camo wrap strips
+    part(rig.headPivot, 0.7, 0.16, 0.7, 0, 0.5, 0, wrap, false, true); // helmet cover
+    const ant = new THREE.Mesh(sCyl(0.02, 0.025, 0.7, 6), sMat(0x1f2937, 0.4, 0.7));
+    ant.position.set(0.22, 0.66, -0.34);
+    markDetail(ant);
+    rig.torsoPivot.add(ant);
+  }
+}
+
 export function createRangerModel(topTier: number, bottomTier: number): R6Rig {
   // Tiers 1–2 on both paths keep the base rifle; DMR / LMG swaps occur ONLY at Tier 3+
   const isDmr = bottomTier >= 3;
@@ -1131,6 +1166,7 @@ export function createRangerModel(topTier: number, bottomTier: number): R6Rig {
     ant.position.set(-0.2, 0.64, -0.34);
     rig.torsoPivot.add(ant);
   }
+  applyTierGear(rig, Math.max(topTier, bottomTier), 0x4b5d44);
   return rig;
 }
 
@@ -1321,6 +1357,7 @@ export function createEngineerModel(topTier: number, bottomTier: number): R6Rig 
       part(rig.rightArmPivot, 0.5, 0.22, 0.5, 0, 0.04, 0, pMat, true, true);
     }
   }
+  applyTierGear(rig, Math.max(topTier, bottomTier), 0x3f4c58);
   return rig;
 }
 
@@ -7368,6 +7405,8 @@ export interface ContractorRig {
   muzzleFlash: THREE.Mesh;
   coreMat: THREE.MeshStandardMaterial;
   laserMastery: boolean;
+  /** Sliding steel door of the side holding cell; engine eases cellDoor.position.z between 0 (shut) and 0.62 (open). */
+  cellDoor: THREE.Group;
 }
 
 /**
@@ -7521,7 +7560,31 @@ export function createContractorModel(tier = 0, laserMastery = false): Contracto
   const muzzleFlash = makeMuzzleFlash(laserMastery ? 0x38bdf8 : 0xfbbf24, laserMastery ? 0.72 : 0.45);
   muzzlePoint.add(muzzleFlash);
 
-  return { rootPivot, upperBody, pistolPivot, muzzlePoint, muzzleFlash, coreMat, laserMastery };
+  // Side holding cell attached to the safehouse pad: barred iron box with a sliding steel door that opens to release rushers
+  const cell = new THREE.Group();
+  cell.position.set(-1.9, 0, 0.1);
+  rootPivot.add(cell);
+  const iron = sMat(0x2a2d31, 0.6, 0.6);
+  const rust = sMat(0x4a3b32, 0.8, 0.3);
+  part(cell, 1.5, 0.1, 1.3, 0, 0.05, 0, rust); // concrete slab
+  part(cell, 1.5, 0.12, 1.3, 0, 1.64, 0, iron); // roof
+  for (const cx of [-0.7, 0.7]) for (const cz of [-0.6, 0.6]) part(cell, 0.1, 1.6, 0.1, cx, 0.85, cz, iron); // corner posts
+  for (let bi = 0; bi < 6; bi++) {
+    const bx = -0.55 + bi * 0.22;
+    part(cell, 0.045, 1.5, 0.045, bx, 0.85, -0.6, iron, false, true); // rear bars
+    part(cell, 0.045, 1.5, 0.045, bx, 0.85, 0.6, iron, false, true); // front bars
+  }
+  for (let bi = 0; bi < 5; bi++) part(cell, 0.045, 1.5, 0.045, -0.7, 0.85, -0.45 + bi * 0.225, iron, false, true); // far side bars
+  part(cell, 1.4, 0.06, 0.06, 0, 0.5, 0.6, iron, false, true); // cross rails
+  part(cell, 1.4, 0.06, 0.06, 0, 1.1, 0.6, iron, false, true);
+  const cellDoor = new THREE.Group();
+  cellDoor.position.set(0.7, 0, 0);
+  cell.add(cellDoor);
+  part(cellDoor, 0.06, 1.46, 1.0, 0, 0.84, 0, iron); // steel door slab (faces the pad)
+  part(cellDoor, 0.08, 0.16, 0.16, -0.05, 0.9, 0.3, sMat(0xc79a3a, 0.3, 0.85), false, true); // brass handle
+  part(cell, 0.5, 0.3, 0.06, 0, 1.4, 0.64, sMat(0xfacc15, 0.5, 0.2), false, true); // warning sign
+
+  return { rootPivot, upperBody, pistolPivot, muzzlePoint, muzzleFlash, coreMat, laserMastery, cellDoor };
 }
 
 export interface SonicSoldierRig {
@@ -8212,7 +8275,7 @@ export function disposeObject3D(obj: THREE.Object3D) {
 export function createScoutModel(topTier: number): R6Rig {
   const isRecon = topTier >= 2;
   const isElite = topTier >= 4;
-  return createR6Rig({
+  const rig = createR6Rig({
     skin: 0xf1c79a,
     torso: isElite ? 0x334155 : isRecon ? 0x3f4f3c : 0x556b45,
     legs: isElite ? 0x1e293b : 0x2f3a29,
@@ -8224,4 +8287,6 @@ export function createScoutModel(topTier: number): R6Rig {
     weapon: isElite ? 'dmr' : 'rifle',
     scale: 0.94,
   });
+  applyTierGear(rig, topTier, 0x556b45);
+  return rig;
 }
