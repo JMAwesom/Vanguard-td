@@ -580,8 +580,8 @@ export class ParticlePool {
     speed: number,
     quality: EffectsQuality
   ): void {
-    const cap = quality === 'low' ? 64 : this.pool.length;
-    const scaledCount = quality === 'low' ? Math.max(1, Math.ceil(count * 0.4)) : count;
+    const cap = quality === 'low' ? Math.max(16, Math.floor(this.pool.length * 0.25)) : this.pool.length;
+    const scaledCount = quality === 'low' ? Math.max(1, Math.ceil(count * 0.25)) : count;
     const mat = this.getMat(color);
     let spawned = 0;
     for (let i = 0; i < cap && spawned < scaledCount; i++) {

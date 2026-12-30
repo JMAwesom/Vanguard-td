@@ -42,7 +42,45 @@ export interface DailyMissionState {
   claimed: boolean;
 }
 
-export type FabricationMaterialId = 'mutagen_core' | 'recon_chip' | 'iron_core';
+export type FabricationMaterialId =
+  | 'iron_core'
+  | 'tungsten_slag'
+  | 'coolant_cell'
+  | 'recon_chip'
+  | 'optical_sensor'
+  | 'mutagen_core'
+  | 'arc_capacitor'
+  | 'quantum_relay'
+  | 'servo_strut'
+  | 'warhead_casing';
+
+export const ALL_FABRICATION_MATERIAL_IDS: FabricationMaterialId[] = [
+  'iron_core',
+  'tungsten_slag',
+  'coolant_cell',
+  'recon_chip',
+  'optical_sensor',
+  'mutagen_core',
+  'arc_capacitor',
+  'quantum_relay',
+  'servo_strut',
+  'warhead_casing',
+];
+
+export function createEmptyMaterials(): Record<FabricationMaterialId, number> {
+  return {
+    iron_core: 0,
+    tungsten_slag: 0,
+    coolant_cell: 0,
+    recon_chip: 0,
+    optical_sensor: 0,
+    mutagen_core: 0,
+    arc_capacitor: 0,
+    quantum_relay: 0,
+    servo_strut: 0,
+    warhead_casing: 0,
+  };
+}
 
 export interface FabricationMaterialInfo {
   id: FabricationMaterialId;
@@ -53,20 +91,6 @@ export interface FabricationMaterialInfo {
 }
 
 export const FABRICATION_MATERIALS: Record<FabricationMaterialId, FabricationMaterialInfo> = {
-  mutagen_core: {
-    id: 'mutagen_core',
-    name: 'Mutagen Core',
-    shortName: 'Mutagen',
-    source: 'Clear Project Mire or defeat Subject-09: Bio-Leviathan',
-    color: 'emerald',
-  },
-  recon_chip: {
-    id: 'recon_chip',
-    name: 'Recon Ballistic Chip',
-    shortName: 'Recon Chip',
-    source: 'Drop from Major Bosses in Project Mire, challenges, or special ops',
-    color: 'sky',
-  },
   iron_core: {
     id: 'iron_core',
     name: 'Iron Core Alloy',
@@ -74,58 +98,185 @@ export const FABRICATION_MATERIALS: Record<FabricationMaterialId, FabricationMat
     source: 'Defeat any Major Boss in standard, challenge, or special ops',
     color: 'amber',
   },
+  tungsten_slag: {
+    id: 'tungsten_slag',
+    name: 'Tungsten Slag',
+    shortName: 'Tungsten',
+    source: 'Drops from Juggernaut Bosses, Armored Siege Bosses & Intermediate+ bosses',
+    color: 'amber',
+  },
+  coolant_cell: {
+    id: 'coolant_cell',
+    name: 'Sub-Zero Coolant Cell',
+    shortName: 'Coolant Cell',
+    source: 'Drops from Elite Warlords, Abyssal Leviathans & Alpine/Fjord bosses',
+    color: 'sky',
+  },
+  recon_chip: {
+    id: 'recon_chip',
+    name: 'Recon Ballistic Chip',
+    shortName: 'Recon Chip',
+    source: 'Drops from Major Bosses in Project Mire, PMC Warlords & Special Ops',
+    color: 'sky',
+  },
+  optical_sensor: {
+    id: 'optical_sensor',
+    name: 'Optical Sensor Array',
+    shortName: 'Optical Array',
+    source: 'Drops from PMC Warlords, Elite Warlords & recon-tier bosses',
+    color: 'sky',
+  },
+  mutagen_core: {
+    id: 'mutagen_core',
+    name: 'Mutagen Core',
+    shortName: 'Mutagen',
+    source: 'Clear Project Mire or defeat Subject-09: Bio-Leviathan',
+    color: 'emerald',
+  },
+  arc_capacitor: {
+    id: 'arc_capacitor',
+    name: 'Arc-Capacitor Coil',
+    shortName: 'Arc Coil',
+    source: 'Drops from Globex Overlords, Elite+ bosses & energy-tier titans',
+    color: 'sky',
+  },
+  quantum_relay: {
+    id: 'quantum_relay',
+    name: 'Quantum Telemetry Relay',
+    shortName: 'Quantum Relay',
+    source: 'Drops from Globex Overlords & Expert/Elite final bosses',
+    color: 'emerald',
+  },
+  servo_strut: {
+    id: 'servo_strut',
+    name: 'Titanium Servo Strut',
+    shortName: 'Servo Strut',
+    source: 'Drops from heavy mechanical bosses & Elite Warlords',
+    color: 'amber',
+  },
+  warhead_casing: {
+    id: 'warhead_casing',
+    name: 'High-Explosive Warhead Casing',
+    shortName: 'HE Casing',
+    source: 'Drops from Globex Overlords, Siege Titans & Expert bosses',
+    color: 'amber',
+  },
 };
 
+export interface FabricationPartDef {
+  id: string;
+  name: string;
+  materialId: FabricationMaterialId;
+  materialQty: number;
+  creditsCost: number;
+}
+
+export type ForgeBlueprintTower = 'headhunter' | 'cobalt_9' | 'vanguard_mech';
+
 export interface FabricationRecipe {
-  towerType: TowerType;
+  towerType: ForgeBlueprintTower;
   name: string;
   creditsCost: number;
-  materials: Partial<Record<FabricationMaterialId, number>>;
+  finalCost: number;
+  parts: FabricationPartDef[];
   tagline: string;
+  metaLabel: string;
   tier6Note: string;
 }
 
 export const FABRICATION_RECIPES: FabricationRecipe[] = [
   {
-    towerType: 'cobalt_9',
-    name: 'COBALT-9',
-    creditsCost: 2500,
-    materials: {
-      mutagen_core: 2,
-      recon_chip: 2,
-      iron_core: 3,
-    },
-    tagline:
-      'Dual-mode plasma soldier. Fires rapid Assault/Minigun bursts at unarmored foes and automatically shifts to piercing Railgun Mode against armored or radioactive enemies.',
-    tier6Note: 'Tier 6 Apex fabrication blueprint reserved for future foundry expansion.',
-  },
-  {
     towerType: 'headhunter',
     name: 'HEADHUNTER',
-    creditsCost: 2000,
-    materials: {
-      mutagen_core: 1,
-      recon_chip: 2,
-      iron_core: 2,
-    },
+    creditsCost: 6500,
+    finalCost: 1000,
+    parts: [
+      { id: 'hh_p1', name: 'Reinforced Hilt & Crossguard', materialId: 'iron_core', materialQty: 5, creditsCost: 1000 },
+      { id: 'hh_p2', name: 'Heavy Tungsten Cleaver Core', materialId: 'tungsten_slag', materialQty: 4, creditsCost: 1100 },
+      { id: 'hh_p3', name: 'Cryo-Kinetic Edge Emitter', materialId: 'coolant_cell', materialQty: 4, creditsCost: 1200 },
+      { id: 'hh_p4', name: 'Gyroscopic Swing Stabilizer', materialId: 'recon_chip', materialQty: 4, creditsCost: 1100 },
+      { id: 'hh_p5', name: 'Thermal Visor Mask', materialId: 'optical_sensor', materialQty: 3, creditsCost: 1100 },
+    ],
     tagline:
-      'One-path Void melee executioner ($700 base). Uncapped pierce per swing with heavy slow, balanced by a slow attack speed.',
+      'Close-quarters executioner wielding a cryo-kinetic cleaver with uncapped cleave targets and heavy slow debuffs.',
+    metaLabel: '5 Parts + Final · 1-Path · Melee · Land · Lim 4',
     tier6Note: 'Tier 6 disabled for balance this patch.',
+  },
+  {
+    towerType: 'cobalt_9',
+    name: 'COBALT-9',
+    creditsCost: 8500,
+    finalCost: 1200,
+    parts: [
+      { id: 'c9_p1', name: 'Exo-Plated Combat Chassis', materialId: 'iron_core', materialQty: 6, creditsCost: 1000 },
+      { id: 'c9_p2', name: 'Magnetic Railgun Barrel', materialId: 'tungsten_slag', materialQty: 5, creditsCost: 1200 },
+      { id: 'c9_p3', name: 'Plasma Containment Core', materialId: 'mutagen_core', materialQty: 4, creditsCost: 1400 },
+      { id: 'c9_p4', name: 'High-Voltage Capacitor Bank', materialId: 'arc_capacitor', materialQty: 4, creditsCost: 1200 },
+      { id: 'c9_p5', name: 'Ballistic Fire-Control Chip', materialId: 'recon_chip', materialQty: 5, creditsCost: 1200 },
+      { id: 'c9_p6', name: 'Quantum Targeting Matrix', materialId: 'quantum_relay', materialQty: 3, creditsCost: 1300 },
+    ],
+    tagline:
+      'Dual-mode plasma soldier. Rapid Assault/Minigun bursts vs. unarmored targets, auto-switching to piercing Railgun Mode against armor.',
+    metaLabel: '6 Parts + Final · 1-Path · Land & Cliff · Lim 4',
+    tier6Note: 'Tier 6 Apex fabrication blueprint reserved for future foundry expansion.',
   },
   {
     towerType: 'vanguard_mech',
     name: 'VANGUARD MECH',
-    creditsCost: 3500,
-    materials: {
-      mutagen_core: 1,
-      recon_chip: 3,
-      iron_core: 4,
-    },
+    creditsCost: 12000,
+    finalCost: 1000,
+    parts: [
+      { id: 'vm_p1', name: 'Heavy Bipedal Frame & Torso Hull', materialId: 'iron_core', materialQty: 10, creditsCost: 1800 },
+      { id: 'vm_p2', name: 'Hydraulic Leg Actuators', materialId: 'servo_strut', materialQty: 6, creditsCost: 1800 },
+      { id: 'vm_p3', name: 'Twin Rotary Autocannon Arms', materialId: 'recon_chip', materialQty: 6, creditsCost: 2000 },
+      { id: 'vm_p4', name: 'Shoulder-Mounted Rocket Pods', materialId: 'warhead_casing', materialQty: 5, creditsCost: 2000 },
+      { id: 'vm_p5', name: 'Bio-Fusion Reactor Core', materialId: 'mutagen_core', materialQty: 5, creditsCost: 2200 },
+      { id: 'vm_p6', name: 'Neural Pilot Cockpit & HUD', materialId: 'quantum_relay', materialQty: 4, creditsCost: 1200 },
+    ],
     tagline:
-      'Heavy tactical combat mech fabricated from salvaged armor cores. PlaneDrop deploy, twin autocannons, thermal optics, rocket pod, dual miniguns, and rail-laser.',
+      'Heavy pilotable combat mech with dorsal drone docking. Twin autocannons, shoulder rocket salvo, dual miniguns, and rail-laser.',
+    metaLabel: '6 Parts + Final · Manual Pilot Capable · Land',
     tier6Note: 'Tier 6 disabled for balance this patch.',
   },
 ];
+
+export interface ContractProgressStats {
+  modernOnlyHardWins: number;
+  spawnerDamageDealt: number;
+  noLeak30WaveHardWins: number;
+  combinedArmsMaxed: number;
+  explosiveTowerDamage: number;
+  armoredEnemiesDestroyed: number;
+  maxJtacKillsSingleMatch: number;
+  bioLeviathanHardKills: number;
+  maxEndlessOrEliteWave: number;
+  eliteNoEco15Waves: number;
+  lowHp10WavesWin: number;
+  bossKillsNoMarksmanNuke: number;
+  mireEliteNoLeak: number;
+  hardEliteWinStreak: number;
+  currentHardEliteStreak: number;
+}
+
+export function createEmptyContractStats(): ContractProgressStats {
+  return {
+    modernOnlyHardWins: 0,
+    spawnerDamageDealt: 0,
+    noLeak30WaveHardWins: 0,
+    combinedArmsMaxed: 0,
+    explosiveTowerDamage: 0,
+    armoredEnemiesDestroyed: 0,
+    maxJtacKillsSingleMatch: 0,
+    bioLeviathanHardKills: 0,
+    maxEndlessOrEliteWave: 0,
+    eliteNoEco15Waves: 0,
+    lowHp10WavesWin: 0,
+    bossKillsNoMarksmanNuke: 0,
+    mireEliteNoLeak: 0,
+    hardEliteWinStreak: 0,
+    currentHardEliteStreak: 0,
+  };
+}
 
 export interface PlayerProfile {
   name: string;
@@ -151,6 +302,11 @@ export interface PlayerProfile {
   selectedMasteryTower: TowerType;
   earnedBadges: string[];
   materials: Record<FabricationMaterialId, number>;
+  forgeAssembledParts?: Partial<Record<ForgeBlueprintTower, number>>;
+  voidMinerContractsDone?: boolean;
+  voidMinerCutsceneSeen?: boolean;
+  voidMinerUnlocked?: boolean;
+  contractStats?: ContractProgressStats;
   keybinds: KeybindConfig;
   dailyMissions: DailyMissionState[];
   dailyResetAt: number;
@@ -163,7 +319,9 @@ export const SCRAPYARD_ELITE_BADGE_ID = 'scrapyard_elite_cleared';
 export const VOID_SAVIOR_BADGE_ID = 'void_miner_missing_cave_savior';
 export const DETOUR_SURVIVOR_BADGE_ID = 'the_detour_meltdown_unlocked';
 export const NIGHTMARE_CONQUEROR_BADGE_ID = 'nightmare_chapter_4_harvester_unlocked';
-export const STRIKE_TEAM_CONTRACTS_REQUIRED = 3;
+export const STRIKE_TEAM_CONTRACTS_REQUIRED = 5;
+export const CONTRACTS_UNLOCK_LEVEL = 50;
+export const FORGE_UNLOCK_LEVEL = 75;
 
 export interface NightmareChapterDef {
   chapter: 1 | 2 | 3 | 4;
@@ -335,6 +493,8 @@ export const MASTERY_TOWER_ORDER: TowerType[] = [
   'marksman',
   'vanguard_mech',
   'scout',
+  'droid_station',
+  'supply_line',
 ];
 
 function makePendingMastery(
@@ -475,9 +635,9 @@ export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
   },
   drone_operator: {
     ...makePendingMastery('drone_operator', 12, 22, 12, 1.15),
-    passiveName: 'Autonomous Swarm',
-    passiveDesc: 'Active ability (35s CD): Spawns Robot Dogs & Drone Swarms with infinite range that attack all enemies (Hidden & Flying).',
-    passiveStatus: 'live',
+    passiveName: 'Tactical Drone Uplink',
+    passiveDesc: 'Command drones via the Tactical Tablet: Recon Quadcopter, FPV Strike Drone, and Reaper Gunship Drone.',
+    passiveStatus: 'pending',
   },
   cobalt_9: {
     ...makePendingMastery('cobalt_9', 15, 26, 12, 1.5),
@@ -604,6 +764,18 @@ export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
   scout: {
     ...makePendingMastery('scout', 10, 18, 10, 0.9),
     passiveName: 'Rapid Recon',
+    passiveDesc: 'Mastery Rework — Coming Soon / Disabled for Balance.',
+    passiveStatus: 'pending',
+  },
+  droid_station: {
+    ...makePendingMastery('droid_station', 12, 20, 10, 1.4),
+    passiveName: 'Automated Assembly',
+    passiveDesc: 'Mastery Rework — Coming Soon / Disabled for Balance.',
+    passiveStatus: 'pending',
+  },
+  supply_line: {
+    ...makePendingMastery('supply_line', 0, 0, 10, 1.0),
+    passiveName: 'Priority Airlift',
     passiveDesc: 'Mastery Rework — Coming Soon / Disabled for Balance.',
     passiveStatus: 'pending',
   },
@@ -768,99 +940,177 @@ const BOSS_CONTRACT_ROTATION: { id: string; label: string; goal: number; reward:
   { id: 'harbor_leviathan', label: 'Abyssal Leviathan', goal: 1, reward: 720 },
 ];
 
-export const CONTRACT_UNLOCK_TOWERS: TowerType[] = ['strike_team', 'arbalist'];
+export const CONTRACT_UNLOCK_TOWERS: TowerType[] = ['strike_team', 'arbalist', 'void_miner'];
+
+export const CONTRACT_TOWER_META: Partial<Record<TowerType, { title: string; subtitle: string; badge: string }>> = {
+  strike_team: {
+    title: 'OMEGA TEAM',
+    subtitle: 'Deploys elite modern fireteams, combat UGVs, Bradley IFVs & M1A2 Abrams MBTs.',
+    badge: '10-LEVEL ELITE MODERN COMBINED-ARMS',
+  },
+  arbalist: {
+    title: 'ARBALIST',
+    subtitle: 'Endgame explosive bolt artillery tower for crushing armor formations.',
+    badge: '1-PATH · LAND & CLIFF · EXPLOSIVE',
+  },
+  void_miner: {
+    title: 'VOID MINER',
+    subtitle: 'Secret multi-step excavation unlock. Complete all 5 contracts, witness the discovery cutscene, then clear the Wave 11+ cave breach.',
+    badge: 'SECRET QUESTLINE · 3-STAGE UNLOCK',
+  },
+};
 
 export function getUnlockContractsForTower(targetTower: TowerType): ContractDefinition[] {
   if (targetTower === 'void_miner') {
     return [
       {
-        id: 'unlock_void_miner_boss',
-        title: 'Apex Hunt: PMC Warlord',
+        id: 'unlock_void_miner_1',
+        title: 'Subterranean Survival',
+        issuer: 'Seismic Ops',
+        description: 'Survive the first 15 waves of Elite difficulty without placing any economy/supply towers.',
+        goal: 1,
+        rewardCredits: 1500,
+        getValue: (p) => p.contractStats?.eliteNoEco15Waves ?? 0,
+      },
+      {
+        id: 'unlock_void_miner_2',
+        title: 'Deep Core Defense',
+        issuer: 'Vanguard Command',
+        description: 'Hold base at 1 HP (or under 10% HP) for 10 consecutive waves and win.',
+        goal: 1,
+        rewardCredits: 1800,
+        getValue: (p) => p.contractStats?.lowHp10WavesWin ?? 0,
+      },
+      {
+        id: 'unlock_void_miner_3',
+        title: 'Abyssal Hunter',
         issuer: 'The Gunslinger',
-        description: 'Defeat the PMC Warlord boss 10× in live combat (Extreme Unlock).',
-        goal: 10,
-        rewardCredits: 900,
-        getValue: (p) => p.bossKillsByType?.['pmc_warlord'] ?? 0,
+        description: "Defeat 25 Major Bosses without using Marksman's Level 6 Nuclear Shot.",
+        goal: 25,
+        rewardCredits: 2000,
+        getValue: (p) => p.contractStats?.bossKillsNoMarksmanNuke ?? 0,
       },
       {
-        id: 'unlock_void_miner_dmg',
-        title: 'Veteran Marksman Firepower',
+        id: 'unlock_void_miner_4',
+        title: 'Untouchable Fortress',
         issuer: 'Marshal Boone',
-        description: 'Deal 500,000 total damage using Recon Sniper.',
-        goal: 500000,
-        rewardCredits: 850,
-        getValue: (p) => Math.round(p.towerDamageDealt?.recon_sniper ?? 0),
+        description: 'Clear Project Mire on Elite difficulty with zero leaks.',
+        goal: 1,
+        rewardCredits: 2200,
+        getValue: (p) => p.contractStats?.mireEliteNoLeak ?? 0,
       },
       {
-        id: 'unlock_void_miner_kills',
-        title: 'Total Barracks Mastery',
-        issuer: 'Syndicate Broker',
-        description: 'Score 1,200 eliminations using Barracks squads.',
-        goal: 1200,
-        rewardCredits: 750,
-        getValue: (p) => p.towerKills?.barracks ?? 0,
+        id: 'unlock_void_miner_5',
+        title: 'Grandmaster Tactician',
+        issuer: 'High Command',
+        description: 'Win 5 consecutive matches on Hard or Elite difficulty.',
+        goal: 5,
+        rewardCredits: 2500,
+        getValue: (p) => p.contractStats?.hardEliteWinStreak ?? 0,
       },
     ];
   }
   if (targetTower === 'arbalist') {
     return [
       {
-        id: 'unlock_arbalist_boss',
-        title: 'Hunt: Elite Warlord',
-        issuer: 'The Gunslinger',
-        description: 'Defeat the Elite Warlord boss 1× in live combat.',
-        goal: 1,
-        rewardCredits: 620,
-        getValue: (p) => p.bossKillsByType?.['elite_warlord'] ?? 0,
+        id: 'unlock_arbalist_1',
+        title: 'Heavy Ordinance',
+        issuer: 'Ordnance Corps',
+        description: 'Deal 1,000,000 cumulative splash/explosive damage with Mortar Team or Meltdown.',
+        goal: 1000000,
+        rewardCredits: 1200,
+        getValue: (p) => Math.round(p.contractStats?.explosiveTowerDamage ?? ((p.towerDamageDealt?.mortar ?? 0) + (p.towerDamageDealt?.meltdown ?? 0))),
       },
       {
-        id: 'unlock_arbalist_dmg',
-        title: 'Mortar Firepower',
+        id: 'unlock_arbalist_2',
+        title: 'Siege Breaker',
         issuer: 'Marshal Boone',
-        description: 'Deal 28,000 total damage using Mortar.',
-        goal: 28000,
-        rewardCredits: 420,
-        getValue: (p) => Math.round(p.towerDamageDealt?.mortar ?? 0),
+        description: 'Destroy 250 heavily armored enemies using high-caliber or explosive towers.',
+        goal: 250,
+        rewardCredits: 1400,
+        getValue: (p) => p.contractStats?.armoredEnemiesDestroyed ?? 0,
       },
       {
-        id: 'unlock_arbalist_kills',
-        title: 'Engineer Takedowns',
-        issuer: 'Chief Mechanic',
-        description: 'Score 50 eliminations using Engineer.',
+        id: 'unlock_arbalist_3',
+        title: 'Precision Demolition',
+        issuer: 'JTAC Control',
+        description: 'Land 50 manual JTAC airstrike kills in a single match.',
         goal: 50,
-        rewardCredits: 380,
-        getValue: (p) => p.towerKills?.engineer ?? 0,
+        rewardCredits: 1500,
+        getValue: (p) => p.contractStats?.maxJtacKillsSingleMatch ?? 0,
+      },
+      {
+        id: 'unlock_arbalist_4',
+        title: 'Boss Annihilation',
+        issuer: 'The Gunslinger',
+        description: 'Eliminate Subject-09: Bio-Leviathan 5 times on Hard or higher.',
+        goal: 5,
+        rewardCredits: 1800,
+        getValue: (p) => p.contractStats?.bioLeviathanHardKills ?? 0,
+      },
+      {
+        id: 'unlock_arbalist_5',
+        title: 'Endgame Endurance',
+        issuer: 'High Command',
+        description: 'Survive to Wave 40+ in Endless or Elite mode.',
+        goal: 40,
+        rewardCredits: 2000,
+        getValue: (p) => p.contractStats?.maxEndlessOrEliteWave ?? 0,
       },
     ];
   }
-  // Default: Strike Team
+  // Default: OMEGA TEAM (strike_team)
   return [
     {
-      id: 'unlock_strike_team_boss',
-      title: 'Hunt: Juggernaut Boss',
+      id: 'unlock_omega_1',
+      title: 'Operation Iron Curtain',
+      issuer: 'Vanguard Command',
+      description: 'Beat Hard or Elite difficulty using only modern/military towers (no sci-fi/energy towers).',
+      goal: 1,
+      rewardCredits: 1200,
+      getValue: (p) => p.contractStats?.modernOnlyHardWins ?? 0,
+    },
+    {
+      id: 'unlock_omega_2',
+      title: 'Armor Supremacy',
+      issuer: 'Chief Mechanic',
+      description: 'Deal 750,000 total damage using spawner units (PMC Base, Scrapyard, or First Responders).',
+      goal: 750000,
+      rewardCredits: 1500,
+      getValue: (p) =>
+        Math.round(
+          p.contractStats?.spawnerDamageDealt ??
+            ((p.towerDamageDealt?.pmc_base ?? 0) +
+              (p.towerDamageDealt?.scrapyard ?? 0) +
+              (p.towerDamageDealt?.first_responders ?? 0))
+        ),
+    },
+    {
+      id: 'unlock_omega_3',
+      title: 'Juggernaut Executioner',
       issuer: 'The Gunslinger',
-      description: 'Defeat the Juggernaut Boss 2× in live combat.',
-      goal: 2,
-      rewardCredits: 380,
-      getValue: (p) => p.bossKillsByType?.['boss'] ?? 0,
+      description: 'Defeat 15 Major Bosses across Standard or Challenge modes.',
+      goal: 15,
+      rewardCredits: 1500,
+      getValue: (p) => p.stats.bossKills ?? 0,
     },
     {
-      id: 'unlock_strike_team_dmg',
-      title: 'Ranger Firepower',
+      id: 'unlock_omega_4',
+      title: 'No-Leak Perimeter',
       issuer: 'Marshal Boone',
-      description: 'Deal 25,000 total damage using Ranger.',
-      goal: 25000,
-      rewardCredits: 400,
-      getValue: (p) => Math.round(p.towerDamageDealt?.ranger ?? 0),
+      description: 'Complete a 30+ wave match on Hard+ without losing a single base HP.',
+      goal: 1,
+      rewardCredits: 1800,
+      getValue: (p) => p.contractStats?.noLeak30WaveHardWins ?? 0,
     },
     {
-      id: 'unlock_strike_team_kills',
-      title: 'Gunslinger Bounty',
-      issuer: 'Syndicate Broker',
-      description: 'Score 40 eliminations using Gunslinger.',
-      goal: 40,
-      rewardCredits: 420,
-      getValue: (p) => p.towerKills?.gunslinger ?? 0,
+      id: 'unlock_omega_5',
+      title: 'Combined-Arms Mastery',
+      issuer: 'High Command',
+      description: 'Deploy and maintain max-level PMC Base, Supply Truck, and AA Turret simultaneously in one match.',
+      goal: 1,
+      rewardCredits: 2000,
+      getValue: (p) => p.contractStats?.combinedArmsMaxed ?? 0,
     },
   ];
 }
@@ -1769,11 +2019,12 @@ export function createDefaultProfile(): PlayerProfile {
     disabledMastery: {},
     selectedMasteryTower: 'ranger',
     earnedBadges: [],
-    materials: {
-      mutagen_core: 0,
-      recon_chip: 0,
-      iron_core: 0,
-    },
+    materials: createEmptyMaterials(),
+    forgeAssembledParts: {},
+    voidMinerContractsDone: false,
+    voidMinerCutsceneSeen: false,
+    voidMinerUnlocked: false,
+    contractStats: createEmptyContractStats(),
     keybinds: cloneDefaultKeybinds(),
     dailyMissions: fresh.missions,
     dailyResetAt: fresh.resetAt,
@@ -1819,7 +2070,7 @@ export function loadProfile(): PlayerProfile {
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
     if (!raw) return createDefaultProfile();
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
-    const validTowers: TowerType[] = ['ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'scout'];
+    const validTowers: TowerType[] = ['ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'scout', 'droid_station', 'supply_line'];
     const unlocked = Array.isArray(parsed.unlockedTowers)
       ? Array.from(
           new Set([
@@ -1931,10 +2182,24 @@ export function loadProfile(): PlayerProfile {
       earnedBadges: Array.isArray(parsed.earnedBadges)
         ? parsed.earnedBadges.filter((id): id is string => typeof id === 'string')
         : [],
-      materials: {
-        mutagen_core: Math.max(0, Math.floor(parsed.materials?.mutagen_core ?? 0)),
-        recon_chip: Math.max(0, Math.floor(parsed.materials?.recon_chip ?? 0)),
-        iron_core: Math.max(0, Math.floor(parsed.materials?.iron_core ?? 0)),
+      materials: (() => {
+        const m = createEmptyMaterials();
+        for (const id of ALL_FABRICATION_MATERIAL_IDS) {
+          m[id] = Math.max(0, Math.floor(parsed.materials?.[id] ?? 0));
+        }
+        return m;
+      })(),
+      forgeAssembledParts: {
+        headhunter: Math.max(0, Math.floor(parsed.forgeAssembledParts?.headhunter ?? 0)),
+        cobalt_9: Math.max(0, Math.floor(parsed.forgeAssembledParts?.cobalt_9 ?? 0)),
+        vanguard_mech: Math.max(0, Math.floor(parsed.forgeAssembledParts?.vanguard_mech ?? 0)),
+      },
+      voidMinerContractsDone: !!parsed.voidMinerContractsDone,
+      voidMinerCutsceneSeen: !!parsed.voidMinerCutsceneSeen,
+      voidMinerUnlocked: !!parsed.voidMinerUnlocked || (unlocked as TowerType[]).includes('void_miner'),
+      contractStats: {
+        ...createEmptyContractStats(),
+        ...(parsed.contractStats && typeof parsed.contractStats === 'object' ? parsed.contractStats : {}),
       },
       keybinds,
       dailyMissions: daily.missions.map((m) => ({

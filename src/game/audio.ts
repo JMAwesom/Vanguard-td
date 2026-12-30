@@ -1773,4 +1773,402 @@ export class GameAudio {
     nGain.connect(bus);
     noise.start(now, Math.random() * 0.3, 0.2);
   }
+
+  // ── Signature Weapon, Aircraft & Radio SFX (polyphony-guarded + ±6% pitch randomization) ──
+  private sigCooldowns = new Map<string, number>();
+
+  private canPlaySig(key: string, minGapSec: number): boolean {
+    const now = this.ctx ? this.ctx.currentTime : 0;
+    const prev = this.sigCooldowns.get(key) ?? -999;
+    if (now - prev < minGapSec) return false;
+    this.sigCooldowns.set(key, now);
+    return true;
+  }
+
+  private randPitch(base: number): number {
+    return base * (0.94 + Math.random() * 0.12);
+  }
+
+  /** Cobalt-9 Railgun: electromagnetic charge hum (110→240Hz) + supersonic plasma crack (1800→180Hz). */
+  public playCobaltRailgun() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('cobalt_rail', 0.09)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+
+    const hum = ctx.createOscillator();
+    const humGain = ctx.createGain();
+    hum.type = 'sawtooth';
+    hum.frequency.setValueAtTime(this.randPitch(110), now);
+    hum.frequency.exponentialRampToValueAtTime(this.randPitch(240), now + 0.07);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(680, now);
+    humGain.gain.setValueAtTime(0.001, now);
+    humGain.gain.linearRampToValueAtTime(0.065, now + 0.03);
+    humGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    hum.connect(lp);
+    lp.connect(humGain);
+    humGain.connect(bus);
+    hum.start(now);
+    hum.stop(now + 0.24);
+
+    // Sub-sine body
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(this.randPitch(190), now + 0.03);
+    sub.frequency.exponentialRampToValueAtTime(48, now + 0.29);
+    subGain.gain.setValueAtTime(0.11, now + 0.03);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.31);
+    sub.connect(subGain);
+    subGain.connect(bus);
+    sub.start(now + 0.03);
+    sub.stop(now + 0.32);
+
+    // Supersonic plasma crack
+    const crack = ctx.createBufferSource();
+    crack.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(this.randPitch(1800), now + 0.03);
+    bp.frequency.exponentialRampToValueAtTime(180, now + 0.21);
+    bp.Q.value = 1.4;
+    const cGain = ctx.createGain();
+    cGain.gain.setValueAtTime(0.12, now + 0.03);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    crack.connect(bp);
+    bp.connect(cGain);
+    cGain.connect(bus);
+    crack.start(now + 0.03, Math.random() * 0.3, 0.21);
+  }
+
+  /** Headhunter Cryo-Cleaver: metallic whoosh (600→140Hz) + crystalline frost-shatter chime (2200Hz). */
+  public playHeadhunterSlash(hitCount = 1) {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('hh_slash', 0.12)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+
+    const whoosh = ctx.createBufferSource();
+    whoosh.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(this.randPitch(600), now);
+    bp.frequency.exponentialRampToValueAtTime(140, now + 0.18);
+    bp.Q.value = 2.0;
+    const wg = ctx.createGain();
+    wg.gain.setValueAtTime(0.001, now);
+    wg.gain.linearRampToValueAtTime(0.13, now + 0.04);
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+    whoosh.connect(bp);
+    bp.connect(wg);
+    wg.connect(bus);
+    whoosh.start(now, Math.random() * 0.35, 0.22);
+
+    if (hitCount > 0) {
+      const bell = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      bell.type = 'sine';
+      bell.frequency.setValueAtTime(this.randPitch(2200), now + 0.045);
+      bell.frequency.exponentialRampToValueAtTime(1750, now + 0.22);
+      bGain.gain.setValueAtTime(Math.min(0.075, 0.045 + hitCount * 0.008), now + 0.045);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      bell.connect(bGain);
+      bGain.connect(bus);
+      bell.start(now + 0.045);
+      bell.stop(now + 0.28);
+    }
+  }
+
+  /** Supply Line Cargo Plane flyover: deep twin-prop drone (65–95Hz) panned left-to-right. */
+  public playSupplyPlaneFlyover() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('supply_plane', 0.8)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    const dur = 3.2;
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc1.frequency.setValueAtTime(this.randPitch(72), now);
+    osc1.frequency.linearRampToValueAtTime(this.randPitch(92), now + dur * 0.45);
+    osc1.frequency.linearRampToValueAtTime(this.randPitch(62), now + dur);
+    osc2.frequency.setValueAtTime(this.randPitch(144), now);
+    osc2.frequency.linearRampToValueAtTime(this.randPitch(124), now + dur);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 260;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.095, now + dur * 0.42);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc1.connect(lp);
+    osc2.connect(lp);
+    lp.connect(g);
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(-0.85, now);
+      panner.pan.linearRampToValueAtTime(0.85, now + dur);
+      g.connect(panner);
+      panner.connect(bus);
+    } else {
+      g.connect(bus);
+    }
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + dur + 0.05);
+    osc2.stop(now + dur + 0.05);
+  }
+
+  /** Supply Line crate landing: muffled chute rustle + heavy thud (120→40Hz). */
+  public playCrateLandingThud() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('crate_thud', 0.25)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+
+    const rustle = ctx.createBufferSource();
+    rustle.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 780;
+    bp.Q.value = 1.2;
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(0.055, now);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    rustle.connect(bp);
+    bp.connect(rg);
+    rg.connect(bus);
+    rustle.start(now, Math.random() * 0.4, 0.18);
+
+    const thud = ctx.createOscillator();
+    const tg = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(this.randPitch(120), now + 0.03);
+    thud.frequency.exponentialRampToValueAtTime(40, now + 0.24);
+    tg.gain.setValueAtTime(0.18, now + 0.03);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    thud.connect(tg);
+    tg.connect(bus);
+    thud.start(now + 0.03);
+    thud.stop(now + 0.28);
+  }
+
+  /** JTAC / Drone Operator PTT radio squelch: 1900Hz 40ms chirp + static burst. */
+  public playRadioSquelch() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('radio_squelch', 0.08)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+
+    const beep = ctx.createOscillator();
+    const bg = ctx.createGain();
+    beep.type = 'square';
+    beep.frequency.setValueAtTime(this.randPitch(1900), now);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2600;
+    bg.gain.setValueAtTime(0.042, now);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+    beep.connect(lp);
+    lp.connect(bg);
+    bg.connect(bus);
+    beep.start(now);
+    beep.stop(now + 0.048);
+
+    const ns = ctx.createBufferSource();
+    ns.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1750;
+    bp.Q.value = 2.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now + 0.038);
+    ng.gain.linearRampToValueAtTime(0.05, now + 0.052);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    ns.connect(bp);
+    bp.connect(ng);
+    ng.connect(bus);
+    ns.start(now + 0.038, Math.random() * 0.4, 0.12);
+  }
+
+  /** Marksman L6 Nuclear Shot: warning tone + massive sub-bass rumble (30–90Hz) + radiation crackle. */
+  public playNuclearDetonation() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('nuke_det', 0.5)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+
+    const warn = ctx.createOscillator();
+    const wg = ctx.createGain();
+    warn.type = 'sawtooth';
+    warn.frequency.setValueAtTime(520, now);
+    warn.frequency.linearRampToValueAtTime(340, now + 0.22);
+    const wlp = ctx.createBiquadFilter();
+    wlp.type = 'lowpass';
+    wlp.frequency.value = 1200;
+    wg.gain.setValueAtTime(0.048, now);
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    warn.connect(wlp);
+    wlp.connect(wg);
+    wg.connect(bus);
+    warn.start(now);
+    warn.stop(now + 0.26);
+
+    const rumble = ctx.createOscillator();
+    const rg = ctx.createGain();
+    rumble.type = 'sine';
+    rumble.frequency.setValueAtTime(90, now + 0.08);
+    rumble.frequency.exponentialRampToValueAtTime(28, now + 1.05);
+    rg.gain.setValueAtTime(0.24, now + 0.08);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+    rumble.connect(rg);
+    rg.connect(bus);
+    rumble.start(now + 0.08);
+    rumble.stop(now + 1.2);
+
+    const staticNs = ctx.createBufferSource();
+    staticNs.buffer = this.getNoiseBuffer(ctx);
+    const sbp = ctx.createBiquadFilter();
+    sbp.type = 'lowpass';
+    sbp.frequency.setValueAtTime(920, now + 0.08);
+    sbp.frequency.exponentialRampToValueAtTime(140, now + 1.1);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.16, now + 0.08);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 1.12);
+    staticNs.connect(sbp);
+    sbp.connect(sg);
+    sg.connect(bus);
+    staticNs.start(now + 0.08, Math.random() * 0.2, 1.08);
+  }
+
+  /** Mortar / Meltdown hollow tube launch thump. */
+  public playMortarThump() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('mortar_thump', 0.09)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(this.randPitch(190), now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.16);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(g);
+    g.connect(bus);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
+  /** Cascading cluster sub-munition pops. */
+  public playClusterPops(count = 3) {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('cluster_pop', 0.18)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    const n = Math.min(4, Math.max(1, count));
+    for (let i = 0; i < n; i++) {
+      const t = now + i * (0.055 + Math.random() * 0.04);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(this.randPitch(165), t);
+      osc.frequency.exponentialRampToValueAtTime(38, t + 0.14);
+      g.gain.setValueAtTime(0.09, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    }
+  }
+
+  /** Arbalist mechanical bowstring twang. */
+  public playArbalistTwang() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('arbalist_twang', 0.08)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(this.randPitch(420), now);
+    osc.frequency.exponentialRampToValueAtTime(165, now + 0.11);
+    g.gain.setValueAtTime(0.075, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(g);
+    g.connect(bus);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  /** Sonic Soldier low resonant bass-pulse wave (80→35Hz) with subtle harmonic ring. */
+  public playSonicPulse() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('sonic_pulse', 0.12)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(this.randPitch(84), now);
+    sub.frequency.exponentialRampToValueAtTime(35, now + 0.28);
+    sg.gain.setValueAtTime(0.14, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    sub.connect(sg);
+    sg.connect(bus);
+    sub.start(now);
+    sub.stop(now + 0.32);
+
+    const ring = ctx.createOscillator();
+    const rg = ctx.createGain();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(this.randPitch(340), now);
+    ring.frequency.exponentialRampToValueAtTime(180, now + 0.24);
+    rg.gain.setValueAtTime(0.032, now);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    ring.connect(rg);
+    rg.connect(bus);
+    ring.start(now);
+    ring.stop(now + 0.28);
+  }
+
+  /** Snappy pistol pop + subtle brass shell clink (Contractor Auto-9 / Gunslinger). */
+  public playPistolPop(suppressed = false) {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('pistol_pop', 0.045)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = suppressed ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(this.randPitch(suppressed ? 340 : 280), now);
+    osc.frequency.exponentialRampToValueAtTime(suppressed ? 110 : 52, now + (suppressed ? 0.05 : 0.075));
+    g.gain.setValueAtTime(suppressed ? 0.045 : 0.058, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (suppressed ? 0.055 : 0.08));
+    osc.connect(g);
+    g.connect(bus);
+    osc.start(now);
+    osc.stop(now + 0.09);
+
+    if (!suppressed && Math.random() < 0.38) {
+      const clink = ctx.createOscillator();
+      const cg = ctx.createGain();
+      clink.type = 'sine';
+      clink.frequency.setValueAtTime(this.randPitch(4100), now + 0.09);
+      cg.gain.setValueAtTime(0.012, now + 0.09);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
+      clink.connect(cg);
+      cg.connect(bus);
+      clink.start(now + 0.09);
+      clink.stop(now + 0.13);
+    }
+  }
 }

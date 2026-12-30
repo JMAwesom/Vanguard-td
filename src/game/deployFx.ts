@@ -59,6 +59,8 @@ const STYLE_MAP: Record<TowerType, DeployStyle> = {
   strike_team: 'rappel',
   vanguard_mech: 'plane_drop',
   scout: 'truck',
+  droid_station: 'build',
+  supply_line: 'plane_drop',
 };
 
 export function getDeployStyle(type: TowerType): DeployStyle {
@@ -101,7 +103,7 @@ interface BuilderTask {
   duration: number;
 }
 
-type ExtractionKind = 'heli' | 'smoke' | 'horse' | 'vehicle';
+type ExtractionKind = 'heli' | 'smoke' | 'smoke_bomb_vanish' | 'horse' | 'vehicle';
 
 interface ExtractionTask {
   scene: THREE.Scene;
@@ -407,7 +409,9 @@ export class DeploymentFx {
     let kind: ExtractionKind = 'vehicle';
     if (type === 'assassin') {
       kind = 'smoke';
-    } else if (type === 'gunslinger' || type === 'headhunter') {
+    } else if (type === 'headhunter') {
+      kind = 'smoke_bomb_vanish';
+    } else if (type === 'gunslinger') {
       kind = 'horse';
     } else if (
       type === 'pmc_base' ||
@@ -421,7 +425,8 @@ export class DeploymentFx {
       type === 'vanguard_mech' ||
       type === 'drone_operator' ||
       type === 'contractor' ||
-      type === 'first_responders'
+      type === 'first_responders' ||
+      type === 'supply_line'
     ) {
       kind = 'heli';
     }
@@ -456,6 +461,37 @@ export class DeploymentFx {
         extras.push(puff);
       }
       duration = 1.05;
+    } else if (kind === 'smoke_bomb_vanish') {
+      // Dropped tactical smoke canister (extras[0])
+      const canister = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.16, 0.42, 8),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 })
+      );
+      canister.position.set(x, y + 1.2, z);
+      scene.add(canister);
+      extras.push(canister);
+      // Expanding cyan/crimson flash ring on impact (extras[1])
+      const ring = this.makeRing(0x22d3ee, 0.85);
+      ring.position.set(x, y + 0.08, z);
+      scene.add(ring);
+      extras.push(ring);
+      // Dense billowing dark charcoal smoke puffs (extras[2..])
+      const puffCount = quality === 'low' ? 6 : 12;
+      for (let i = 0; i < puffCount; i++) {
+        const puff = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.56 + (i % 3) * 0.2, 0),
+          new THREE.MeshBasicMaterial({
+            color: i % 3 === 0 ? 0x0b0f17 : i % 3 === 1 ? 0x1e2430 : 0x334155,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          })
+        );
+        puff.position.set(x, y + 0.35, z);
+        scene.add(puff);
+        extras.push(puff);
+      }
+      duration = 1.25;
     } else {
       const ring = this.makeRing(0xf59e0b, 1.3);
       ring.position.set(x, y + 0.08, z);
@@ -592,6 +628,51 @@ export class DeploymentFx {
           obj.scale.setScalar(0.8 + t * 1.8);
           ((obj as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - t));
         });
+      } else if (ex.kind === 'smoke_bomb_vanish') {
+        const canister = ex.extras[0] as THREE.Mesh | undefined;
+        const ring = ex.extras[1] as THREE.Mesh | undefined;
+        const popT = 0.18;
+        if (canister) {
+          if (t < popT) {
+            const u = t / popT;
+            canister.position.set(ex.baseX, THREE.MathUtils.lerp(ex.baseY + 1.25, ex.baseY + 0.14, u * u), ex.baseZ);
+            canister.rotation.z = u * Math.PI * 1.5;
+            canister.visible = true;
+          } else {
+            canister.visible = false;
+          }
+        }
+        if (ring) {
+          const ru = Math.max(0, (t - popT) / (1 - popT));
+          ring.visible = t >= popT;
+          ring.scale.setScalar(0.6 + easeOutCubic(ru) * 2.6);
+          (ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - ru * 1.35));
+        }
+        if (t >= popT && t < 0.36) {
+          const shrink = Math.max(0.05, 1 - (t - popT) / 0.18);
+          ex.group.scale.set(shrink * 0.95, shrink * 1.05, shrink * 0.95);
+        } else if (t >= 0.36) {
+          ex.group.visible = false;
+        }
+        const smokeCount = Math.max(1, ex.extras.length - 2);
+        for (let idx = 2; idx < ex.extras.length; idx++) {
+          const puff = ex.extras[idx] as THREE.Mesh;
+          const pIdx = idx - 2;
+          const pMat = puff.material as THREE.MeshBasicMaterial;
+          if (t < popT) {
+            pMat.opacity = 0;
+            continue;
+          }
+          const su = (t - popT) / (1 - popT);
+          const ang = (pIdx / smokeCount) * Math.PI * 2 + su * 0.65;
+          const spread = 0.25 + easeOutCubic(su) * (pIdx % 2 === 0 ? 1.95 : 1.15);
+          const rise = (pIdx % 3 === 0 ? 2.8 : 1.9) * su + (pIdx % 2 === 0 ? 0.35 : 0.9);
+          puff.position.set(ex.baseX + Math.cos(ang) * spread, ex.baseY + rise, ex.baseZ + Math.sin(ang) * spread);
+          puff.scale.setScalar(0.9 + easeOutCubic(su) * 2.25);
+          const fadeIn = Math.min(1, su / 0.16);
+          const fadeOut = su > 0.45 ? Math.max(0, 1 - (su - 0.45) / 0.55) : 1;
+          pMat.opacity = 0.92 * fadeIn * fadeOut;
+        }
       } else {
         const s = Math.max(0.01, 1 - easeInOutQuad(t));
         ex.group.scale.setScalar(s);

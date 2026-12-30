@@ -37,7 +37,9 @@ export type TowerType =
   | 'first_responders'
   | 'marksman'
   | 'vanguard_mech'
-  | 'scout';
+  | 'scout'
+  | 'droid_station'
+  | 'supply_line';
 
 export type TargetPriority = 'first' | 'strongest' | 'closest';
 
@@ -177,7 +179,12 @@ export type UnitType =
   | 'jet_trooper'
   | 'laser_jet_trooper'
   | 'juggernaut'
-  | 'javelin';
+  | 'javelin'
+  | 'assault_droid'
+  | 'rocket_bot'
+  | 'railshot_commando'
+  | 'chainwalker'
+  | 'destroyer_x';
 
 export type GamePhase = 'title' | 'playing' | 'victory' | 'defeat';
 
@@ -373,6 +380,20 @@ export interface TowerSnapshot {
   vtolActive?: boolean;
   cobaltSwapTimer?: number;
   hasTeslaDome?: boolean;
+  isMelee?: boolean;
+  unlimitedAmmo?: boolean;
+  aaSelfRepairsLeft?: number;
+  aaSelfRepairsMax?: number;
+  assassinMarkedActive?: boolean;
+  voidMinerDormant?: boolean;
+  droneWaypoint?: Vec2 | null;
+  droneTaskMode?: 'recon' | 'fpv' | 'reaper';
+  droneTaskingActive?: boolean;
+  jtacWaypoint?: Vec2 | null;
+  jtacSelectedStrike?: 'a10' | 'f16' | 'ac130' | 'vtol';
+  jtacTaskingActive?: boolean;
+  supplyLineCash?: number;
+  supplyLineBuffPct?: number;
 }
 
 export interface SpawnerSlotSnapshot {
@@ -475,6 +496,8 @@ export const ONE_PATH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
   'jtac',
   'drone_operator',
   'scout',
+  'droid_station',
+  'supply_line',
 ]);
 
 export function isOnePathTower(type: TowerType): boolean {
@@ -482,9 +505,10 @@ export function isOnePathTower(type: TowerType): boolean {
 }
 
 export function getMaxTowerLevel(type: TowerType): number {
-  if (type === 'strike_team') return 9; // Base L1 + 9 upgrades (L2–L10)
+  if (type === 'strike_team') return 9; // Base L1 + 9 upgrades (Lv.1/10 → Lv.10/10)
   if (type === 'barracks') return 8;
-  if (type === 'pmc_base') return 6; // Base L1 + 6 upgrades (L2–L7)
+  if (type === 'pmc_base') return 6; // Base L1 + 6 upgrades (Lv.1/7 → Lv.7/7)
+  if (type === 'droid_station' || type === 'supply_line') return 4; // Base L1 + 4 upgrades (Lv.1/5 → Lv.5/5)
   return 5;
 }
 
@@ -542,6 +566,8 @@ export function getTowerMaxHp(type: TowerType, topTier: number, bottomTier: numb
     marksman: 460,
     vanguard_mech: 1250,
     scout: 340,
+    droid_station: 1150,
+    supply_line: 680,
   };
   const tierSum = topTier + bottomTier;
   const armorBonus = type === 'supply_truck' && (tier6 || topTier >= 5) ? 1.55 : 1.0;
@@ -585,9 +611,11 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     first_responders: 'KeyR',
     marksman: 'KeyX',
     vanguard_mech: 'KeyZ',
-    scout: 'KeyS',
+    scout: '',
+    droid_station: '',
+    supply_line: '',
   },
-  airstrike: 'KeyQ',
+  airstrike: '',
 };
 
 export function formatKeyCode(code: string): string {
@@ -810,6 +838,20 @@ export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
     challengeId: '',
     enabled: false,
   },
+  droid_station: {
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Droid Station uses a 5-level linear progression.',
+    challengeId: '',
+    enabled: false,
+  },
+  supply_line: {
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Supply Line uses a 5-level linear progression.',
+    challengeId: '',
+    enabled: false,
+  },
 };
 
 export interface GameSnapshot {
@@ -926,9 +968,26 @@ export interface GameSnapshot {
     discovered: boolean;
     activated: boolean;
     near: boolean;
+    signalActive?: boolean;
+    revealed?: boolean;
+    breachCleared?: boolean;
     worldX: number;
     worldZ: number;
   };
+  voidMinerCutsceneActive?: boolean;
+  mechPilot?: {
+    active: boolean;
+    towerId: number;
+    ammo: number;
+    maxAmmo: number;
+    reloading: boolean;
+    reloadProgress: number;
+    rocketCooldown: number;
+    rocketMaxCooldown: number;
+    hasRockets: boolean;
+    docking: boolean;
+    undocking: boolean;
+  } | null;
   saviorCutscene?: {
     active: boolean;
     elapsed: number;
@@ -1409,9 +1468,9 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     cost: 700,
     limit: 20,
     placement: 'land',
-    range: 7.2,
+    range: 7.0,
     footprint: 1.25,
-    summary: 'Void melee · Uncapped pierce, heavy slow, slow attack speed',
+    summary: 'Close-range melee · Uncapped cleave, 35–50% slow, heavy swings',
     hotkey: '\\',
   },
   leviathan: {
@@ -1444,7 +1503,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 5.5,
     footprint: 2.55,
-    summary: '10-Level Elite Combined-Arms · UGV, Bradley IFV & Abrams SEPv3',
+    summary: 'Deploys elite modern fireteams, combat UGVs, Bradley IFVs & M1A2 Abrams MBTs.',
     hotkey: '/',
   },
   void_miner: {
@@ -1555,7 +1614,29 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     range: 11.5,
     footprint: 1.15,
     summary: 'Linear · Fast early-game scout rifleman',
-    hotkey: 'S',
+    hotkey: '',
+  },
+  droid_station: {
+    type: 'droid_station',
+    name: 'Droid Station',
+    cost: 4250,
+    limit: 1,
+    placement: 'land',
+    range: 10.5,
+    footprint: 2.35,
+    summary: 'Late-game robotics spawner · Assault Droid → Rocket Bot → Railshot → Chainwalker → Destroyer X',
+    hotkey: '',
+  },
+  supply_line: {
+    type: 'supply_line',
+    name: 'Supply Line',
+    cost: 500,
+    limit: 4,
+    placement: 'land',
+    range: 12.5,
+    footprint: 1.85,
+    summary: 'Airdrop pad · Cargo plane drops wave-end cash, reload buffs & repairs',
+    hotkey: '',
   },
 };
 
@@ -1678,6 +1759,10 @@ export interface PMCBaseConfig {
   maxCrimsonMechs?: number;
   hiddenDetection: boolean;
   branchLabel: string;
+  squadLabel?: string;
+  strikerLabel?: string;
+  marksmanLabel?: string;
+  ramTruckLabel?: string;
 }
 
 export function getPMCBaseConfig(top: number, _bottom: number, _tier6 = false): PMCBaseConfig {
@@ -1716,6 +1801,10 @@ export function getPMCBaseConfig(top: number, _bottom: number, _tier6 = false): 
       maxCrimsonMechs: 1,
       hiddenDetection: true,
       branchLabel: 'L7 · Full Elite Spec Upgrade',
+      squadLabel: 'Phantom Operative',
+      strikerLabel: 'Tier-1 Delta Operator',
+      marksmanLabel: 'Eagle 1',
+      ramTruckLabel: 'Phantom Minigun Truck',
     };
   }
   if (lvl === 6) {
@@ -2480,67 +2569,60 @@ export function getCobalt9Stats(tier: number, _bottomTier = 0): Cobalt9Stats {
   const hidden = tier >= 2;
   const flying = tier >= 1;
   let minigunDamage = 95;
-  let minigunFireRate = 0.8; // Low attack speed, massive single-target DPS
+  let minigunFireRate = 0.72; // Unlimited energy rail/pulse weapon, slightly slower fire rate
   let railgunDamage = 480;
-  let railgunFireRate = 0.42;
+  let railgunFireRate = 0.36;
   let railgunPierceCount = 1;
   let railgunSplash = 0;
   let resistBonusMult = 1.0;
   let range = 26.0;
-  let maxAmmo = 14;
-  let reloadTime = 2.0;
+  const maxAmmo = 0; // Unlimited energy — no magazine reload cycle
+  const reloadTime = 0;
   let branchLabel = 'Single-Target Rail';
 
   if (tier >= 1) {
-    minigunFireRate += 1.8;
+    minigunFireRate += 1.45;
     railgunDamage += 45;
-    maxAmmo += 12;
     range += 1.0;
     branchLabel = 'Flux Accelerator';
   }
   if (tier >= 2) {
     minigunDamage += 8;
     railgunDamage += 60;
-    railgunFireRate += 0.1;
+    railgunFireRate += 0.08;
     range += 2.0;
-    reloadTime -= 0.15;
     branchLabel = 'Thermal Optic Array';
   }
   if (tier >= 3) {
     minigunDamage += 14;
-    minigunFireRate += 2.4;
+    minigunFireRate += 1.9;
     railgunDamage += 185;
-    railgunFireRate += 0.14;
+    railgunFireRate += 0.11;
     railgunPierceCount = 4;
     railgunSplash = 1.8;
     resistBonusMult = 1.25;
-    maxAmmo += 28;
     range += 1.5;
     branchLabel = 'CS-9 Hyper-Rail';
   }
   if (tier >= 4) {
     minigunDamage += 22;
-    minigunFireRate += 3.0;
+    minigunFireRate += 2.3;
     railgunDamage += 310;
-    railgunFireRate += 0.18;
+    railgunFireRate += 0.14;
     railgunPierceCount = 6;
     railgunSplash = 2.6;
     resistBonusMult = 1.4;
-    maxAmmo += 40;
-    reloadTime = Math.max(0.95, reloadTime - 0.2);
     range += 2.5;
     branchLabel = 'Cobalt Tempest';
   }
   if (tier >= 5) {
     minigunDamage += 36;
-    minigunFireRate += 4.2;
+    minigunFireRate += 3.2;
     railgunDamage += 540;
-    railgunFireRate += 0.24;
+    railgunFireRate += 0.18;
     railgunPierceCount = 8;
     railgunSplash = 3.4;
     resistBonusMult = 1.75;
-    maxAmmo += 58;
-    reloadTime = 0.85;
     range += 4.0;
     branchLabel = 'Singularity Storm';
   }
@@ -2563,11 +2645,11 @@ export function getCobalt9Stats(tier: number, _bottomTier = 0): Cobalt9Stats {
 }
 
 export const HEADHUNTER_UPGRADES: UpgradeInfo[] = [
-  { name: 'Void Edge', cost: 550, summary: 'Uncapped pierce · 18% slow · Slow heavy swings · x2 vs Defense' },
-  { name: 'Serrated Cleaver', cost: 1250, summary: 'Uncapped pierce · 24% slow · 40% resist shred' },
-  { name: 'Phantom Severance', cost: 2800, summary: 'Hidden & Flying · Uncapped pierce · 30% slow · Purges ALL resistances', grantsHidden: true },
-  { name: 'Abyssal Executioner', cost: 6200, summary: '2.6× 5th Crit · Uncapped pierce · 36% slow · 85% shred' },
-  { name: 'Void Sovereign', cost: 13500, summary: '3× 5th Crit · Uncapped pierce · 42% slow · 100% Purge & Kill Immune' },
+  { name: 'Void Edge', cost: 550, summary: 'Uncapped cleave · 38% slow · Deliberate heavy swings · 2× vs Defense' },
+  { name: 'Serrated Cleaver', cost: 1250, summary: 'Uncapped cleave · 41% slow · 40% resist shred' },
+  { name: 'Phantom Severance', cost: 2800, summary: 'Hidden & Flying · Uncapped cleave · 44% slow · Purges ALL resistances', grantsHidden: true },
+  { name: 'Abyssal Executioner', cost: 6200, summary: '2.6× 5th Crit · Uncapped cleave · 47% slow · 85% shred' },
+  { name: 'Void Sovereign', cost: 13500, summary: '3× 5th Crit · Uncapped cleave · 50% slow · 100% Purge & Kill Immune' },
 ];
 
 export const HEADHUNTER_TOP_UPGRADES: UpgradeInfo[] = HEADHUNTER_UPGRADES;
@@ -2598,16 +2680,16 @@ export interface HeadhunterStats {
 }
 
 export function getHeadhunterStats(tier: number, _bottomTier = 0): HeadhunterStats {
-  let damage = 22;
-  let fireRate = 0.65; // Slow attack speed balanced by uncapped pierce + slow
-  let range = 7.2;
-  let splashRadius = 2.8;
-  let cleaveCount = 999; // Uncapped pierce/target limit per shot
+  let damage = 26;
+  let fireRate = 0.56; // Deliberate heavy melee swing speed balanced by uncapped cleave + heavy slow
+  let range = 7.0; // ~2.8 tiles close-range melee radius (2.5 world units / tile)
+  let splashRadius = 7.0;
+  let cleaveCount = 999; // Uncapped targets inside the frontal cleave arc
   const defenseBonusMult = 2.0; // x2 damage to enemies with defense/resistance
   const critEvery = 5;
   let critMult = 2.2;
-  let slowFraction = 0.08;
-  let slowDuration = 2.2;
+  let slowFraction = 0.35; // 35% heavy slow at base
+  let slowDuration = 2.6;
   let shredFraction = 0.15;
   let shredDuration = 3.5;
   let stripAllResists = false;
@@ -2615,42 +2697,43 @@ export function getHeadhunterStats(tier: number, _bottomTier = 0): HeadhunterSta
   let strippedBonusMult = 1.0;
   let maxTrophyStacks = 12;
   let stackDamageBonus = 0.02;
-  const hiddenDetection = tier >= 3; // Hidden Detection LVL 3 (matches photo)
+  const hiddenDetection = tier >= 3; // Hidden Detection LVL 3
   const flyingDetection = tier >= 3;
   let branchLabel = 'Void Duelist';
 
   if (tier >= 1) {
-    damage = 20;
-    fireRate = 1.45;
-    range = 7.6;
-    splashRadius = 2.6;
-    cleaveCount = 4;
-    slowFraction = 0.12;
+    damage = 38;
+    fireRate = 0.64;
+    range = 7.3;
+    splashRadius = 7.3;
+    cleaveCount = 999;
+    slowFraction = 0.38;
+    slowDuration = 2.8;
     shredFraction = 0.25;
     maxTrophyStacks = 20;
     branchLabel = 'Void Edge';
   }
   if (tier >= 2) {
-    damage = 38;
-    fireRate = 1.65;
-    range = 8.2;
-    splashRadius = 3.0;
-    cleaveCount = 4;
-    slowFraction = 0.16;
-    slowDuration = 2.6;
+    damage = 64;
+    fireRate = 0.72;
+    range = 7.7;
+    splashRadius = 7.7;
+    cleaveCount = 999;
+    slowFraction = 0.41;
+    slowDuration = 3.1;
     shredFraction = 0.4;
     executeBonus = 0.15;
     maxTrophyStacks = 30;
     branchLabel = 'Serrated Cleaver';
   }
   if (tier >= 3) {
-    damage = 75;
-    fireRate = 1.9;
-    range = 9.2;
-    splashRadius = 3.4;
-    cleaveCount = 5;
-    slowFraction = 0.19;
-    slowDuration = 3.0;
+    damage = 115;
+    fireRate = 0.8;
+    range = 8.1;
+    splashRadius = 8.1;
+    cleaveCount = 999;
+    slowFraction = 0.44;
+    slowDuration = 3.4;
     shredFraction = 0.65;
     shredDuration = 6.0;
     stripAllResists = true;
@@ -2658,14 +2741,14 @@ export function getHeadhunterStats(tier: number, _bottomTier = 0): HeadhunterSta
     branchLabel = 'Phantom Severance';
   }
   if (tier >= 4) {
-    damage = 145;
-    fireRate = 2.25;
-    range = 10.4;
-    splashRadius = 3.8;
-    cleaveCount = 6;
+    damage = 215;
+    fireRate = 0.88;
+    range = 8.4;
+    splashRadius = 8.4;
+    cleaveCount = 999;
     critMult = 2.6;
-    slowFraction = 0.22;
-    slowDuration = 3.4;
+    slowFraction = 0.47;
+    slowDuration = 3.8;
     shredFraction = 0.85;
     shredDuration = 8.0;
     strippedBonusMult = 1.25;
@@ -2674,14 +2757,14 @@ export function getHeadhunterStats(tier: number, _bottomTier = 0): HeadhunterSta
     branchLabel = 'Abyssal Executioner';
   }
   if (tier >= 5) {
-    damage = 280;
-    fireRate = 2.7;
-    range = 11.8;
-    splashRadius = 4.4;
-    cleaveCount = 8;
+    damage = 385;
+    fireRate = 0.96;
+    range = 8.8; // ~3.5 tiles close-range melee radius at max tier
+    splashRadius = 8.8;
+    cleaveCount = 999;
     critMult = 3.0;
-    slowFraction = 0.25; // 25% slow at max (matches photo!)
-    slowDuration = 4.0;
+    slowFraction = 0.5; // 50% heavy slow at max tier
+    slowDuration = 4.2;
     shredFraction = 1.0;
     shredDuration = 10.0;
     strippedBonusMult = 1.4;
@@ -2943,15 +3026,22 @@ export const STRIKE_TEAM_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 export interface StrikeTeamStats {
   spawnInterval: number;
   squadUnitType: UnitType;
+  squadLabel: string;
+  squadWeapon: 'rifle' | 'dmr';
   squadCount: number;
   maxSquadAlive: number;
   hasBreacher?: boolean;
+  breacherLabel?: string;
+  breacherWeapon?: 'shotgun' | 'rpg';
+  breacherWithShield?: boolean;
   breacherInterval?: number;
   maxBreacherAlive?: number;
   hasTruck: boolean;
+  truckLabel?: string;
   truckInterval: number;
   maxTruckAlive: number;
   hasMech: boolean;
+  mechLabel?: string;
   mechInterval: number;
   maxMechAlive: number;
   hiddenDetection: boolean;
@@ -2974,18 +3064,29 @@ export function getStrikeTeamStats(topTier: number, _bottomTier = 0): StrikeTeam
     'L9 · M2 Bradley IFV',
     'L10 · M1A2 SEPv3 Abrams MBT',
   ];
+  const squadLabel =
+    tier >= 6 ? 'Tier-1 Marksman (M110)' : tier >= 3 ? 'Omega Assaulter (SCAR-H)' : 'Assaulter (HK416)';
+  const breacherLabel =
+    tier >= 7 ? 'Heavy Demolisher (Carl Gustaf)' : tier >= 4 ? 'Heavy Breacher (Shield+AA-12)' : 'Breacher (Benelli M4)';
   return {
     spawnInterval: 14,
     squadUnitType: 'strike_trooper',
+    squadLabel,
+    squadWeapon: tier >= 6 ? 'dmr' : 'rifle',
     squadCount: 1, // Single-unit sequential spawning
     maxSquadAlive: 4,
     hasBreacher: tier >= 2,
+    breacherLabel,
+    breacherWeapon: tier >= 7 ? 'rpg' : 'shotgun',
+    breacherWithShield: tier >= 4 && tier < 7,
     breacherInterval: 18,
     maxBreacherAlive: 3,
     hasTruck: tier >= 5, // Slot 3: Combat UGV -> Heavy UGV
+    truckLabel: tier >= 8 ? 'Heavy UGV (30mm+Drone)' : 'Combat UGV (7.62mm)',
     truckInterval: 32,
     maxTruckAlive: 2,
     hasMech: tier >= 9, // Slot 4: M2 Bradley IFV -> M1A2 SEPv3 Abrams MBT
+    mechLabel: tier >= 10 ? 'M1A2 SEPv3 Abrams' : 'M2 Bradley IFV',
     mechInterval: 85,
     maxMechAlive: 1,
     hiddenDetection: tier >= 1,
@@ -3052,9 +3153,9 @@ export function getVoidMinerStats(topTier: number, _bottomTier = 0): VoidMinerSt
 export const ARBALIST_TOP_UPGRADES: UpgradeInfo[] = [
   { name: 'Sky-Tracker Sight', cost: 6500, summary: 'Flying Detection · Faster reload (2.5s) & bigger bolt blast' },
   { name: 'Thermite Barbs', cost: 15000, summary: 'Hidden Detection · 2× bolt blast dmg & wider chain radius', grantsHidden: true },
-  { name: 'Repeating Loader', cost: 31000, summary: 'Fires 2 bolts per shot · heavy chain-reaction blasts' },
-  { name: 'Volatile Quiver', cost: 62000, summary: 'Massive AoE blasts (6.2r) · huge stack bonus on detonation' },
-  { name: 'Cataclysm Arbalest', cost: 115000, summary: '3-bolt volley · armor-shredding super-chain explosions' },
+  { name: 'Repeating Loader', cost: 31000, summary: 'Heavy explosive bolts (1/1) · faster 1.85s reload & stronger blasts' },
+  { name: 'Volatile Quiver', cost: 62000, summary: 'Massive AoE blasts (6.2r) · faster 1.6s reload & huge stack bonus' },
+  { name: 'Cataclysm Arbalest', cost: 115000, summary: '3-bolt rapid burst (3/3 ammo) · armor-shredding super-chain explosions' },
 ];
 
 export const ARBALIST_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -3064,6 +3165,8 @@ export interface ArbalistStats {
   fireRate: number;
   range: number;
   boltsPerShot: number;
+  maxAmmo: number;
+  reloadTime: number;
   boltExplosionDamage: number;
   boltExplosionRadius: number;
   stackBonusPct: number; // extra % per additional bolt embedded on target
@@ -3077,9 +3180,10 @@ export interface ArbalistStats {
 export function getArbalistStats(topTier: number, _bottomTier = 0): ArbalistStats {
   const tier = Math.min(5, Math.max(0, topTier));
   const damages = [5, 10, 18, 28, 48, 82];
-  const fireRates = [1 / 3.0, 1 / 2.5, 1 / 2.15, 1 / 1.85, 1 / 1.6, 1 / 1.35]; // 3s cd base (matches photo!)
+  const fireRates = [1 / 3.0, 1 / 2.5, 1 / 2.15, 1 / 1.85, 1 / 1.6, 1 / 0.22]; // 3-bolt rapid burst at max!
   const ranges = [24.0, 26.0, 28.0, 30.0, 32.5, 35.0];
-  const bolts = [1, 1, 1, 2, 2, 3];
+  const bolts = [1, 1, 1, 1, 1, 3]; // 1/1 early, 3/3 rapid burst at Max Level
+  const reloads = [3.0, 2.5, 2.15, 1.85, 1.6, 1.65];
   const blastDmg = [55, 105, 195, 310, 520, 890];
   const blastRad = [3.8, 4.3, 4.9, 5.5, 6.2, 7.2];
   const stackPct = [0.25, 0.3, 0.35, 0.4, 0.48, 0.6];
@@ -3089,6 +3193,8 @@ export function getArbalistStats(topTier: number, _bottomTier = 0): ArbalistStat
     fireRate: fireRates[tier],
     range: ranges[tier],
     boltsPerShot: bolts[tier],
+    maxAmmo: bolts[tier],
+    reloadTime: reloads[tier],
     boltExplosionDamage: blastDmg[tier],
     boltExplosionRadius: blastRad[tier],
     stackBonusPct: stackPct[tier],
@@ -3115,6 +3221,8 @@ export interface MeltdownStats {
   damage: number;
   fireRate: number;
   range: number;
+  maxAmmo: number;
+  reloadTime: number;
   blastRadius: number;
   slowMult: number;
   burnDps: number;
@@ -3130,7 +3238,8 @@ export interface MeltdownStats {
 export function getMeltdownStats(topTier: number, _bottomTier = 0): MeltdownStats {
   const tier = Math.min(5, Math.max(0, topTier));
   const damages = [120, 155, 195, 250, 355, 520];
-  const fireRates = [1 / 5.0, 1 / 4.4, 1 / 4.0, 1 / 3.65, 1 / 3.3, 1 / 2.9];
+  const reloads = [5.0, 4.4, 4.0, 3.65, 3.3, 2.9];
+  const fireRates = reloads.map((r) => 1 / r);
   const ranges = [36.0, 38.0, 40.0, 42.5, 45.5, 50.0];
   const radii = [4.4, 5.0, 5.5, 6.2, 7.0, 7.8];
   const slows = [0.8, 0.8, 0.76, 0.72, 0.68, 0.65];
@@ -3142,6 +3251,8 @@ export function getMeltdownStats(topTier: number, _bottomTier = 0): MeltdownStat
     damage: damages[tier],
     fireRate: fireRates[tier],
     range: ranges[tier],
+    maxAmmo: 1, // 1-round heavy cluster mortar tube
+    reloadTime: reloads[tier],
     blastRadius: radii[tier],
     slowMult: slows[tier],
     burnDps: burnDps[tier],
@@ -3170,6 +3281,8 @@ export interface HarvesterStats {
   damage: number;
   fireRate: number;
   range: number;
+  maxAmmo: number;
+  reloadTime: number;
   buffDmgMult: number;
   buffRangeMult: number;
   weaponCount: number;
@@ -3184,6 +3297,8 @@ export function getHarvesterStats(topTier: number, _bottomTier = 0): HarvesterSt
   const damages = [10, 18, 28, 42, 64, 96];
   const fireRates = [1 / 0.35, 1 / 0.31, 1 / 0.28, 1 / 0.25, 1 / 0.22, 1 / 0.18];
   const ranges = [23.0, 25.0, 27.0, 29.0, 31.5, 34.0];
+  const mags = [12, 16, 20, 26, 34, 44];
+  const reloads = [1.8, 1.65, 1.55, 1.4, 1.25, 1.1];
   const buffDmg = [1.25, 1.25, 1.25, 1.28, 1.32, 1.35];
   const buffRange = [1.25, 1.25, 1.25, 1.28, 1.32, 1.35];
   const weapons = [1, 1, 2, 2, 3, 4];
@@ -3193,6 +3308,8 @@ export function getHarvesterStats(topTier: number, _bottomTier = 0): HarvesterSt
     damage: damages[tier],
     fireRate: fireRates[tier],
     range: ranges[tier],
+    maxAmmo: mags[tier],
+    reloadTime: reloads[tier],
     buffDmgMult: buffDmg[tier],
     buffRangeMult: buffRange[tier],
     weaponCount: weapons[tier],
@@ -3218,6 +3335,8 @@ export interface ContractorStats {
   damage: number;
   fireRate: number;
   range: number;
+  maxAmmo: number;
+  reloadTime: number;
   burstCount: number;
   prisonerCount: number;
   maxPrisoners: number;
@@ -3234,6 +3353,8 @@ export function getContractorStats(topTier: number, _bottomTier = 0, _laserMaste
   const baseDmg = [8, 12, 18, 26, 38, 54];
   const baseRates = [1 / 0.21, 1 / 0.19, 1 / 0.17, 1 / 0.15, 1 / 0.135, 1 / 0.12];
   const ranges = [22.0, 23.5, 25.0, 27.0, 29.0, 31.5];
+  const mags = [16, 18, 20, 24, 28, 36];
+  const reloads = [1.5, 1.45, 1.4, 1.3, 1.2, 1.1];
   const pMax = [5, 5, 5, 4, 4, 3];
   const intervals = [12, 12, 13, 14, 16, 18];
   const labels = [
@@ -3248,9 +3369,11 @@ export function getContractorStats(topTier: number, _bottomTier = 0, _laserMaste
     damage: baseDmg[tier],
     fireRate: baseRates[tier],
     range: ranges[tier],
+    maxAmmo: mags[tier],
+    reloadTime: reloads[tier],
     burstCount: 1,
-    prisonerCount: tier <= 2 ? 1 : 0, // Strictly 1 sequential convict per cycle
-    maxPrisoners: tier <= 2 ? pMax[tier] : 0,
+    prisonerCount: tier >= 1 && tier <= 2 ? 1 : 0, // No premature convicts at L0; unlocks at L1
+    maxPrisoners: tier >= 1 && tier <= 2 ? pMax[tier] : 0,
     killerCount: tier >= 3 ? 1 : 0,
     maxKillers: tier >= 3 ? pMax[tier] : 0,
     spawnInterval: intervals[tier],
@@ -3275,6 +3398,8 @@ export interface SonicSoldierStats {
   damage: number;
   fireRate: number;
   range: number;
+  maxAmmo: number;
+  reloadTime: number;
   pierceCount: number;
   slowMult: number;
   slowDuration: number;
@@ -3294,6 +3419,8 @@ export function getSonicSoldierStats(topTier: number, _bottomTier = 0): SonicSol
   const damages = [14, 22, 34, 48, 66, 95]; // Low DPS, premier early-game slow/control
   const fireRates = [1 / 2.6, 1 / 2.45, 1 / 2.3, 1 / 2.15, 1 / 2.0, 1 / 1.85];
   const ranges = [24.0, 26.0, 28.0, 30.0, 32.5, 35.0];
+  const mags = [4, 5, 6, 7, 8, 10];
+  const reloads = [2.2, 2.05, 1.9, 1.75, 1.6, 1.45];
   const pierce = [999, 999, 999, 999, 999, 999]; // Infinite-pierce sonic waves
   const slowMult = [0.62, 0.56, 0.52, 0.48, 0.42, 0.36]; // Heavy slow
   const overchargeShots = [4, 4, 3, 3, 3, 2];
@@ -3305,6 +3432,8 @@ export function getSonicSoldierStats(topTier: number, _bottomTier = 0): SonicSol
     damage: damages[tier],
     fireRate: fireRates[tier],
     range: ranges[tier],
+    maxAmmo: mags[tier],
+    reloadTime: reloads[tier],
     pierceCount: pierce[tier],
     slowMult: slowMult[tier],
     slowDuration: 2.6 + tier * 0.35,
@@ -3872,15 +4001,13 @@ export interface GunslingerStats {
 
 export function getGunslingerUnlockedWeapons(
   top: number,
-  bottom: number,
+  _bottom: number,
   tier6 = false
 ): GunslingerWeaponChoice[] {
+  // All 3 core weapons unlocked immediately at Level 0; Bounty revolver unlocks at Level 3
   if (tier6) return ['bounty', 'shotgun', 'dual', 'antique_rifle'];
-  if (bottom >= 5) return ['shotgun', 'dual', 'antique_rifle'];
-  if (bottom === 4) return ['revolver', 'shotgun', 'dual'];
-  if (bottom === 3) return ['revolver', 'shotgun'];
-  if (top >= 3) return ['bounty'];
-  return ['revolver'];
+  if (top >= 3) return ['bounty', 'shotgun', 'dual', 'antique_rifle'];
+  return ['shotgun', 'dual', 'antique_rifle'];
 }
 
 export function getGunslingerStats(
@@ -3893,7 +4020,7 @@ export function getGunslingerStats(
   const chosen: GunslingerWeaponChoice =
     weaponOverride && unlocked.includes(weaponOverride)
       ? weaponOverride
-      : unlocked[tier6 ? 0 : unlocked.length - 1];
+      : unlocked[0];
 
   if (tier6) {
     const shared = {
@@ -4089,17 +4216,87 @@ export function getGunslingerStats(
     };
   }
 
-  // Base & Tiers 1–2: Single Revolver stat upgrades ONLY
+  // Base & Tiers 0–5: Direct 3-Weapon Swap (Bounty cash stays locked until Level 3!)
+  if (chosen === 'shotgun') {
+    const scale = 1 + top * 0.24;
+    return {
+      damage: Math.round(30 * scale),
+      fireRate: 1.35 + top * 0.14,
+      range: 13.5 + top * 1.1,
+      maxAmmo: 2,
+      reloadTime: Math.max(0.9, 1.65 - top * 0.12),
+      weaponMode: 'shotgun',
+      activeChoice: 'shotgun',
+      hiddenDetection: top >= 5,
+      flyingDetection: true,
+      isBountyHunter: top >= 3,
+      highNoonMult: 1,
+      bountyCash: top >= 3 ? (top >= 5 ? 20 : top >= 4 ? 13 : 8) : 0, // 50% efficiency
+      markBonus: top >= 3 ? 0.25 : 0,
+      markCooldown: 7.0,
+      markDuration: 6.0,
+      pelletCount: 7,
+      spread: 1.35,
+      branchLabel: 'Double-Barrel Shotgun',
+    };
+  }
+  if (chosen === 'dual') {
+    const scale = 1 + top * 0.24;
+    return {
+      damage: Math.round(28 * scale),
+      fireRate: 4.1 + top * 0.35,
+      range: 18.5 + top * 1.4,
+      maxAmmo: 12,
+      reloadTime: Math.max(1.0, 1.9 - top * 0.15),
+      weaponMode: 'dual',
+      activeChoice: 'dual',
+      hiddenDetection: top >= 5,
+      flyingDetection: true,
+      isBountyHunter: top >= 3,
+      highNoonMult: 1,
+      bountyCash: top >= 3 ? (top >= 5 ? 20 : top >= 4 ? 13 : 8) : 0,
+      markBonus: top >= 3 ? 0.25 : 0,
+      markCooldown: 7.0,
+      markDuration: 6.0,
+      pelletCount: 1,
+      spread: 0,
+      branchLabel: 'Dual Revolvers',
+    };
+  }
+  if (chosen === 'antique_rifle') {
+    const scale = 1 + top * 0.32;
+    return {
+      damage: Math.round(210 * scale),
+      fireRate: 0.78 + top * 0.08,
+      range: 31.0 + top * 2.2,
+      maxAmmo: 5,
+      reloadTime: Math.max(1.35, 2.3 - top * 0.15),
+      weaponMode: 'antique_rifle',
+      activeChoice: 'antique_rifle',
+      hiddenDetection: true,
+      flyingDetection: true,
+      isBountyHunter: top >= 3,
+      highNoonMult: 1,
+      bountyCash: top >= 3 ? (top >= 5 ? 20 : top >= 4 ? 13 : 8) : 0,
+      markBonus: top >= 3 ? 0.25 : 0,
+      markCooldown: 7.0,
+      markDuration: 6.0,
+      pelletCount: 1,
+      spread: 0,
+      branchLabel: 'Antique Bolt-Action',
+    };
+  }
+  // Fallback (Revolver)
   const dmgByTop = [34, 46, 58];
   const rofByTop = [1.35, 1.45, 1.85];
   const rangeByBottom = [16.5, 18.2, 19.6];
   const reloadByBottom = [1.85, 1.55, 1.25];
   return {
-    damage: dmgByTop[top] + bottom * 7,
-    fireRate: rofByTop[top] + bottom * 0.08,
-    range: rangeByBottom[bottom] + top * 0.9,
+    damage: dmgByTop[Math.min(2, top)] + bottom * 7,
+    fireRate: rofByTop[Math.min(2, top)] + bottom * 0.08,
+    range: rangeByBottom[Math.min(2, bottom)] + top * 0.9,
     maxAmmo: 6,
-    reloadTime: Math.max(0.95, reloadByBottom[bottom] - top * 0.12),
+    reloadTime: Math.max(0.95, reloadByBottom[Math.min(2, bottom)] - top * 0.12),
     weaponMode: 'revolver',
     activeChoice: 'revolver',
     hiddenDetection: false,
@@ -5365,9 +5562,9 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
     range: 9.2,
     damage: 15,
     burstCount: 4,
-    burstDelay: 0.065,
-    cooldown: 0.6,
-    maxAmmo: 28,
+    burstDelay: 0.055,
+    cooldown: 0.56,
+    maxAmmo: 32,
     reloadTime: 1.25,
     hiddenDetection: true,
     flyingDetection: false,
@@ -5507,7 +5704,171 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
     lockOnTime: 0.5,
     scale: 1.15,
   },
+  assault_droid: {
+    type: 'assault_droid',
+    hp: 360,
+    speed: 2.55,
+    range: 14.5,
+    damage: 24,
+    burstCount: 3,
+    burstDelay: 0.09,
+    cooldown: 0.62,
+    maxAmmo: 24,
+    reloadTime: 1.4,
+    hiddenDetection: false,
+    flyingDetection: false,
+    scale: 1.04,
+  },
+  rocket_bot: {
+    type: 'rocket_bot',
+    hp: 760,
+    speed: 2.05,
+    range: 18.5,
+    damage: 135,
+    burstCount: 2,
+    burstDelay: 0.24,
+    cooldown: 1.75,
+    maxAmmo: 4,
+    reloadTime: 2.6,
+    hiddenDetection: false,
+    flyingDetection: true,
+    damageKind: 'rocket',
+    rocketSplash: 2.2,
+    scale: 1.18,
+  },
+  railshot_commando: {
+    type: 'railshot_commando',
+    hp: 1050,
+    speed: 2.35,
+    range: 25.0,
+    damage: 420,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 2.1,
+    maxAmmo: 4,
+    reloadTime: 2.4,
+    hiddenDetection: true,
+    flyingDetection: true,
+    damageKind: 'laser',
+    scale: 1.14,
+  },
+  chainwalker: {
+    type: 'chainwalker',
+    hp: 3800,
+    speed: 1.55,
+    range: 21.0,
+    damage: 46,
+    burstCount: 4,
+    burstDelay: 0.06,
+    cooldown: 0.26,
+    maxAmmo: 80,
+    reloadTime: 2.6,
+    hiddenDetection: true,
+    flyingDetection: true,
+    collisionResistDivisor: 32,
+    scale: 1.48,
+  },
+  destroyer_x: {
+    type: 'destroyer_x',
+    hp: 9500,
+    speed: 1.32,
+    range: 27.5,
+    damage: 240,
+    burstCount: 3,
+    burstDelay: 0.14,
+    cooldown: 0.52,
+    maxAmmo: 60,
+    reloadTime: 2.9,
+    hiddenDetection: true,
+    flyingDetection: true,
+    damageKind: 'laser',
+    rocketSplash: 2.4,
+    collisionResistDivisor: 48,
+    scale: 1.75,
+  },
 };
+
+// ---------- DROID STATION (5-Level Linear Late-Game Robotics Spawner · Limit 1 · Base $4,250) ----------
+export const DROID_STATION_TOP_UPGRADES: UpgradeInfo[] = [
+  { name: 'Rocket Bot', cost: 8500, summary: 'L2 · Adds Rocket Bot (40s | Max 2) — splash anti-ground/air salvos' },
+  { name: 'Railshot Commando', cost: 13000, summary: 'L3 · Adds Railshot Commando (65s | Max 2) — Hidden detection rail-laser', grantsHidden: true },
+  { name: 'Chainwalker', cost: 29500, summary: 'L4 · Adds Chainwalker (60s | Max 1) — heavy armored rotary walker' },
+  { name: 'Destroyer X', cost: 75000, summary: 'L5 MAX · Adds Destroyer X (120s | Max 1) — Air + Hidden apex combat droid', grantsHidden: true },
+];
+export const DROID_STATION_BOTTOM_UPGRADES: UpgradeInfo[] = [];
+
+export interface DroidStationSlotDef {
+  id: string;
+  label: string;
+  unitType: UnitType;
+  interval: number;
+  maxAlive: number;
+  accent: 'sky' | 'amber' | 'rose' | 'emerald' | 'violet';
+  traits: string;
+}
+
+export function getDroidStationSlots(topTier: number): DroidStationSlotDef[] {
+  const lvl = Math.min(5, Math.max(1, topTier + 1));
+  const slots: DroidStationSlotDef[] = [
+    { id: 'ds_assault', label: 'Assault Droid', unitType: 'assault_droid', interval: 30, maxAlive: 3, accent: 'sky', traits: 'Burst Rifle' },
+  ];
+  if (lvl >= 2) {
+    slots.push({ id: 'ds_rocket', label: 'Rocket Bot', unitType: 'rocket_bot', interval: 40, maxAlive: 2, accent: 'amber', traits: 'Rockets · Air' });
+  }
+  if (lvl >= 3) {
+    slots.push({ id: 'ds_rail', label: 'Railshot Commando', unitType: 'railshot_commando', interval: 65, maxAlive: 2, accent: 'emerald', traits: 'Hidden · Rail' });
+  }
+  if (lvl >= 4) {
+    slots.push({ id: 'ds_chain', label: 'Chainwalker', unitType: 'chainwalker', interval: 60, maxAlive: 1, accent: 'rose', traits: 'Heavy Armor' });
+  }
+  if (lvl >= 5) {
+    slots.push({ id: 'ds_destroyer', label: 'Destroyer X', unitType: 'destroyer_x', interval: 120, maxAlive: 1, accent: 'violet', traits: 'Air + Hidden' });
+  }
+  return slots;
+}
+
+// ---------- SUPPLY LINE (5-Level Linear Airdrop Economy · Limit 4 · Base $500) ----------
+export const SUPPLY_LINE_TOP_UPGRADES: UpgradeInfo[] = [
+  { name: 'Reinforced Crate', cost: 950, summary: 'L2 · +$475 wave-end airdrop cash + local heal/resupply pulse' },
+  { name: 'Munitions Airdrop', cost: 2100, summary: 'L3 · +$950 wave-end cash + +10% reload speed buff on nearby towers' },
+  { name: 'Heavy Logistics Drop', cost: 4800, summary: 'L4 · +$1,900 wave-end cash + +15% reload/fire buff pulse' },
+  { name: 'Strategic Command Drop', cost: 11500, summary: 'L5 MAX · +$3,800 wave-end cash + +20% reload/fire buff + repairs towers & units' },
+];
+export const SUPPLY_LINE_BOTTOM_UPGRADES: UpgradeInfo[] = [];
+
+export interface SupplyLineStats {
+  cashPerWave: number;
+  reloadBuffPct: number;
+  fireBuffPct: number;
+  healPulse: number;
+  repairsStructures: boolean;
+  range: number;
+  branchLabel: string;
+}
+
+export function getSupplyLineStats(topTier: number): SupplyLineStats {
+  const tier = Math.min(4, Math.max(0, topTier));
+  const cash = [250, 475, 950, 1900, 3800][tier];
+  const reloadBuffPct = [0, 0, 10, 15, 20][tier];
+  const fireBuffPct = [0, 0, 0, 15, 20][tier];
+  const healPulse = [0, 90, 150, 260, 480][tier];
+  const labels = [
+    'L1 · Basic Air-Drop Crate',
+    'L2 · Reinforced Crate',
+    'L3 · Munitions Airdrop',
+    'L4 · Heavy Logistics Drop',
+    'L5 · Strategic Command Drop',
+  ];
+  return {
+    cashPerWave: cash,
+    reloadBuffPct,
+    fireBuffPct,
+    healPulse,
+    repairsStructures: tier >= 4,
+    range: 12.5 + tier * 1.4,
+    branchLabel: labels[tier],
+  };
+}
 
 export const FIRST_RESPONDERS_TOP_UPGRADES: UpgradeInfo[] = [
   { name: 'Beat Patrol', cost: 700, summary: 'Linear · Patrol Officer (Pistol/Shotgun) · 14s · Max 4 · Sequential 1/cycle' },

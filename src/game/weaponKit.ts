@@ -13,6 +13,10 @@ import * as THREE from 'three';
 export type WeaponKind =
   | 'pistol'
   | 'smg'
+  | 'smg_mp5sd'
+  | 'smg_mp7'
+  | 'smg_vector'
+  | 'smg_p90'
   | 'rifle'
   | 'lmg'
   | 'dmr'
@@ -293,6 +297,110 @@ export function buildWeapon(kind: WeaponKind): { group: THREE.Group; muzzleZ: nu
       box(g, 0.09, 0.12, 0.14, 0, 0.03, -0.24, poly);
       box(g, 0.095, 0.14, 0.025, 0, 0.03, -0.32, M.rubber());
       muzzleZ = 0.84;
+      break;
+    }
+    case 'smg_mp5sd': {
+      // Suppressed MP5SD / MP5K: integrated cylindrical suppressor shroud, curved 9mm mag, retractable wire stock
+      box(g, 0.115, 0.16, 0.42, 0, 0.04, 0.18, blued); // stamped steel upper receiver
+      tube(g, 0.056, 0.056, 0.52, 0, 0.06, 0.62, M.rubber(), {}, 12); // integrated cylindrical suppressor shroud
+      tube(g, 0.062, 0.062, 0.16, 0, 0.06, 0.42, poly, { detail: true }, 10); // ribbed suppressor handguard collar
+      for (let i = 0; i < 4; i++) {
+        tube(g, 0.06, 0.06, 0.018, 0, 0.06, 0.52 + i * 0.065, blued, { detail: true }, 10);
+      }
+      tube(g, 0.018, 0.018, 0.04, 0, 0.06, 0.89, steel, { detail: true }, 8); // suppressor muzzle cap
+      rail(g, 0.13, 0.0, 0.36);
+      redDot(g, 0.148, 0.16);
+      curvedMag(g, 0.28, -0.13, 0.068, 0.095, 0.3, blued, 0.22); // iconic curved 9mm MP5 magazine
+      pistolGrip(g, 0.02, -0.1, poly);
+      triggerGuard(g, 0.12, -0.06);
+      ejectionPort(g, 0.065, 0.2);
+      // Cocking tube above suppressor
+      tube(g, 0.024, 0.024, 0.28, 0, 0.125, 0.34, blued, { detail: true }, 8);
+      box(g, 0.022, 0.022, 0.048, -0.068, 0.12, 0.36, steel, { detail: true }); // charging handle
+      // Retractable twin wire stock
+      for (const s of [-0.048, 0.048]) {
+        tube(g, 0.012, 0.012, 0.32, s, 0.04, -0.18, steel, {}, 6);
+      }
+      box(g, 0.115, 0.145, 0.032, 0, 0.02, -0.35, M.rubber());
+      muzzleZ = 0.9;
+      flashColor = 0xdbeafe;
+      break;
+    }
+    case 'smg_mp7': {
+      // HK MP7A1 PDW: compact bullpup-style grip magazine, top rail micro-dot optic, front folding vertical grip
+      box(g, 0.105, 0.175, 0.56, 0, 0.045, 0.26, poly); // compact monolithic PDW shell
+      box(g, 0.112, 0.055, 0.44, 0, 0.095, 0.26, blued, { detail: true }); // upper slide plate
+      rail(g, 0.145, 0.02, 0.52); // full-length top Picatinny rail
+      redDot(g, 0.165, 0.18); // micro-dot optic
+      box(g, 0.06, 0.04, 0.05, 0, 0.165, 0.48, blued, { detail: true }); // flip-up front sight
+      // Exposed short barrel + flash hider
+      tube(g, 0.022, 0.024, 0.22, 0, 0.06, 0.64, steel, {}, 8);
+      flashHider(g, 0.06, 0.74, 0.032, 0.09);
+      // Grip-fed magazine sticking from bottom of pistol grip
+      pistolGrip(g, 0.16, -0.09, poly);
+      box(g, 0.072, 0.18, 0.082, 0, -0.22, 0.14, blued, { rx: -0.18 }); // extended 40rd grip mag
+      box(g, 0.078, 0.024, 0.088, 0, -0.32, 0.11, M.rubber(), { rx: -0.18, detail: true });
+      triggerGuard(g, 0.28, -0.065);
+      // Signature front folding vertical grip
+      box(g, 0.068, 0.2, 0.072, 0, -0.125, 0.49, poly, { rx: 0.06 });
+      box(g, 0.074, 0.032, 0.08, 0, -0.025, 0.49, blued, { detail: true });
+      // Collapsible dual-rail wire stock
+      for (const s of [-0.045, 0.045]) {
+        box(g, 0.016, 0.022, 0.28, s, 0.055, -0.15, steel);
+      }
+      box(g, 0.1, 0.135, 0.03, 0, 0.04, -0.3, M.rubber());
+      muzzleZ = 0.79;
+      flashColor = 0xfef08a;
+      break;
+    }
+    case 'smg_vector': {
+      // KRISS Vector: angled recoil-mitigation lower receiver housing, extended stick magazine, high-ROF SMG
+      box(g, 0.125, 0.115, 0.56, 0, 0.09, 0.26, M.steelLite()); // flat upper receiver
+      // Signature angled Super V recoil housing dropping sharply in front of grip
+      box(g, 0.128, 0.26, 0.22, 0, -0.065, 0.4, poly, { rx: 0.22 });
+      box(g, 0.134, 0.06, 0.16, 0, -0.095, 0.43, M.rubber(), { rx: 0.22, detail: true }); // side vent insert
+      box(g, 0.118, 0.12, 0.18, 0, 0.01, 0.54, poly); // forward shroud nose
+      rail(g, 0.155, -0.01, 0.52); // long top rail
+      redDot(g, 0.178, 0.24);
+      // Low bore-axis stub barrel + square compensator shroud
+      tube(g, 0.028, 0.03, 0.22, 0, 0.015, 0.7, blued, {}, 8);
+      muzzleBrake(g, 0.015, 0.78, 0.075, 0.12);
+      // Extended straight Glock-style stick magazine angled rearward
+      box(g, 0.076, 0.36, 0.088, 0, -0.23, 0.3, blued, { rx: -0.22 });
+      box(g, 0.084, 0.03, 0.096, 0, -0.41, 0.26, M.rubber(), { rx: -0.22, detail: true });
+      pistolGrip(g, 0.0, -0.09, poly);
+      triggerGuard(g, 0.11, -0.055);
+      // Skeletonized folding side stock
+      box(g, 0.065, 0.032, 0.28, 0, 0.08, -0.15, poly);
+      box(g, 0.065, 0.032, 0.26, 0, -0.015, -0.14, poly, { rx: -0.2 });
+      box(g, 0.092, 0.145, 0.032, 0, 0.02, -0.3, M.rubber());
+      muzzleZ = 0.85;
+      flashColor = 0xfb923c;
+      break;
+    }
+    case 'smg_p90': {
+      // FN P90 PDW: sleek bullpup ergonomic frame, top-mounted translucent horizontal magazine, integrated reflex sight
+      box(g, 0.118, 0.155, 0.72, 0, 0.03, 0.16, poly); // sleek polymer bullpup chassis
+      box(g, 0.11, 0.09, 0.28, 0, 0.09, 0.44, M.blued()); // forward sight bridge housing
+      // Top-mounted translucent horizontal 50-round magazine + visible amber brass cartridges inside
+      box(g, 0.112, 0.052, 0.48, 0, 0.132, 0.06, m(0x64748b, 0.22, 0.18));
+      for (let i = 0; i < 6; i++) {
+        box(g, 0.092, 0.026, 0.042, 0, 0.132, -0.12 + i * 0.072, M.brass(), { detail: true, noShadow: true });
+      }
+      // Integrated elevated reflex sight tower
+      box(g, 0.086, 0.078, 0.13, 0, 0.175, 0.44, blued);
+      box(g, 0.056, 0.042, 0.014, 0, 0.18, 0.506, M.lensRed(), { noShadow: true });
+      // Bullpup thumbhole grip contour + trigger guard nose
+      box(g, 0.09, 0.14, 0.11, 0, -0.09, 0.22, poly, { rx: -0.24 });
+      box(g, 0.08, 0.03, 0.24, 0, -0.13, 0.36, poly);
+      box(g, 0.09, 0.13, 0.06, 0, -0.065, 0.46, poly); // vertical forward finger hook
+      // Recessed short bullpup barrel + slotted muzzle tip
+      tube(g, 0.026, 0.028, 0.2, 0, 0.055, 0.6, steel, {}, 8);
+      flashHider(g, 0.055, 0.69, 0.036, 0.09);
+      // Integrated rear buttplate
+      box(g, 0.122, 0.175, 0.045, 0, 0.02, -0.22, M.rubber());
+      muzzleZ = 0.74;
+      flashColor = 0x38bdf8;
       break;
     }
     case 'rifle': {

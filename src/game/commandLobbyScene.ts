@@ -1687,10 +1687,13 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
       });
     },
     update(dt, elapsed, camera, viewportW, viewportH, inputPaused) {
-      // 1. Ambient lobby animations
-      holoGroup.rotation.y = elapsed * 0.25;
-      holoOrbitA.rotation.z = elapsed * 0.35;
-      holoOrbitB.rotation.y = -elapsed * 0.42;
+      // 1. Ambient lobby animations — smooth auto-rotation on Center Atrium holographic globe
+      holoGroup.rotation.y += dt * 0.24;
+      holoGroup.position.y = 2.95 + Math.sin(elapsed * 1.1) * 0.08;
+      globeWire.rotation.y -= dt * 0.16;
+      globeWire.rotation.x = Math.sin(elapsed * 0.45) * 0.06;
+      holoOrbitA.rotation.z += dt * 0.34;
+      holoOrbitB.rotation.y -= dt * 0.42;
       for (const a of armoryTurntableAnchors) a.rotation.y = elapsed * 0.55;
       for (const d of roofRadars) d.rotation.y = elapsed * 0.65;
       flagMesh.rotation.y = Math.sin(elapsed * 3.1) * 0.16;

@@ -47,6 +47,10 @@ import {
   SONIC_SOLDIER_TOP_UPGRADES,
   STRIKE_TEAM_BOTTOM_UPGRADES,
   STRIKE_TEAM_TOP_UPGRADES,
+  DROID_STATION_BOTTOM_UPGRADES,
+  DROID_STATION_TOP_UPGRADES,
+  SUPPLY_LINE_BOTTOM_UPGRADES,
+  SUPPLY_LINE_TOP_UPGRADES,
   SUPPLY_TRUCK_BOTTOM_UPGRADES,
   SUPPLY_TRUCK_TOP_UPGRADES,
   TIER6_UPGRADES,
@@ -226,6 +230,10 @@ function getUpgradeList(type: TowerType, path: 'top' | 'bottom'): UpgradeInfo[] 
       return path === 'top' ? SCOUT_TOP_UPGRADES : SCOUT_BOTTOM_UPGRADES;
     case 'vanguard_mech':
       return path === 'top' ? VANGUARD_MECH_TOP_UPGRADES : VANGUARD_MECH_BOTTOM_UPGRADES;
+    case 'droid_station':
+      return path === 'top' ? DROID_STATION_TOP_UPGRADES : DROID_STATION_BOTTOM_UPGRADES;
+    case 'supply_line':
+      return path === 'top' ? SUPPLY_LINE_TOP_UPGRADES : SUPPLY_LINE_BOTTOM_UPGRADES;
   }
 }
 

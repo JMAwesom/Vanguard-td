@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Check,
   Crosshair,
+  Crown,
   Globe2,
   Lock,
   Play,
@@ -21,14 +22,21 @@ import {
   isOperationComplete,
   isSandboxUnlocked,
 } from '../game/campaign';
-import type { DifficultyId } from '../game/types';
+import {
+  CHALLENGES,
+  PlayerProfile,
+  getChallengeLoadoutStatus,
+} from '../game/profile';
+import { DIFFICULTY_DEFINITIONS, DifficultyId, MAP_DEFINITIONS, TIER6_UPGRADES, TOWER_CONFIGS } from '../game/types';
 
 interface GlobalCampaignModalProps {
   open: boolean;
   onClose: () => void;
   accountLevel: number;
   completedCampaignNodes: readonly string[];
+  profile: PlayerProfile;
   onLaunchNode: (node: CampaignMapNode, isSandbox: boolean) => void;
+  onLaunchChallenge: (challengeId: string) => void;
   onPlayClick: () => void;
 }
 
@@ -54,9 +62,12 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
   onClose,
   accountLevel,
   completedCampaignNodes,
+  profile,
   onLaunchNode,
+  onLaunchChallenge,
   onPlayClick,
 }) => {
+  const [mode, setMode] = useState<'operations' | 'challenges'>('operations');
   const [activeOp, setActiveOp] = useState<DifficultyId>('easy');
   const [sandboxMode, setSandboxMode] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string>('easy:map1');
@@ -80,6 +91,7 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
 
   const handleSelectOp = (diff: DifficultyId) => {
     onPlayClick();
+    setMode('operations');
     setSandboxMode(false);
     setActiveOp(diff);
     setSelectedKey(`${diff}:map1`);
@@ -91,34 +103,149 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
         <div className="fob-hazard-muted h-1.5 w-full shrink-0" />
 
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#4c564e] bg-[#171c16] px-4 py-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#4c564e] bg-[#171c16] px-4 py-3">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center border border-[#48d1e8]/60 bg-[#0d2228] text-[#48d1e8]">
-              <Globe2 className="h-5 w-5" />
+              {mode === 'challenges' ? <Crown className="h-5 w-5 text-[#f0ad42]" /> : <Globe2 className="h-5 w-5" />}
             </div>
             <div>
               <h2 className="font-stencil text-lg font-extrabold tracking-[0.14em] text-[#ede7d5] md:text-xl">
-                GLOBAL OPERATIONS MAP
+                {mode === 'challenges' ? 'GLOBAL OPS · CHALLENGES' : 'GLOBAL OPERATIONS MAP'}
               </h2>
               <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#c2ac7c]">
-                {sandboxMode
+                {mode === 'challenges'
+                  ? `${profile.completedChallenges.length} / ${CHALLENGES.length} Challenges Cleared · Select a deployment challenge`
+                  : sandboxMode
                   ? `Tactical Simulation · Sandbox (Lv.${SANDBOX_LEVEL_REQ}+ · $99,999 Cash)`
                   : `${op.codename} · ${op.title} · Threat ${op.threatRating}`}
               </div>
             </div>
           </div>
-          <button
-            onClick={() => {
-              onPlayClick();
-              onClose();
-            }}
-            className="fob-btn-steel flex h-9 w-9 items-center justify-center text-[#ede7d5] hover:border-[#f0ad42]"
-            title="Close Global Map"
-          >
-            <X className="h-4 w-4" />
-          </button>
+
+          <div className="flex items-center gap-2">
+            {/* Operations vs Challenges Picker */}
+            <div className="flex border border-[#4c564e] bg-[#111612] p-0.5">
+              <button
+                onClick={() => {
+                  onPlayClick();
+                  setMode('operations');
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 font-stencil text-[11px] font-bold tracking-[0.1em] transition cursor-pointer ${
+                  mode === 'operations'
+                    ? 'bg-[#2a382c] text-[#48d1e8] border border-[#48d1e8]/60'
+                    : 'text-[#c9c0a8] hover:text-white border border-transparent'
+                }`}
+              >
+                <Globe2 className="h-3.5 w-3.5" />
+                OPERATIONS
+              </button>
+              <button
+                onClick={() => {
+                  onPlayClick();
+                  setMode('challenges');
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 font-stencil text-[11px] font-bold tracking-[0.1em] transition cursor-pointer ${
+                  mode === 'challenges'
+                    ? 'bg-[#362c17] text-[#f0ad42] border border-[#f0ad42]/70'
+                    : 'text-[#c9c0a8] hover:text-white border border-transparent'
+                }`}
+              >
+                <Crown className="h-3.5 w-3.5" />
+                CHALLENGES ({profile.completedChallenges.length}/{CHALLENGES.length})
+              </button>
+            </div>
+
+            <button
+              onClick={() => {
+                onPlayClick();
+                onClose();
+              }}
+              className="fob-btn-steel flex h-9 w-9 items-center justify-center text-[#ede7d5] hover:border-[#f0ad42]"
+              title="Close Global Map"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
+        {mode === 'challenges' ? (
+          <div className="flex-1 overflow-y-auto bg-[#121713] p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {CHALLENGES.map((ch) => {
+                const completed =
+                  profile.completedChallenges.includes(ch.id) ||
+                  profile.unlockedTier6.includes(ch.unlocksTower);
+                const apexInfo = TIER6_UPGRADES[ch.unlocksTower];
+                const loadout = getChallengeLoadoutStatus(ch, profile);
+                const diffCfg = DIFFICULTY_DEFINITIONS[ch.difficulty];
+                const mapCfg = MAP_DEFINITIONS[ch.mapId];
+                return (
+                  <div
+                    key={ch.id}
+                    className={`flex flex-col justify-between gap-3 border p-3.5 ${
+                      completed
+                        ? 'border-[#7c9e59]/60 bg-[#162016]'
+                        : 'border-[#4c564e] bg-[#1a2019]'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#f0ad42]">
+                            {diffCfg.name} · {mapCfg.name}
+                          </div>
+                          <h3 className="font-stencil text-base font-extrabold tracking-[0.06em] text-[#ede7d5]">
+                            {ch.name}
+                          </h3>
+                        </div>
+                        {completed && (
+                          <span className="inline-flex items-center gap-1 border border-[#7c9e59]/60 bg-[#1d2e1b] px-2 py-0.5 font-mono text-[9px] font-bold text-[#9ec278]">
+                            <Check className="h-3 w-3" /> CLEARED
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] leading-snug text-[#cfc6ae]">
+                        Allowed: {ch.allowedTowers.map((t) => TOWER_CONFIGS[t].name).join(', ')}
+                      </p>
+                      <div className="border border-[#9a8458]/40 bg-[#232016] px-2 py-1 font-mono text-[10px] text-[#e8c682]">
+                        <span className="font-bold">{ch.modifierName}:</span> {ch.modifierSummary}
+                      </div>
+                      <div className="font-mono text-[10px] text-[#9a927d]">
+                        Reward: <span className="font-bold text-[#9ec278]">+{ch.rewardCredits} CR</span>
+                        {apexInfo?.enabled ? ` · ${TOWER_CONFIGS[ch.unlocksTower].name} Apex` : ''}
+                      </div>
+                      {!loadout.canStart && (
+                        <div className="border border-[#9e2a24]/60 bg-[#2a1412] px-2 py-1 font-mono text-[10px] text-[#f0b4b0]">
+                          {loadout.lockedTowers.length > 0
+                            ? `Unlock required: ${loadout.lockedTowers.map((t) => TOWER_CONFIGS[t].name).join(', ')}`
+                            : loadout.missingTowers.length > 0
+                            ? `Equip required: ${loadout.missingTowers.map((t) => TOWER_CONFIGS[t].name).join(', ')}`
+                            : `Unequip restricted: ${loadout.restrictedTowers.map((t) => TOWER_CONFIGS[t].name).join(', ')}`}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      disabled={!loadout.canStart}
+                      onClick={() => {
+                        onPlayClick();
+                        onLaunchChallenge(ch.id);
+                      }}
+                      className={`flex min-h-[40px] w-full items-center justify-center gap-2 font-stencil text-xs font-extrabold tracking-[0.12em] uppercase transition ${
+                        loadout.canStart
+                          ? 'fob-btn-amber cursor-pointer'
+                          : 'border border-[#454d45] bg-[#1e231e] text-[#6d736d] cursor-not-allowed'
+                      }`}
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      {completed ? 'Replay Challenge' : 'Deploy Challenge'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Operation Difficulty Tabs (Level-Gated) */}
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[#404a42] bg-[#1d231c] px-4 py-2">
           {CAMPAIGN_OPERATION_LIST.map((def) => {
@@ -403,6 +530,8 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
             </div>
           </div>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

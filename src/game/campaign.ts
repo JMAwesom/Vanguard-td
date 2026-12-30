@@ -827,19 +827,30 @@ export function getCountFrontsCleared(diff: DifficultyId, completedKeys: readonl
 export function getForgeBlueprintProgress(
   materials: Record<FabricationMaterialId, number>,
   unlockedTowers: readonly TowerType[],
-  target: 'cobalt_9' | 'headhunter' | 'vanguard_mech'
+  target: 'cobalt_9' | 'headhunter' | 'vanguard_mech',
+  assembledParts?: Partial<Record<'cobalt_9' | 'headhunter' | 'vanguard_mech', number>>
 ): number {
   if (unlockedTowers.includes(target)) return 1;
-  const reqs: Record<'cobalt_9' | 'headhunter' | 'vanguard_mech', Record<FabricationMaterialId, number>> = {
-    cobalt_9: { mutagen_core: 2, recon_chip: 2, iron_core: 3 },
-    headhunter: { mutagen_core: 1, recon_chip: 2, iron_core: 2 },
-    vanguard_mech: { mutagen_core: 1, recon_chip: 3, iron_core: 4 },
+  const totalParts: Record<'cobalt_9' | 'headhunter' | 'vanguard_mech', number> = {
+    headhunter: 5,
+    cobalt_9: 6,
+    vanguard_mech: 6,
+  };
+  const built = assembledParts?.[target] ?? 0;
+  if (built > 0) {
+    return Math.max(0, Math.min(1, built / totalParts[target]));
+  }
+  const reqs: Record<'cobalt_9' | 'headhunter' | 'vanguard_mech', Partial<Record<FabricationMaterialId, number>>> = {
+    headhunter: { iron_core: 5, tungsten_slag: 4, coolant_cell: 4, recon_chip: 4, optical_sensor: 3 },
+    cobalt_9: { iron_core: 6, tungsten_slag: 5, mutagen_core: 4, arc_capacitor: 4, recon_chip: 5, quantum_relay: 3 },
+    vanguard_mech: { iron_core: 10, servo_strut: 6, recon_chip: 6, warhead_casing: 5, mutagen_core: 5, quantum_relay: 4 },
   };
   const r = reqs[target];
-  const total = r.mutagen_core + r.recon_chip + r.iron_core;
-  const have =
-    Math.min(r.mutagen_core, materials.mutagen_core ?? 0) +
-    Math.min(r.recon_chip, materials.recon_chip ?? 0) +
-    Math.min(r.iron_core, materials.iron_core ?? 0);
-  return Math.max(0, Math.min(1, have / Math.max(1, total)));
+  let total = 0;
+  let have = 0;
+  for (const [k, needed] of Object.entries(r) as [FabricationMaterialId, number][]) {
+    total += needed;
+    have += Math.min(needed, materials[k] ?? 0);
+  }
+  return Math.max(0, Math.min(0.95, have / Math.max(1, total)));
 }
