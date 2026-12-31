@@ -355,3 +355,251 @@ export function poseSoldierDeath(
     rig.headPivot.rotation.x = THREE.MathUtils.lerp(rig.headPivot.rotation.x, -0.3 * cEase, 0.2);
   }
 }
+
+// ───────────────────────────── Stance layer: Stand <-> Crouch <-> Prone <-> Bipod ─────────────────────────────
+//
+// One timeline per entity, so a transition can never skip a step: going down runs it forward,
+// standing up runs the same steps in reverse. It is applied after all other animation and undone
+// at the start of the next frame, like the hero layer above.
+
+const CROUCH_T = 0.25;
+const PRONE_T = 0.35;
+const BIPOD_T = 0.25;
+const CROUCH_DROP = 0.28;
+/** Belly-down targets; hips end up 0.55 below standing. Matches the authored max-tier sniper pose. */
+const PRONE_TORSO_X = Math.PI / 2 - 0.16;
+const PRONE_ARM_X = -Math.PI / 2 - PRONE_TORSO_X;
+const LONG_GUNS = new Set(['rifle', 'smg', 'lmg', 'dmr', 'sniper', 'anti_materiel', 'auto_sniper', 'shotgun']);
+
+export interface StanceInput {
+  /** Aiming, firing or reloading this frame. */
+  engaged: boolean;
+  /** Walking this frame: get up (faster) before anything else. */
+  moving: boolean;
+}
+
+interface StanceTrack {
+  t: number;
+  engagedFor: number;
+  calmFor: number;
+}
+
+interface StancePose {
+  applied: boolean;
+  parts: THREE.Object3D[]; // torso, head, leftArm, rightArm, weapon, leftLeg, rightLeg
+  pos: THREE.Vector3[];
+  quat: THREE.Quaternion[];
+  armScaleY: number;
+  bipod?: THREE.Group;
+  legs: THREE.Group[];
+  muzzleOffset: THREE.Vector3;
+  longGun: boolean;
+}
+
+const tracks = new WeakMap<object, StanceTrack>();
+const poses = new WeakMap<R6Rig, StancePose>();
+
+const _p = new THREE.Vector3();
+const _raw = new THREE.Vector3();
+const _fwd = new THREE.Vector3();
+const _sq = new THREE.Quaternion();
+const _sq2 = new THREE.Quaternion();
+const _stanceYawQ = new THREE.Quaternion();
+const _se = new THREE.Euler(0, 0, 0, 'XYZ');
+const _yawE = new THREE.Euler(0, 0, 0, 'YXZ');
+
+function poseOf(rig: R6Rig): StancePose {
+  let p = poses.get(rig);
+  if (p) return p;
+  const parts = [rig.torsoPivot, rig.headPivot, rig.leftArmPivot, rig.rightArmPivot, rig.weaponPivot, rig.leftLegPivot, rig.rightLegPivot];
+  let kind: string | undefined;
+  rig.weaponPivot.traverse((o) => {
+    if (!kind && o.userData.weaponKind) kind = o.userData.weaponKind as string;
+  });
+  p = {
+    applied: false,
+    parts,
+    pos: parts.map(() => new THREE.Vector3()),
+    quat: parts.map(() => new THREE.Quaternion()),
+    armScaleY: 1,
+    legs: [],
+    muzzleOffset: new THREE.Vector3(),
+    longGun: !!kind && LONG_GUNS.has(kind) && rig.weaponKind === 'two_handed' && !rig.hasShield,
+  };
+  poses.set(rig, p);
+  hookMuzzle(rig, p);
+  return p;
+}
+
+/** Tracers and projectiles read the muzzle mid-update (un-posed), so carry last frame's stance offset across. */
+function hookMuzzle(rig: R6Rig, p: StancePose) {
+  const muzzle = rig.muzzlePoint;
+  if (!muzzle) return;
+  const original = muzzle.getWorldPosition.bind(muzzle);
+  muzzle.getWorldPosition = (target: THREE.Vector3) => original(target).add(p.muzzleOffset);
+}
+
+/** Call BEFORE the frame's animation code (and before rigMotionBegin). */
+export function stanceRestore(rig: R6Rig | undefined): void {
+  if (!rig) return;
+  const p = poses.get(rig);
+  if (!p || !p.applied) return;
+  p.parts.forEach((o, i) => {
+    o.position.copy(p.pos[i]);
+    o.quaternion.copy(p.quat[i]);
+  });
+  rig.leftArmPivot.scale.y = p.armScaleY;
+  p.applied = false;
+}
+
+function buildBipod(rig: R6Rig, p: StancePose) {
+  const group = new THREE.Group();
+  group.position.set(0, -0.03, Math.max(0.3, rig.muzzlePoint.position.z * 0.6));
+  const steel = new THREE.MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.45, metalness: 0.7 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.95 });
+  for (const side of [-1, 1]) {
+    const hinge = new THREE.Group(); // swings from along-the-barrel to straight down
+    const leg = new THREE.Group(); // unit length, stretched to reach the ground
+    leg.rotation.z = side * 0.28;
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1, 0.035), steel);
+    strut.position.y = -0.5;
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.11), rubber);
+    foot.position.y = -1;
+    strut.castShadow = foot.castShadow = true;
+    leg.add(strut, foot);
+    hinge.add(leg);
+    group.add(hinge);
+    p.legs.push(hinge);
+  }
+  rig.weaponPivot.add(group);
+  p.bipod = group;
+}
+
+/**
+ * Call AFTER all other animation. `entity` owns the timeline, so an upgraded (rebuilt) rig keeps its stance.
+ * Rigs without a long gun stop at Crouch: there is nothing to rest on a bipod.
+ */
+export function stanceApply(entity: object, rig: R6Rig | undefined, input: StanceInput, dt: number): void {
+  if (!rig || dt <= 0) return;
+  if (!rig.leftLegPivot || !rig.rightLegPivot || !rig.torsoPivot || !rig.weaponPivot) return;
+  if (rig.isTank || rig.wheels?.length) return;
+  const authored = rig.torsoPivot.userData.stance as 'kneeling' | 'prone' | undefined;
+  if (authored === 'kneeling') return; // already crouched by design
+  const authoredProne = authored === 'prone';
+  const p = poseOf(rig);
+
+  let tr = tracks.get(entity);
+  if (!tr) {
+    tr = { t: authoredProne ? CROUCH_T : 0, engagedFor: 0, calmFor: 0 };
+    tracks.set(entity, tr);
+  }
+  tr.engagedFor = input.engaged && !input.moving ? tr.engagedFor + dt : 0;
+  tr.calmFor = input.engaged ? 0 : tr.calmFor + dt;
+
+  const max = authoredProne || p.longGun ? CROUCH_T + PRONE_T + BIPOD_T : CROUCH_T;
+  let goal = tr.t > 0 ? max : 0;
+  if (authoredProne) goal = max;
+  else if (input.moving || tr.calmFor > 2.5) goal = 0;
+  else if (tr.engagedFor > 0.4) goal = max;
+  const step = dt * (input.moving ? 1.5 : 1);
+  tr.t = goal > tr.t ? Math.min(goal, tr.t + step) : Math.max(goal, tr.t - step);
+  if (tr.t <= 0) {
+    p.muzzleOffset.set(0, 0, 0);
+    if (p.bipod) p.bipod.visible = false;
+    return;
+  }
+
+  const ease = (x: number) => {
+    const c = THREE.MathUtils.clamp(x, 0, 1);
+    return c * c * (3 - 2 * c);
+  };
+  const crouch = ease(tr.t / CROUCH_T);
+  const prone = ease((tr.t - CROUCH_T) / PRONE_T);
+  const deploy = ease((tr.t - CROUCH_T - PRONE_T) / BIPOD_T);
+
+  // Muzzle position before posing
+  rig.muzzlePoint.updateWorldMatrix(true, false);
+  _raw.setFromMatrixPosition(rig.muzzlePoint.matrixWorld);
+
+  p.parts.forEach((o, i) => {
+    p.pos[i].copy(o.position);
+    p.quat[i].copy(o.quaternion);
+  });
+  p.armScaleY = rig.leftArmPivot.scale.y;
+  p.applied = true;
+
+  const [torso, head, lArm, rArm, weapon, lLeg, rLeg] = p.parts;
+  // Some towers aim by yawing the torso, so the whole body has to lie down facing that way
+  _yawE.setFromQuaternion(torso.quaternion, 'YXZ');
+  const aimYaw = _yawE.y;
+  _stanceYawQ.setFromAxisAngle(_axisY, aimYaw);
+
+  /** Blend one part toward (position, XYZ rotation). `yawed` = defined in the aim frame (torso and legs). */
+  const to = (o: THREE.Object3D, x: number, y: number, z: number, rx: number, ry: number, rz: number, w: number, yawed: boolean) => {
+    _p.set(x, y, z);
+    _sq.setFromEuler(_se.set(rx, ry, rz));
+    if (yawed) {
+      _p.applyQuaternion(_stanceYawQ);
+      _sq.premultiply(_stanceYawQ);
+    }
+    o.position.lerp(_p, w);
+    o.quaternion.slerp(_sq, w);
+  };
+
+  if (!authoredProne) {
+    // Crouch: hips down, one foot planted forward, the other folded back
+    torso.position.y -= CROUCH_DROP * crouch;
+    torso.quaternion.multiply(_sq2.setFromAxisAngle(_axisX, 0.14 * crouch));
+    const hipL = p.pos[5];
+    const hipR = p.pos[6];
+    to(lLeg, hipL.x, hipL.y - CROUCH_DROP, hipL.z + 0.1, -1.05, 0, 0, crouch, true);
+    to(rLeg, hipR.x, hipR.y - CROUCH_DROP, hipR.z - 0.1, 1.15, 0, 0, crouch, true);
+    if (prone > 0) {
+      to(torso, 0, 0.34, -0.05, PRONE_TORSO_X, 0, 0, prone, true);
+      to(head, head.position.x, head.position.y, head.position.z, -PRONE_TORSO_X + 0.08, 0, 0, prone, false);
+      to(lArm, lArm.position.x, lArm.position.y, lArm.position.z, PRONE_ARM_X + 0.18, 0, 0.58, prone, false);
+      to(rArm, rArm.position.x, rArm.position.y, rArm.position.z, PRONE_ARM_X + 0.12, 0, -0.34, prone, false);
+      to(weapon, -0.08, -0.62, 0.22, Math.PI / 2 - 0.1, 0, 0.34, prone, false);
+      to(lLeg, -0.22, 0.25, -0.44, Math.PI / 2, 0, -0.08, prone, true);
+      to(rLeg, 0.22, 0.25, -0.44, Math.PI / 2, 0, 0.08, prone, true);
+      lArm.scale.y = THREE.MathUtils.lerp(p.armScaleY, 1, prone);
+    }
+  } else {
+    // Authored prone pose is the destination: enter it from a crouch
+    const back = 1 - prone;
+    if (back > 0) {
+      to(torso, 0, 1.25 - CROUCH_DROP, 0, 0.14, 0, 0, back, true);
+      to(head, head.position.x, head.position.y, head.position.z, 0, 0, 0, back, false);
+      to(lLeg, -0.22, 0.54, 0.1, -0.82, 0, 0, back, true);
+      to(rLeg, 0.22, 0.54, -0.1, 0.98, 0, 0, back, true);
+    }
+  }
+
+  // Bipod: unfold under the barrel and stretch to the ground
+  if (deploy > 0 && !p.bipod) buildBipod(rig, p);
+  if (p.bipod) {
+    p.bipod.visible = deploy > 0;
+    rig.weaponPivot.traverse((o) => {
+      if (o.userData.builtinBipod) o.visible = deploy <= 0;
+    });
+    if (deploy > 0) {
+      p.bipod.updateWorldMatrix(true, false);
+      weapon.getWorldQuaternion(_sq);
+      _fwd.set(0, 0, 1).applyQuaternion(_sq);
+      _sq2.setFromAxisAngle(_axisY, Math.atan2(_fwd.x, _fwd.z));
+      p.bipod.quaternion.copy(_sq.invert().multiply(_sq2)); // legs hang in world-down
+      p.bipod.updateWorldMatrix(true, false);
+      _p.setFromMatrixPosition(p.bipod.matrixWorld);
+      const scale = rig.rootPivot.getWorldScale(_fwd).y || 1;
+      const groundY = rig.rootPivot.getWorldPosition(_fwd).y - (rig.groundOffsetY ?? 0);
+      const length = THREE.MathUtils.clamp((_p.y - groundY) / scale / Math.cos(0.28), 0.08, 0.9);
+      for (const hinge of p.legs) {
+        hinge.rotation.x = -(Math.PI / 2) * (1 - deploy);
+        hinge.children[0].scale.y = length;
+      }
+    }
+  }
+
+  rig.muzzlePoint.updateWorldMatrix(true, false);
+  p.muzzleOffset.setFromMatrixPosition(rig.muzzlePoint.matrixWorld).sub(_raw);
+}

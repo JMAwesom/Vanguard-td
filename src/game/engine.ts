@@ -146,7 +146,7 @@ import {
   HERO_IK_TOWERS,
   HeroIKState,
 } from './hybridAnim';
-import { rigMotionBegin, rigMotionEnd, strideFreq } from './rigMotion';
+import { rigMotionBegin, rigMotionEnd, stanceApply, stanceRestore, strideFreq } from './rigMotion';
 import { buildMap, BuiltMap } from './maps';
 import {
   computeForwardFollowState,
@@ -7145,6 +7145,26 @@ export class VanguardEngine {
     this.beams.push({ line, life: duration, maxLife: duration });
   }
 
+  /**
+   * Cosmetic stray round: deflects 0.45 wide and lands beside/behind the target with a spark and dust puff.
+   * There is no miss roll in the game, so damage is unaffected. Set the chance to 0 to turn it off.
+   */
+  private spawnStrayRound(x: number, y: number, z: number, target: EnemyEntity, color: number) {
+    const STRAY_ROUND_CHANCE = 0.14;
+    if (target.flying || this.effectsQuality === 'low') return;
+    if (Math.random() > STRAY_ROUND_CHANCE) return;
+    const dx = target.x - x;
+    const dz = target.z - z;
+    const len = Math.hypot(dx, dz) || 1;
+    const side = Math.random() < 0.5 ? -0.45 : 0.45;
+    const past = 0.3 + Math.random() * 0.6;
+    const hx = target.x + (-dz / len) * side + (dx / len) * past;
+    const hz = target.z + (dx / len) * side + (dz / len) * past;
+    this.spawnBeam(x, y, z, hx, 0.06, hz, color, 0.07);
+    this.spawnBurstParticles(hx, 0.12, hz, 0xfde047, 1, 2.2); // spark
+    this.spawnBurstParticles(hx, 0.1, hz, 0x9c8a6a, 3, 0.9); // dust
+  }
+
   private spawnEmpWave(x: number, y: number, z: number, maxRadius: number, color = 0x38bdf8, isBlast = false) {
     const geo = new THREE.RingGeometry(isBlast ? 0.62 : 0.82, 1.0, 32);
     geo.rotateX(-Math.PI / 2);
@@ -7322,6 +7342,7 @@ export class VanguardEngine {
         this.updateMortarShells(dt);
         this.updateUnits(dt);
         this.rigMotionEndAll(dt);
+        this.applyStances(dt);
         this.updateDroppedWeapons(dt);
         this.updateEnemies(dt);
         this.updateProjectiles(dt);
@@ -8273,8 +8294,38 @@ export class VanguardEngine {
     );
   }
 
+  /** Every humanoid rig a tower owns (vehicle and turret rigs are filtered out inside the stance layer). */
+  private stanceRigsOf(t: TowerEntity): R6Rig[] {
+    const rigs = [
+      this.towerRigOf(t), t.scoutRig, t.cobaltRig, t.assassinApprenticeRig,
+    ] as (R6Rig | undefined)[];
+    return rigs.filter((r): r is R6Rig => !!r);
+  }
+
+  /** Stand <-> Crouch <-> Prone for tower crews and infantry. Visual only. */
+  private applyStances(dt: number) {
+    for (const t of this.towers) {
+      if (t.hp <= 0 || this.deployFx.isDeploying(t.group)) continue;
+      const engaged = t.aimState !== 'idle' || !!t.reloading;
+      for (const rig of this.stanceRigsOf(t)) stanceApply(rig === t.assassinApprenticeRig ? rig : t, rig, { engaged, moving: false }, dt);
+    }
+    for (const u of this.units) {
+      if (u.hp <= 0) continue;
+      const last = this.stanceUnitPos.get(u);
+      const moving = !!u.retreating || !last || Math.hypot(u.x - last.x, u.z - last.y) > dt * 0.25;
+      if (last) last.set(u.x, u.z);
+      else this.stanceUnitPos.set(u, new THREE.Vector2(u.x, u.z));
+      stanceApply(u, u.rig, { engaged: u.aimState !== 'idle' || !!u.reloading, moving }, dt);
+    }
+  }
+
+  private stanceUnitPos = new WeakMap<UnitEntity, THREE.Vector2>();
+
   /** Hybrid motion layer: restore each hero rig's raw animated pose before the animation code runs. */
   private rigMotionBeginAll() {
+    // Stance was applied last, so it is undone first
+    for (const t of this.towers) for (const rig of this.stanceRigsOf(t)) stanceRestore(rig);
+    for (const u of this.units) stanceRestore(u.rig);
     // Hero towers listed in HERO_IK_TOWERS are owned by hybridAnim (Studio); don't double-update them.
     for (const t of this.towers) if (!HERO_IK_TOWERS.has(t.type)) rigMotionBegin(this.towerRigOf(t));
     for (const u of this.units) if (!u.rig.isTank && !u.rig.wheels) rigMotionBegin(u.rig);
@@ -11042,6 +11093,7 @@ export class VanguardEngine {
       } else if (isSniper) {
         this.audio.playGunshot(true);
         this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + (target.flying ? 0 : 1.2), target.z, 0xfbbf24, 0.14);
+        this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, 0xfbbf24);
         this.damageEnemy(target, dmg, t.id, isCrit ? '#fde047' : '#fef08a', false, 'sniper', st.armorPiercing);
       } else {
         this.audio.playGunshot(false);
@@ -11370,6 +11422,7 @@ export class VanguardEngine {
       );
       this.audio.playGunshot(true);
       this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + (target.flying ? 0 : 1.25), target.z, 0xfef08a, 0.18);
+      this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, 0xfef08a);
       this.damageEnemy(target, st.damage, t.id, '#fef08a', false, 'sniper', true);
     } else {
       // Base Revolver, Bounty Hunter Quick-Draw / Fan-the-Hammer, or APEX Legend of the West
@@ -11397,11 +11450,13 @@ export class VanguardEngine {
         shotDmg = Math.round(st.damage * st.highNoonMult * markExtra);
         this.audio.playGunshot(true);
         this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + (target.flying ? 0 : 1.25), target.z, 0xfbbf24, 0.24);
+        this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, 0xfbbf24);
         this.damageEnemy(target, shotDmg, t.id, '#fbbf24', false, 'sniper', true);
         this.addFloatingText(target.x, target.y + 3.8, target.z, 'HIGH NOON!', '#fde047', 1.2);
       } else if (isApexPrecision) {
         this.audio.playGunshot(true);
         this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + (target.flying ? 0 : 1.25), target.z, 0xfde047, 0.16);
+        this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, 0xfde047);
         this.damageEnemy(target, Math.round(st.damage * 4.2), t.id, '#fde047', false, 'sniper', true);
       } else {
         this.audio.playPistolPop(false);
@@ -12849,6 +12904,7 @@ export class VanguardEngine {
     } else {
       // Base Sniper (Tiers 0–2): crisp high-velocity ballistic tracer + pierce at T2
       this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, ty, target.z, 0xfef08a, 0.2);
+      this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, 0xfef08a);
       this.spawnMuzzleFlashParticles(_vecA.x, _vecA.y, _vecA.z, target.x - _vecA.x, ty - _vecA.y, target.z - _vecA.z, 0xfde047, 1.15, true);
       this.damageEnemy(target, hitDmg, t.id, '#fef08a', false, 'sniper', st.armorPiercing);
       if (st.pierceCount > 0) {
@@ -13047,6 +13103,7 @@ export class VanguardEngine {
         const isReconM3 = getMasteryTier(this.profile, 'recon_sniper') >= 3;
         const beamColor = isReconM3 ? 0x22d3ee : st.isAntiMateriel ? 0xbae6fd : 0xfef08a;
         this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, ty, target.z, beamColor, isReconM3 ? 0.28 : 0.22);
+        this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, beamColor);
         this.damageEnemy(
           target,
           st.damage,
@@ -14949,6 +15006,7 @@ export class VanguardEngine {
             const dmg = Math.round(st.damage * (u.frBoatDamageMult ?? 1.0));
             u.rig.muzzlePoint.getWorldPosition(_vecA);
             this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + 1.15, target.z, 0x38bdf8, 0.11);
+            this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, 0x38bdf8);
             this.damageEnemy(target, dmg, u.ownerId, '#38bdf8', false, 'bullet');
             u.flashTimer = 0.08;
           }
@@ -15489,6 +15547,7 @@ export class VanguardEngine {
             : 0xfb923c
           : 0xdbeafe;
       this.spawnBeam(mx, my, mz, target.x, target.y + (target.flying ? 0 : 1.18), target.z, tracerColor, 0.08);
+      this.spawnStrayRound(mx, my, mz, target, tracerColor);
     }
 
     this.spawnProjectile({

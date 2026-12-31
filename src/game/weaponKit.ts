@@ -219,6 +219,7 @@ function scope(g: THREE.Group, y: number, z: number, len: number, r: number, len
 }
 
 function bipod(g: THREE.Group, z: number, spread: number, drop: number, folded = false) {
+  const before = g.children.length;
   box(g, 0.12, 0.12, 0.07, 0, -0.02, z, M.blued(), { detail: true }); // mount clamp bridging to the forend
   for (const s of [-1, 1]) {
     if (folded) {
@@ -229,6 +230,7 @@ function bipod(g: THREE.Group, z: number, spread: number, drop: number, folded =
       box(g, 0.08, 0.03, 0.1, s * spread, -0.07 - drop, z, M.rubber(), { detail: true });
     }
   }
+  for (const part of g.children.slice(before)) part.userData.builtinBipod = true; // hidden while the deployable one is out
 }
 
 function ejectionPort(g: THREE.Group, y: number, z: number, side = 1) {
@@ -715,5 +717,6 @@ export function buildWeapon(kind: WeaponKind): { group: THREE.Group; muzzleZ: nu
       break;
   }
 
+  g.userData.weaponKind = kind;
   return { group: g, muzzleZ, flashColor };
 }
