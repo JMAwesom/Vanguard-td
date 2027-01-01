@@ -82,11 +82,11 @@ export function applyDirectionalFlinch(rig: R6Rig, flinch: number, relYaw: numbe
 
 interface RigState {
   applied: boolean;
-  baseL: THREE.Quaternion;
-  baseR: THREE.Quaternion;
-  baseW: THREE.Quaternion;
-  baseHead: THREE.Quaternion;
-  baseTorso: THREE.Quaternion;
+  baseL: THREE.Euler;
+  baseR: THREE.Euler;
+  baseW: THREE.Euler;
+  baseHead: THREE.Euler;
+  baseTorso: THREE.Euler;
   kick: Spring; // follow-through of weapon recoil through the shoulders
   headLag: Spring; // head trails torso yaw changes
   lastTorsoYaw: number;
@@ -103,11 +103,11 @@ function stateOf(rig: R6Rig): RigState {
   if (!s) {
     s = {
       applied: false,
-      baseL: new THREE.Quaternion(),
-      baseR: new THREE.Quaternion(),
-      baseW: new THREE.Quaternion(),
-      baseHead: new THREE.Quaternion(),
-      baseTorso: new THREE.Quaternion(),
+      baseL: new THREE.Euler(),
+      baseR: new THREE.Euler(),
+      baseW: new THREE.Euler(),
+      baseHead: new THREE.Euler(),
+      baseTorso: new THREE.Euler(),
       kick: { x: 0, v: 0 },
       headLag: { x: 0, v: 0 },
       lastTorsoYaw: rig.torsoPivot.rotation.y,
@@ -126,11 +126,11 @@ export function rigMotionBegin(rig: R6Rig | undefined): void {
   if (!rig) return;
   const s = states.get(rig);
   if (!s || !s.applied) return;
-  rig.leftArmPivot.quaternion.copy(s.baseL);
-  rig.rightArmPivot.quaternion.copy(s.baseR);
-  rig.weaponPivot.quaternion.copy(s.baseW);
-  rig.headPivot.quaternion.copy(s.baseHead);
-  rig.torsoPivot.quaternion.copy(s.baseTorso);
+  rig.leftArmPivot.rotation.copy(s.baseL);
+  rig.rightArmPivot.rotation.copy(s.baseR);
+  rig.weaponPivot.rotation.copy(s.baseW);
+  rig.headPivot.rotation.copy(s.baseHead);
+  rig.torsoPivot.rotation.copy(s.baseTorso);
   rig.leftArmPivot.scale.y = 1;
   s.applied = false;
 }
@@ -169,11 +169,11 @@ export function rigMotionEnd(
   }
 
   // Snapshot the *animated* pose so the next frame can restore it
-  s.baseL.copy(rig.leftArmPivot.quaternion);
-  s.baseR.copy(rig.rightArmPivot.quaternion);
-  s.baseW.copy(rig.weaponPivot.quaternion);
-  s.baseHead.copy(rig.headPivot.quaternion);
-  s.baseTorso.copy(rig.torsoPivot.quaternion);
+  s.baseL.copy(rig.leftArmPivot.rotation);
+  s.baseR.copy(rig.rightArmPivot.rotation);
+  s.baseW.copy(rig.weaponPivot.rotation);
+  s.baseHead.copy(rig.headPivot.rotation);
+  s.baseTorso.copy(rig.torsoPivot.rotation);
   s.applied = true;
 
   if (flinch > 0 && !isDistant) {
@@ -392,7 +392,8 @@ interface StancePose {
   applied: boolean;
   parts: THREE.Object3D[]; // torso, head, leftArm, rightArm, weapon, leftLeg, rightLeg
   pos: THREE.Vector3[];
-  quat: THREE.Quaternion[];
+  /** Euler, not quaternion: towers write single components (rotation.y), so x/z must come back unchanged. */
+  rot: THREE.Euler[];
   armScaleY: number;
   bipod?: THREE.Group;
   legs: THREE.Group[];
@@ -433,7 +434,7 @@ function poseOf(rig: R6Rig): StancePose {
     applied: false,
     parts,
     pos: parts.map(() => new THREE.Vector3()),
-    quat: parts.map(() => new THREE.Quaternion()),
+    rot: parts.map(() => new THREE.Euler()),
     armScaleY: 1,
     legs: [],
     muzzleOffset: new THREE.Vector3(),
@@ -459,7 +460,7 @@ export function stanceRestore(rig: R6Rig | undefined): void {
   if (!p || !p.applied) return;
   p.parts.forEach((o, i) => {
     o.position.copy(p.pos[i]);
-    o.quaternion.copy(p.quat[i]);
+    o.rotation.copy(p.rot[i]);
   });
   rig.leftArmPivot.scale.y = p.armScaleY;
   p.applied = false;
@@ -543,7 +544,7 @@ export function stanceApply(entity: object, rig: R6Rig | undefined, input: Stanc
 
   p.parts.forEach((o, i) => {
     p.pos[i].copy(o.position);
-    p.quat[i].copy(o.quaternion);
+    p.rot[i].copy(o.rotation);
   });
   p.armScaleY = rig.leftArmPivot.scale.y;
   p.applied = true;
@@ -622,4 +623,56 @@ export function stanceApply(entity: object, rig: R6Rig | undefined, input: Stanc
 
   rig.muzzlePoint.updateWorldMatrix(true, false);
   p.muzzleOffset.setFromMatrixPosition(rig.muzzlePoint.matrixWorld).sub(_raw);
+}
+
+// --- Stance for one-piece rigs (no limb pivots): Contractor, Arbalist, Sonic Soldier, Meltdown ---
+
+interface SolidPose {
+  all: THREE.Group;
+  legs: THREE.Group;
+  body: THREE.Group;
+  hip: number;
+}
+const solidPoses = new WeakMap<THREE.Object3D, SolidPose>();
+const solidTimes = new WeakMap<object, number>();
+
+/** Crouch squashes the legs and lowers the torso; prone lays the whole figure down along its aim. */
+export function solidStanceApply(
+  entity: object,
+  root: THREE.Object3D,
+  upper: THREE.Object3D,
+  stance: 'stand' | 'crouch' | 'prone',
+  /** Scenery attached to the rig (e.g. the Contractor's cell) that must stay upright. */
+  keep: THREE.Object3D[],
+  dt: number
+): void {
+  let p = solidPoses.get(root);
+  if (!p) {
+    root.updateWorldMatrix(true, true);
+    const rootY = root.getWorldPosition(new THREE.Vector3()).y;
+    const hip = THREE.MathUtils.clamp(new THREE.Box3().setFromObject(upper).min.y - rootY, 0.3, 1.1);
+    p = { all: new THREE.Group(), legs: new THREE.Group(), body: new THREE.Group(), hip };
+    for (const child of [...root.children]) {
+      if (child !== upper && !keep.includes(child)) p.legs.add(child);
+    }
+    p.body.add(upper);
+    p.all.add(p.legs, p.body);
+    root.add(p.all);
+    solidPoses.set(root, p);
+  }
+  const goal = stance === 'prone' ? CROUCH_T + PRONE_T : stance === 'crouch' ? CROUCH_T : 0;
+  let t = solidTimes.get(entity) ?? 0;
+  t = goal > t ? Math.min(goal, t + dt) : Math.max(goal, t - dt);
+  solidTimes.set(entity, t);
+
+  const crouch = THREE.MathUtils.smoothstep(t / CROUCH_T, 0, 1);
+  const prone = THREE.MathUtils.smoothstep((t - CROUCH_T) / PRONE_T, 0, 1);
+  const squash = 0.35 * crouch * (1 - prone);
+  p.legs.scale.y = 1 - squash;
+  p.body.position.y = -p.hip * squash;
+
+  const yaw = upper.rotation.y;
+  _p.set(Math.cos(yaw), 0, -Math.sin(yaw));
+  p.all.quaternion.setFromAxisAngle(_p, (Math.PI / 2) * prone);
+  p.all.position.set(-Math.sin(yaw) * 0.9 * prone, 0.34 * prone, -Math.cos(yaw) * 0.9 * prone);
 }

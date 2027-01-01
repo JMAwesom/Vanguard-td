@@ -226,7 +226,7 @@ export const TacticalCommsFeed: React.FC<TacticalCommsFeedProps> = ({
 
   return (
     <div
-      className="pointer-events-none fixed bottom-[118px] left-3 z-30 w-[min(360px,calc(100vw-24px))] sm:bottom-[108px] sm:left-4"
+      className="pointer-events-none fixed bottom-[118px] left-3 z-30 w-[min(360px,calc(100vw-24px))] sm:bottom-[108px] sm:left-4 short:bottom-auto short:top-[140px] short:left-2 short:w-60"
       role="status"
       aria-live="polite"
     >
@@ -283,7 +283,7 @@ export const TacticalCommsFeed: React.FC<TacticalCommsFeedProps> = ({
         {/* Body */}
         <div className="flex items-start gap-2.5 px-2.5 py-2">
           <div
-            className="flex flex-col items-center gap-1 rounded-[2px] border px-1.5 py-1.5"
+            className="flex flex-col items-center gap-1 rounded-[2px] border px-1.5 py-1.5 short:hidden"
             style={{ borderColor: `${meta.border}55`, backgroundColor: '#161b15' }}
           >
             <SpeakerPortrait speaker={active.speaker} accent={meta.accent} />
@@ -308,7 +308,7 @@ export const TacticalCommsFeed: React.FC<TacticalCommsFeedProps> = ({
             </div>
           </div>
 
-          <p className="min-h-[38px] flex-1 font-mono text-[11px] leading-[1.45] text-[#ede7d5]">
+          <p className="min-h-[38px] flex-1 font-mono text-[11px] leading-[1.45] text-[#ede7d5] short:min-h-0 short:text-[10px]">
             {active.visibleText}
             {!active.typingDone && (
               <span

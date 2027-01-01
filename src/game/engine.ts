@@ -1,3 +1,4 @@
+import { createVtolModel, type VtolRig } from './vehicleModels';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
@@ -68,6 +69,10 @@ import {
   getPMCBaseConfig,
   getRangerStats,
   getReconSniperStats,
+  getSpotterAuraRadius,
+  LEVEL2_BRANCH_TOWERS,
+  SPOTTER_ACCURACY_BONUS,
+  SPOTTER_RANGE_BONUS,
   getScrapyardStats,
   getStrikeTeamStats,
   FIRST_RESPONDERS_BOTTOM_UPGRADES,
@@ -147,7 +152,7 @@ import {
   HERO_IK_TOWERS,
   HeroIKState,
 } from './hybridAnim';
-import { isStanceSettled, rigMotionBegin, rigMotionEnd, stanceApply, stanceRestore, strideFreq } from './rigMotion';
+import { isStanceSettled, rigMotionBegin, rigMotionEnd, solidStanceApply, stanceApply, stanceRestore, strideFreq } from './rigMotion';
 import {
   AOE_CORE_RADIUS,
   applyBlastFalloff,
@@ -1194,7 +1199,7 @@ export class VanguardEngine {
   private ac130Active = false;
   private ac130OwnerId: number | null = null;
   private ac130SortieRemaining = 0;
-  private readonly ac130SortieDuration = 30;
+  private readonly ac130SortieDuration = 120;
   private ac130Cooldown = 0;
   private readonly ac130CooldownDuration = 45;
   private ac130OrbitAngle = 0;
@@ -1241,11 +1246,25 @@ export class VanguardEngine {
   private vtolActive = false;
   private vtolOwnerId: number | null = null;
   private vtolRemaining = 0;
-  private readonly vtolDuration = 25;
+  // Fly-in 2s, transition 1s, hover 20s, egress 1.5s
+  private readonly vtolDuration = 24.5;
   private readonly vtolCooldownDuration = 40;
   private vtolPos = new THREE.Vector3(0, 12, 0);
   private vtolGunCd = 0;
   private vtolRocketCd = 0;
+  private vtolRig: VtolRig | null = null;
+  private vtolElapsed = 0;
+  private vtolHover = new THREE.Vector3();
+  private vtolHeading = new THREE.Vector3(1, 0, 0);
+  private vtolBurst = 0;
+  private vtolBombsDropped = 0;
+  private vtolBombs: { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number }[] = [];
+  // First-person gunner seat (AC-130 or VTOL)
+  private gunnerView: 'ac130' | 'vtol' | null = null;
+  private gunnerAim = new THREE.Vector3();
+  private gunnerFiring = false;
+  private gunnerLast: { x: number; y: number } | null = null;
+  private gunnerBaseFov = 0;
   private cash = 750;
   private cashFraction = 0;
   private baseHp = 200;
@@ -1617,6 +1636,10 @@ export class VanguardEngine {
         this.exitMechPilotMode();
         return;
       }
+      if (this.gunnerView === 'vtol') {
+        this.setGunnerView(null);
+        return;
+      }
       if (this.ac130Active) {
         this.exitAc130Mode(true);
         return;
@@ -1633,6 +1656,20 @@ export class VanguardEngine {
 
     if (this.mechPilotTowerId !== null && this.mechPilotState === 'active') {
       if (e.code === 'KeyP') {
+        this.togglePause();
+      }
+      return;
+    }
+
+    if (e.code === 'KeyV' && (this.ac130Active || this.vtolActive)) {
+      this.cycleGunnerView();
+      return;
+    }
+    if (this.gunnerView === 'vtol') {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.fireVtolMissile();
+      } else if (e.code === 'KeyP') {
         this.togglePause();
       }
       return;
@@ -1849,6 +1886,10 @@ export class VanguardEngine {
   }
 
   private handlePointerMove = (e: PointerEvent) => {
+    if (this.gunnerView) {
+      this.moveGunnerAim(e);
+      return;
+    }
     if (this.lobbyPointer) {
       const lp = this.lobbyPointer;
       const dx = e.clientX - lp.x;
@@ -1929,6 +1970,19 @@ export class VanguardEngine {
   }
 
   private handlePointerDown = (e: PointerEvent) => {
+    if (this.gunnerView && this.phase === 'playing') {
+      if (e.button === 2) {
+        this.fireVtolMissile();
+        return;
+      }
+      if (e.pointerType === 'mouse' && !document.pointerLockElement) {
+        this.renderer.domElement.requestPointerLock?.();
+      }
+      this.gunnerLast = { x: e.clientX, y: e.clientY };
+      this.gunnerFiring = true;
+      this.ac130Firing = this.gunnerView === 'ac130';
+      return;
+    }
     this.audio.unlock();
     if (this.isCommandLobbyActive()) {
       if (e.button === 0 || e.button === 2) {
@@ -2051,6 +2105,11 @@ export class VanguardEngine {
   };
 
   private handlePointerUp = (e: PointerEvent) => {
+    this.gunnerFiring = false;
+    if (this.gunnerView) {
+      this.ac130Firing = false;
+      return;
+    }
     if (this.lobbyPointer) {
       const lp = this.lobbyPointer;
       this.lobbyPointer = null;
@@ -2371,6 +2430,69 @@ export class VanguardEngine {
     return true;
   }
 
+  public setGunnerView(view: 'ac130' | 'vtol' | null) {
+    if (view === 'ac130' && !this.ac130Active) return;
+    if (view === 'vtol' && (!this.vtolActive || this.vtolPhase() !== 'hover')) return;
+    if (view === this.gunnerView) return;
+    this.gunnerView = view;
+    this.gunnerFiring = false;
+    this.ac130Firing = false;
+    this.gunnerLast = null;
+    if (view) {
+      if (!this.gunnerBaseFov) this.gunnerBaseFov = this.camera.fov;
+      if (view === 'ac130') this.gunnerAim.copy(this.ac130Aim).setY(0);
+      else {
+        // Start on the nearest hostile, or looking in toward the middle of the map
+        let aimX = 0;
+        let aimZ = 0;
+        let best = 22;
+        for (const e of this.enemies) {
+          const d = Math.hypot(e.x - this.vtolPos.x, e.z - this.vtolPos.z);
+          if (e.hp > 0 && d < best) {
+            best = d;
+            aimX = e.x;
+            aimZ = e.z;
+          }
+        }
+        this.gunnerAim.set(aimX, 0, aimZ);
+      }
+    } else {
+      if (this.gunnerBaseFov) {
+        this.camera.fov = this.gunnerBaseFov;
+        this.camera.updateProjectionMatrix();
+        this.gunnerBaseFov = 0;
+      }
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+    this.emitSnapshot(true);
+  }
+
+  /** V key / HUD button: step through the seats that are available. */
+  public cycleGunnerView() {
+    const seats: ('ac130' | 'vtol' | null)[] = [null];
+    if (this.ac130Active) seats.push('ac130');
+    if (this.vtolActive && this.vtolPhase() === 'hover') seats.push('vtol');
+    this.setGunnerView(seats[(seats.indexOf(this.gunnerView) + 1) % seats.length]);
+  }
+
+  private setGunnerFov(fov: number) {
+    if (Math.abs(this.camera.fov - fov) < 0.01) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Mouse or finger movement swings the sight across the ground. */
+  private moveGunnerAim(e: PointerEvent) {
+    const locked = !!document.pointerLockElement;
+    const dx = locked ? e.movementX : this.gunnerLast ? e.clientX - this.gunnerLast.x : 0;
+    const dy = locked ? e.movementY : this.gunnerLast ? e.clientY - this.gunnerLast.y : 0;
+    this.gunnerLast = { x: e.clientX, y: e.clientY };
+    const k = 0.0011 * this.camera.fov;
+    const fwd = this.camera.getWorldDirection(_vecB).setY(0).normalize();
+    this.gunnerAim.x = THREE.MathUtils.clamp(this.gunnerAim.x + (-fwd.z * dx - fwd.x * dy) * k, -42, 42);
+    this.gunnerAim.z = THREE.MathUtils.clamp(this.gunnerAim.z + (fwd.x * dx - fwd.z * dy) * k, -28, 28);
+  }
+
   public enterAc130Mode(towerId: number): boolean {
     if (this.phase !== 'playing') return false;
     const t = this.towers.find((tw) => tw.id === towerId && tw.type === 'jtac');
@@ -2400,6 +2522,7 @@ export class VanguardEngine {
     this.audio.playVictoryFanfare();
     this.addFloatingText(t.x, t.y + 4.2, t.z, 'AC-130 SPECTRE ON STATION!', '#38bdf8', 1.3);
     this.emitComms('ac130_launch', STRIKE_CALLOUTS.ac130, 'critical');
+    this.setGunnerView('ac130'); // straight into the gunner seat
     this.emitSnapshot(true);
     return true;
   }
@@ -2409,6 +2532,7 @@ export class VanguardEngine {
     this.ac130Active = false;
     this.ac130Firing = false;
     this.ac130Rig.rootPivot.visible = false;
+    if (this.gunnerView === 'ac130') this.setGunnerView(null);
     if (startCooldown) {
       this.ac130Cooldown = this.ac130CooldownDuration;
     }
@@ -2457,7 +2581,7 @@ export class VanguardEngine {
       this.ac130Center.z = THREE.MathUtils.clamp(this.ac130Center.z + (-mx * sinY + mz * cosY) * moveSpeed * rawDt, -22, 22);
     }
 
-    // Orbit AC-130 smoothly above the chosen zone (distinct airspace: y=26, r=14)
+    // Wide orbit at y=16.5, r=14; the VTOL hovers far below at y=7.5
     this.ac130OrbitAngle += rawDt * 0.28;
     const orbitR = 14;
     const px = this.ac130Center.x + Math.cos(this.ac130OrbitAngle) * orbitR;
@@ -2465,7 +2589,7 @@ export class VanguardEngine {
     const elapsedSortie = this.ac130SortieDuration - this.ac130SortieRemaining;
     const entryAltBoost = elapsedSortie < 1.8 ? (1 - elapsedSortie / 1.8) * 14 : 0;
     const exitAltBoost = this.ac130SortieRemaining < 1.8 ? (1 - this.ac130SortieRemaining / 1.8) * 14 : 0;
-    const py = 26.0 + entryAltBoost + exitAltBoost;
+    const py = 16.5 + entryAltBoost + exitAltBoost;
     this.ac130Rig.rootPivot.position.set(px, py, pz);
     // Point tangent to the circle so port side (-X) faces inward toward orbit center
     const tangentYaw = Math.atan2(-Math.sin(this.ac130OrbitAngle), Math.cos(this.ac130OrbitAngle));
@@ -2476,41 +2600,36 @@ export class VanguardEngine {
     this.ac130FlashTimer = Math.max(0, this.ac130FlashTimer - rawDt);
     this.pulseMuzzleFlash(this.ac130Rig.muzzleFlash, this.ac130FlashTimer, 0.08, 1.8);
 
-    // Operator camera rides just beneath the port gun bay looking down across the aim point
-    const shakeScale = this.effectsQuality === 'low' ? 0 : this.camShake;
-    const shakeX = shakeScale > 0 ? (Math.random() - 0.5) * shakeScale * 0.85 : 0;
-    const shakeY = shakeScale > 0 ? (Math.random() - 0.5) * shakeScale * 0.7 : 0;
-    const camGoalX = this.ac130Center.x + Math.cos(this.ac130OrbitAngle) * 14.5 + shakeX;
-    const camGoalZ = this.ac130Center.z + Math.sin(this.ac130OrbitAngle) * 14.5;
-    const camGoalY = 23.0 + shakeY;
-    const lerpAlpha = 1 - Math.exp(-6.5 * rawDt);
-    this.camera.position.lerp(_vecA.set(camGoalX, camGoalY, camGoalZ), lerpAlpha);
-    this.camera.lookAt(this.ac130Center.x, 0.5, this.ac130Center.z);
-    this.camYaw = Math.atan2(camGoalX - this.ac130Center.x, camGoalZ - this.ac130Center.z);
-
-    // Re-raycast aim point as the gunship moves so firing follows cursor accurately
-    this.ndc.set(this.ac130AimScreenX * 2 - 1, -(this.ac130AimScreenY * 2 - 1));
-    this.raycaster.setFromCamera(this.ndc, this.camera);
-    this.raycaster.ray.intersectPlane(_groundPlane, this.ac130Aim);
-
-    // Update reloads for all 3 weapons
-    for (const key of Object.keys(this.ac130WeaponsState) as Ac130WeaponId[]) {
-      const ws = this.ac130WeaponsState[key];
-      if (ws.reloading) {
-        ws.reloadTimer -= rawDt;
-        if (ws.reloadTimer <= 0) {
-          ws.reloading = false;
-          ws.ammo = ws.maxAmmo;
-        }
+    const seat = this.gunnerView === 'ac130';
+    this.ac130Rig.rootPivot.visible = this.gunnerView === 'vtol'; // otherwise the camera is aboard
+    if (this.gunnerView !== 'vtol') {
+      const shakeScale = this.effectsQuality === 'low' ? 0 : this.camShake;
+      const shakeX = shakeScale > 0 ? (Math.random() - 0.5) * shakeScale * 0.85 : 0;
+      const shakeY = shakeScale > 0 ? (Math.random() - 0.5) * shakeScale * 0.7 : 0;
+      if (seat) {
+        // Gunner seat: eye at the port gun bay, crosshair at screen centre
+        this.ac130Aim.copy(this.gunnerAim);
+        this.camera.position.set(px + shakeX, py + 1.5 + shakeY, pz);
+        this.camera.lookAt(this.gunnerAim.x + shakeX, 0.5, this.gunnerAim.z);
+        this.setGunnerFov(this.ac130Weapon === 'howitzer_105' ? 44 : this.ac130Weapon === 'bofors_40' ? 36 : 28);
+      } else {
+        const camGoalX = this.ac130Center.x + Math.cos(this.ac130OrbitAngle) * 14.5 + shakeX;
+        const camGoalZ = this.ac130Center.z + Math.sin(this.ac130OrbitAngle) * 14.5;
+        this.camera.position.lerp(_vecA.set(camGoalX, 23.0 + shakeY, camGoalZ), 1 - Math.exp(-6.5 * rawDt));
+        this.camera.lookAt(this.ac130Center.x, 0.5, this.ac130Center.z);
+        this.ndc.set(this.ac130AimScreenX * 2 - 1, -(this.ac130AimScreenY * 2 - 1));
+        this.raycaster.setFromCamera(this.ndc, this.camera);
+        this.raycaster.ray.intersectPlane(_groundPlane, this.ac130Aim);
       }
+      this.camYaw = Math.atan2(this.camera.position.x - this.ac130Center.x, this.camera.position.z - this.ac130Center.z);
     }
 
     // Firing active weapon when holding Left Mouse Button
     this.ac130FireCooldown = Math.max(0, this.ac130FireCooldown - rawDt);
     if (this.ac130Firing && !this.paused && this.ac130FireCooldown <= 0) {
       const ws = this.ac130WeaponsState[this.ac130Weapon];
-      if (!ws.reloading && ws.ammo > 0) {
-        ws.ammo -= 1;
+      {
+        // Unlimited ammunition: no magazines, no reloads
         this.ac130FireCooldown = ws.fireCd;
         this.ac130FlashTimer = 0.08;
         this.camShake = Math.max(this.camShake, ws.shake);
@@ -2551,11 +2670,6 @@ export class VanguardEngine {
               e.slowMult = Math.min(e.slowMult, 0.5);
             }
           }
-        }
-
-        if (ws.ammo <= 0) {
-          ws.reloading = true;
-          ws.reloadTimer = ws.reloadTime;
         }
       }
     }
@@ -3658,8 +3772,7 @@ export class VanguardEngine {
     const t = this.towers.find((tw) => tw.id === towerId);
     if (!t || t.type !== 'jtac' || t.hp <= 0) return;
     if (this.vtolActive) {
-      this.vtolActive = false;
-      this.vtolRemaining = 0;
+      this.stopVtol();
       this.emitSnapshot(true);
       return;
     }
@@ -3668,13 +3781,50 @@ export class VanguardEngine {
     this.vtolActive = true;
     this.vtolOwnerId = t.id;
     this.vtolRemaining = this.vtolDuration;
-    const vtolStart = t.jtacWaypoint ?? { x: t.x, z: t.z };
-    this.vtolPos.set(vtolStart.x, 14, vtolStart.z);
+    this.vtolElapsed = 0;
+    this.vtolBombsDropped = 0;
+    this.vtolBurst = 0;
+    this.vtolGunCd = 0;
+    this.vtolRocketCd = 1;
+    const wp = t.jtacWaypoint ?? { x: t.x, z: t.z };
+    this.vtolHover.set(wp.x, 7.5, wp.z);
+    // Attack run comes in from behind the JTAC, through the waypoint
+    this.vtolHeading.set(wp.x - t.x, 0, wp.z - t.z);
+    if (this.vtolHeading.lengthSq() < 1) this.vtolHeading.set(1, 0, 0);
+    this.vtolHeading.normalize();
+    if (!this.vtolRig) {
+      this.vtolRig = createVtolModel();
+      this.scene.add(this.vtolRig.rootPivot);
+    }
+    this.vtolRig.rootPivot.visible = true;
+    this.vtolRig.rootPivot.rotation.y = Math.atan2(this.vtolHeading.x, this.vtolHeading.z);
+    this.vtolPos.copy(this.vtolHover).addScaledVector(this.vtolHeading, -34).setY(11);
+    this.vtolRig.rootPivot.position.copy(this.vtolPos);
     t.vtolCooldown = this.vtolCooldownDuration;
     this.audio.playJetFlyby();
-    this.addFloatingText(t.x, t.y + 6.0, t.z, 'VTOL ON STATION — WASD TO FLY!', '#38bdf8', 1.35);
+    this.addFloatingText(t.x, t.y + 6.0, t.z, 'VTOL INBOUND!', '#38bdf8', 1.35);
     this.emitComms('vtol_launch', STRIKE_CALLOUTS.vtol, 'critical');
     this.emitSnapshot(true);
+  }
+
+  private vtolPhase(): 'inbound' | 'hover' | 'egress' {
+    if (this.vtolElapsed < 3) return 'inbound';
+    return this.vtolRemaining > 1.5 ? 'hover' : 'egress';
+  }
+
+  private stopVtol() {
+    this.vtolActive = false;
+    this.vtolOwnerId = null;
+    this.vtolRemaining = 0;
+    this.vtolElapsed = 0;
+    if (this.vtolRig) this.vtolRig.rootPivot.visible = false;
+    for (const b of this.vtolBombs) {
+      this.scene.remove(b.mesh);
+      disposeObject3D(b.mesh);
+    }
+    this.vtolBombs = [];
+    this.audio.setVtolHum(0);
+    if (this.gunnerView === 'vtol') this.setGunnerView(null);
   }
 
   public callJtacTacticalStrike(towerId: number): boolean {
@@ -3710,11 +3860,76 @@ export class VanguardEngine {
 
   public dismissVtol() {
     if (!this.vtolActive) return;
-    this.vtolActive = false;
-    this.vtolOwnerId = null;
-    this.vtolRemaining = 0;
+    this.stopVtol();
     this.emitSnapshot(true);
   }
+
+  /** HUD button and Space / right click in the gunner seat. */
+  public fireVtolMissile() {
+    if (this.gunnerView !== 'vtol' || this.vtolRocketCd > 0 || this.paused) return;
+    this.launchVtolMissile(this.gunnerAim.x, 0.4, this.gunnerAim.z);
+  }
+
+  private launchVtolMissile(x: number, y: number, z: number) {
+    const ownerId = this.vtolOwnerId ?? -1;
+    this.vtolRocketCd = 1.6;
+    this.audio.playRocketLaunch();
+    this.spawnBeam(this.vtolPos.x, this.vtolPos.y - 0.2, this.vtolPos.z, x, y, z, 0xf97316, 0.18);
+    this.spawnBurstParticles(x, y + 0.5, z, 0xf97316, 14, 6.5);
+    for (const e of this.enemies) {
+      if (e.hp > 0 && Math.hypot(e.x - x, e.z - z) <= 3.5) {
+        this.damageEnemy(e, 260, ownerId, '#fb923c', false, 'rocket', true, 'blast');
+      }
+    }
+  }
+
+  private fireVtolCannon(x: number, y: number, z: number, radius: number) {
+    const ownerId = this.vtolOwnerId ?? -1;
+    const muzzle = this.vtolRig!.muzzlePoint.getWorldPosition(_vecA);
+    this.spawnBeam(muzzle.x, muzzle.y, muzzle.z, x, y, z, 0xfde047, 0.08);
+    this.spawnBurstParticles(x, y, z, 0xfde047, 3, 3);
+    this.audio.playGunshot(true);
+    for (const e of this.enemies) {
+      if (e.hp > 0 && Math.hypot(e.x - x, e.z - z) <= radius) {
+        this.damageEnemy(e, 65, ownerId, '#fde047', false, 'bullet', true, 'bullet');
+      }
+    }
+  }
+
+  /** 3-4 bombs walked across the waypoint during the fly-in: full damage at the core, half in the splash. */
+  private dropVtolBomb(index: number) {
+    const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.5, 2, 8), new THREE.MeshStandardMaterial({ color: 0x2f3b2f, roughness: 0.6 }));
+    const to = this.vtolHover.clone().addScaledVector(this.vtolHeading, (index - 1.5) * 3.6).setY(0.2);
+    this.scene.add(mesh);
+    this.vtolBombs.push({ mesh, from: this.vtolPos.clone(), to, t: 0 });
+    this.audio.playBombWhistle();
+  }
+
+  private updateVtolBombs(dt: number) {
+    for (let i = this.vtolBombs.length - 1; i >= 0; i--) {
+      const b = this.vtolBombs[i];
+      b.t += dt / 0.7;
+      const k = Math.min(1, b.t);
+      b.mesh.position.lerpVectors(b.from, b.to, k);
+      b.mesh.position.y = b.from.y + (b.to.y - b.from.y) * k * k;
+      b.mesh.rotation.z = Math.PI / 2 - k;
+      if (k < 1) continue;
+      this.spawnBurstParticles(b.to.x, 0.8, b.to.z, 0xf97316, 22, 8);
+      this.spawnEmpWave(b.to.x, 0.25, b.to.z, 4.5, 0xfb923c, true);
+      this.audio.playExplosion();
+      this.camShake = Math.max(this.camShake, 0.35);
+      for (const e of this.enemies) {
+        if (e.hp <= 0 || e.flying) continue;
+        const d = Math.hypot(e.x - b.to.x, e.z - b.to.z);
+        if (d > 4.5) continue;
+        this.damageEnemy(e, d <= 2 ? 900 : 450, this.vtolOwnerId ?? -1, '#fb923c', false, 'airstrike', true, 'blast');
+      }
+      this.scene.remove(b.mesh);
+      disposeObject3D(b.mesh);
+      this.vtolBombs.splice(i, 1);
+    }
+  }
+
 
   public toggleMarksmanCaptain(towerId: number) {
     const t = this.towers.find((tw) => tw.id === towerId);
@@ -3762,57 +3977,104 @@ export class VanguardEngine {
   }
 
   private updateVtol(dt: number) {
-    if (!this.vtolActive) return;
+    if (!this.vtolActive || !this.vtolRig) return;
     this.vtolRemaining -= dt;
+    this.vtolElapsed += dt;
     if (this.vtolRemaining <= 0 || this.phase !== 'playing') {
-      this.vtolActive = false;
-      this.vtolRemaining = 0;
+      this.stopVtol();
       return;
     }
-    const moveSpeed = 16;
-    if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) this.vtolPos.z -= moveSpeed * dt;
-    if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) this.vtolPos.z += moveSpeed * dt;
-    if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) this.vtolPos.x -= moveSpeed * dt;
-    if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) this.vtolPos.x += moveSpeed * dt;
-    this.vtolPos.x = THREE.MathUtils.clamp(this.vtolPos.x, -42, 42);
-    this.vtolPos.z = THREE.MathUtils.clamp(this.vtolPos.z, -28, 28);
-    // Enforce distinct airspace separation from AC-130 (VTOL lower at y=14, min lateral separation from AC-130 body)
-    this.vtolPos.y = 14;
-    if (this.ac130Active) {
-      const dx = this.vtolPos.x - this.ac130Rig.rootPivot.position.x;
-      const dz = this.vtolPos.z - this.ac130Rig.rootPivot.position.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 10) {
-        const nx = d > 0.01 ? dx / d : 1;
-        const nz = d > 0.01 ? dz / d : 0;
-        this.vtolPos.x = THREE.MathUtils.clamp(this.ac130Rig.rootPivot.position.x + nx * 10, -42, 42);
-        this.vtolPos.z = THREE.MathUtils.clamp(this.ac130Rig.rootPivot.position.z + nz * 10, -28, 28);
-      }
-    }
-
-    const ownerId = this.vtolOwnerId ?? -1;
+    const rig = this.vtolRig;
+    const root = rig.rootPivot;
+    const t = this.vtolElapsed;
+    const phase = this.vtolPhase();
     this.vtolGunCd = Math.max(0, this.vtolGunCd - dt);
     this.vtolRocketCd = Math.max(0, this.vtolRocketCd - dt);
 
-    const target = this.enemies
-      .filter((e) => e.hp > 0 && Math.hypot(e.x - this.vtolPos.x, e.z - this.vtolPos.z) <= 16)
-      .sort((a, b) => Math.hypot(a.x - this.vtolPos.x, a.z - this.vtolPos.z) - Math.hypot(b.x - this.vtolPos.x, b.z - this.vtolPos.z))[0];
-
-    if (target && this.vtolGunCd <= 0) {
-      this.vtolGunCd = 0.14;
-      this.spawnBeam(this.vtolPos.x, 14, this.vtolPos.z, target.x, target.y + 1.0, target.z, 0x38bdf8, 0.12);
-      this.damageEnemy(target, 72, ownerId, '#38bdf8', false, 'rail', true);
+    // Nozzle swivel: 0 = jet flight, 1 = full hover
+    let hover = 1;
+    let pitch = 0;
+    if (t < 2) {
+      // Phase 1: fast, level attack run
+      hover = 0;
+      const k = t / 2;
+      const ease = 1 - (1 - k) * (1 - k);
+      this.vtolPos.copy(this.vtolHover).addScaledVector(this.vtolHeading, -34 * (1 - ease)).setY(11);
+      while (this.vtolBombsDropped < 4 && t >= 0.55 + this.vtolBombsDropped * 0.22) this.dropVtolBomb(this.vtolBombsDropped++);
+    } else if (t < 3) {
+      // Nose up, nozzles swing down, settle to hover height
+      const k = THREE.MathUtils.smoothstep(t - 2, 0, 1);
+      hover = k;
+      pitch = -Math.sin((t - 2) * Math.PI) * 0.38;
+      this.vtolPos.copy(this.vtolHover).setY(11 - 3.5 * k);
+    } else if (phase === 'hover') {
+      // Stationary over the waypoint (moves only if the JTAC sets a new one)
+      const a = 1 - Math.exp(-1.6 * dt);
+      this.vtolPos.x += (this.vtolHover.x - this.vtolPos.x) * a;
+      this.vtolPos.z += (this.vtolHover.z - this.vtolPos.z) * a;
+      this.vtolPos.y = 7.5 + Math.sin(t * 2.1) * 0.12;
+    } else {
+      const k = 1 - this.vtolRemaining / 1.5;
+      hover = 1 - k;
+      if (this.gunnerView === 'vtol') this.setGunnerView(null);
+      this.vtolPos.y = 7.5 + k * k * 8;
+      this.vtolPos.addScaledVector(this.vtolHeading, k * 34 * dt);
     }
-    if (target && this.vtolRocketCd <= 0) {
-      this.vtolRocketCd = 1.6;
-      this.audio.playRocketLaunch();
-      this.spawnBurstParticles(target.x, target.y + 0.8, target.z, 0xf97316, 14, 6.5);
-      for (const e of this.enemies) {
-        if (e.hp > 0 && Math.hypot(e.x - target.x, e.z - target.z) <= 4.5) {
-          this.damageEnemy(e, 260, ownerId, '#fb923c', false, 'rocket', true);
-        }
+    root.position.copy(this.vtolPos);
+    rig.bodyPivot.rotation.x = pitch;
+    for (const n of rig.nozzles) n.rotation.x = -(Math.PI / 2) * hover;
+    for (const f of rig.flames) {
+      f.scale.set(1, (hover > 0.5 ? 0.55 : 1.35) + Math.random() * 0.25, 1);
+    }
+    for (const w of rig.washes) {
+      w.visible = hover > 0.7;
+      w.scale.setScalar(1 + Math.random() * 0.35);
+    }
+    this.updateVtolBombs(dt);
+
+    const seat = this.gunnerView === 'vtol';
+    rig.rootPivot.visible = !seat;
+    if (phase !== 'hover') return;
+
+    if (seat) {
+      // Player is the gunner: nose follows the sight
+      root.rotation.y = lerpAngle(root.rotation.y, Math.atan2(this.gunnerAim.x - this.vtolPos.x, this.gunnerAim.z - this.vtolPos.z), 1 - Math.exp(-8 * dt));
+      const shake = this.effectsQuality === 'low' ? 0 : this.camShake;
+      // Sensor just ahead of and above the nose: clear of the airframe and of rooftops
+      const yaw = root.rotation.y;
+      this.camera.position.set(this.vtolPos.x + Math.sin(yaw) * 2.4, this.vtolPos.y + 2.6, this.vtolPos.z + Math.cos(yaw) * 2.4);
+      this.camera.lookAt(this.gunnerAim.x + (Math.random() - 0.5) * shake, 0.5, this.gunnerAim.z);
+      this.setGunnerFov(46);
+      root.updateMatrixWorld(true);
+      if (this.gunnerFiring && this.vtolGunCd <= 0) {
+        this.vtolGunCd = 0.1;
+        this.camShake = Math.max(this.camShake, 0.12);
+        this.fireVtolCannon(this.gunnerAim.x + (Math.random() - 0.5) * 0.5, 0.4, this.gunnerAim.z + (Math.random() - 0.5) * 0.5, 1.3);
+      }
+      return;
+    }
+
+    // Autopilot: nearest ground or air hostile
+    let target: EnemyEntity | null = null;
+    let best = 16;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const d = Math.hypot(e.x - this.vtolPos.x, e.z - this.vtolPos.z);
+      if (d < best) {
+        best = d;
+        target = e;
       }
     }
+    if (!target) return;
+    root.rotation.y = lerpAngle(root.rotation.y, Math.atan2(target.x - this.vtolPos.x, target.z - this.vtolPos.z), 1 - Math.exp(-7 * dt));
+    root.updateMatrixWorld(true);
+    const ty = target.flying ? target.y + 0.4 : 1.0;
+    if (this.vtolGunCd <= 0) {
+      this.vtolBurst = (this.vtolBurst + 1) % 6;
+      this.vtolGunCd = this.vtolBurst === 0 ? 0.55 : 0.08; // six-round bursts
+      this.fireVtolCannon(target.x, ty, target.z, 0.8);
+    }
+    if (this.vtolRocketCd <= 0) this.launchVtolMissile(target.x, ty, target.z);
   }
 
   private disposeSaviorCutsceneMeshes() {
@@ -3844,9 +4106,7 @@ export class VanguardEngine {
     if (this.saviorCutsceneActive) return;
     this.ac130Active = false;
     this.ac130Firing = false;
-    this.vtolActive = false;
-    this.vtolOwnerId = null;
-    this.vtolRemaining = 0;
+    this.stopVtol();
     if (this.ac130Rig) this.ac130Rig.rootPivot.visible = false;
     this.paused = false;
     this.selectedTowerId = null;
@@ -5021,9 +5281,7 @@ export class VanguardEngine {
     this.ac130Firing = false;
     this.ac130Cooldown = 0;
     this.ac130OwnerId = null;
-    this.vtolActive = false;
-    this.vtolOwnerId = null;
-    this.vtolRemaining = 0;
+    this.stopVtol();
     if (this.ac130Rig) this.ac130Rig.rootPivot.visible = false;
     this.voidCaveDiscovered = false;
     this.voidCaveActivated = false;
@@ -5520,6 +5778,21 @@ export class VanguardEngine {
   }
 
   private tryBuyUpgradeStep(t: TowerEntity, path: 'top' | 'bottom'): number {
+    const gated = LEVEL2_BRANCH_TOWERS.has(t.type);
+    if (gated && path === 'bottom' && t.bottomTier === 0) {
+      // Taking path B at level 2 moves the shared levels across to the bottom track
+      if (t.topTier !== 2) return 0;
+      const info = this.getUpgradeList(t.type, 'bottom')[2];
+      const effCost = Math.round(info.cost * this.getTowerCostMult());
+      if (this.cash < effCost) return 0;
+      this.cash -= effCost;
+      t.totalInvested += effCost;
+      this.matchInvestedByType[t.type] = (this.matchInvestedByType[t.type] ?? 0) + effCost;
+      t.topTier = 0;
+      t.bottomTier = 3;
+      return effCost;
+    }
+    if (gated && path === 'top' && t.bottomTier > 0) return 0;
     if (path === 'top') {
       const effMax = hasModBay(t.type)
         ? Math.max(0, getModDef(t.type, t.activeModId ?? 'default').levels.length - 1)
@@ -6000,13 +6273,22 @@ export class VanguardEngine {
     const oppositePath: 'top' | 'bottom' = primaryPath === 'top' ? 'bottom' : 'top';
     let steps = 0;
     let totalSpent = 0;
+    // Max-buying path B below level 2 buys the shared levels first
+    if (LEVEL2_BRANCH_TOWERS.has(t.type) && primaryPath === 'bottom') {
+      while (t.bottomTier === 0 && t.topTier < 2) {
+        const s = this.tryBuyUpgradeStep(t, 'top');
+        if (s <= 0) break;
+        steps += 1;
+        totalSpent += s;
+      }
+    }
     while (true) {
       const s = this.tryBuyUpgradeStep(t, primaryPath);
       if (s <= 0) break;
       steps += 1;
       totalSpent += s;
     }
-    if (!isOnePathTower(t.type)) {
+    if (!isOnePathTower(t.type) && !LEVEL2_BRANCH_TOWERS.has(t.type)) {
       while (true) {
         const s = this.tryBuyUpgradeStep(t, oppositePath);
         if (s <= 0) break;
@@ -6095,9 +6377,23 @@ export class VanguardEngine {
     this.emitSnapshot(true);
   }
 
+  /** AA loses its stances once the soldier is replaced by a turret. */
+  private towerCanStance(t: TowerEntity): boolean {
+    return canTowerChangeStance(t.type) && !(t.type === 'aa_gunner' && Math.max(t.topTier, t.bottomTier) >= 3);
+  }
+
+  private getSpotterAccuracyBonus(t: TowerEntity): number {
+    for (const sp of this.towers) {
+      if (sp === t || sp.type !== 'recon_sniper' || sp.hp <= 0) continue;
+      const r = getSpotterAuraRadius(sp.bottomTier);
+      if (r > 0 && Math.hypot(t.x - sp.x, t.z - sp.z) <= r) return SPOTTER_ACCURACY_BONUS;
+    }
+    return 0;
+  }
+
   public setTowerStance(towerId: number, stance: TacticalStance) {
     const t = this.towers.find((x) => x.id === towerId);
-    if (!t || !canTowerChangeStance(t.type)) return;
+    if (!t || !this.towerCanStance(t)) return;
     if (stance === 'prone' && !canTowerProne(t.type)) return;
     t.stance = stance;
     this.updateSelectedRing();
@@ -6105,8 +6401,8 @@ export class VanguardEngine {
   }
 
   private getTowerStanceInfo(t: TowerEntity) {
-    const stance: TacticalStance = t.stance ?? 'stand';
-    const canStance = canTowerChangeStance(t.type);
+    const stance: TacticalStance = this.towerCanStance(t) ? t.stance ?? 'stand' : 'stand';
+    const canStance = this.towerCanStance(t);
     const canProne = canTowerProne(t.type);
     const stanceReady = isStanceSettled(t, stance);
     const mods = STANCE_MODIFIERS[stance];
@@ -6116,8 +6412,9 @@ export class VanguardEngine {
     const turnSpeedMult = mods.turnSpeedMult;
     const damageType = getTowerDamageType(t.type, t.topTier, t.bottomTier, !!t.tier6);
     const baseAcc = getTowerBaseAccuracy(t.type, t.topTier, t.bottomTier, t.gunslingerWeapon);
-    const accuracy = computeEffectiveAccuracy(baseAcc, stance, stanceReady, onCliff, false, false);
-    return { stance, canStance, canProne, stanceReady, mods, onCliff, rangeMult, fireRateMult, turnSpeedMult, damageType, baseAcc, accuracy };
+    const spotterBonus = this.getSpotterAccuracyBonus(t);
+    const accuracy = Math.min(100, computeEffectiveAccuracy(baseAcc, stance, stanceReady, onCliff, false, false) + spotterBonus);
+    return { stance, canStance, canProne, stanceReady, spotterBonus, mods, onCliff, rangeMult, fireRateMult, turnSpeedMult, damageType, baseAcc, accuracy };
   }
 
   private rollBallisticHit(t: TowerEntity, target: EnemyEntity, mx: number, my: number, mz: number, color: number): boolean {
@@ -6126,7 +6423,7 @@ export class VanguardEngine {
     const est = ENEMY_STATS[target.type];
     const targetIsFast = est.speed >= 4.2 || target.type === 'scout';
     const spotterActive = target.tagTimer > 0 || target.revealedTimer > 0;
-    const acc = computeEffectiveAccuracy(info.baseAcc, info.stance, info.stanceReady, info.onCliff, targetIsFast, spotterActive);
+    const acc = computeEffectiveAccuracy(info.baseAcc, info.stance, info.stanceReady, info.onCliff, targetIsFast, spotterActive) + info.spotterBonus;
     if (Math.random() * 100 >= acc) {
       this.spawnStrayRound(mx, my, mz, target, color, true);
       return false;
@@ -7350,7 +7647,11 @@ export class VanguardEngine {
     this.selectedRangeRing.scale.setScalar(range);
     this.selectedRangeRing.visible = true;
 
-    if (t.type === 'aa_gunner' && (t.bottomTier >= 3 || t.tier6)) {
+    if (t.type === 'recon_sniper' && getSpotterAuraRadius(t.bottomTier) > 0) {
+      this.radarAuraRing.position.set(t.x, t.y + 0.19, t.z);
+      this.radarAuraRing.scale.setScalar(getSpotterAuraRadius(t.bottomTier));
+      this.radarAuraRing.visible = true;
+    } else if (t.type === 'aa_gunner' && t.tier6) {
       const aaSt = getAAGunnerStats(t.topTier, t.bottomTier, !!t.tier6);
       this.radarAuraRing.position.set(t.x, t.y + 0.19, t.z);
       this.radarAuraRing.scale.setScalar(aaSt.radarAuraRadius);
@@ -7886,6 +8187,13 @@ export class VanguardEngine {
       const isHalfCashEnemy = e.type === 'traitor_unit';
       const payout = Math.floor(Math.min(actual, hpBefore) * (isHalfCashEnemy ? 0.5 : 1.0));
       if (payout > 0) this.cash += payout;
+    }
+    if (owner?.type === 'recon_sniper' && owner.topTier >= 3 && hpBefore > 0 && e.hp <= 0) {
+      const bounty = Math.floor(ENEMY_STATS[e.type].reward * 0.5);
+      if (bounty > 0) {
+        this.cash += bounty;
+        this.addFloatingText(e.x, e.y + 2.6, e.z, `BOUNTY +$${bounty}`, '#4ade80', 1.0);
+      }
     }
     if (owner) {
       owner.damageDealt += actual;
@@ -8597,7 +8905,7 @@ export class VanguardEngine {
     } else if (this.detourCutsceneActive) {
       this.updateDetourCutscene(rawDt);
       this.updateBeamsAndParticles(rawDt);
-    } else if (!skipVisuals && !this.ac130Active && !(this.phase === 'title' && (this.lobbyBackdrop === 'throne' || this.lobbyBackdrop === 'forge' || this.lobbyBackdrop === 'command'))) {
+    } else if (!skipVisuals && !this.ac130Active && this.gunnerView !== 'vtol' && !(this.phase === 'title' && (this.lobbyBackdrop === 'throne' || this.lobbyBackdrop === 'forge' || this.lobbyBackdrop === 'command'))) {
       if (this.mechPilotTowerId !== null && this.mechPilotState !== 'idle') {
         this.updateMechPilotCamera(rawDt);
       } else {
@@ -8605,6 +8913,9 @@ export class VanguardEngine {
       }
     }
 
+    this.audio.setVtolHum(
+      this.vtolActive && !this.paused && this.phase === 'playing' ? THREE.MathUtils.clamp(this.vtolElapsed - 1.6, 0, 1) : 0
+    );
     if (this.phase === 'playing' && !this.saviorCutsceneActive && !this.detourCutsceneActive) {
       if (!this.paused) {
         if (!skipVisuals) this.animateEnvironment(rawDt);
@@ -9610,6 +9921,7 @@ export class VanguardEngine {
   private stanceRigsOf(t: TowerEntity): R6Rig[] {
     const rigs = [
       this.towerRigOf(t), t.scoutRig, t.cobaltRig, t.assassinApprenticeRig,
+      t.aaRig && !t.aaRig.turretPivot ? t.aaRig.operatorRig : undefined,
     ] as (R6Rig | undefined)[];
     return rigs.filter((r): r is R6Rig => !!r);
   }
@@ -9620,9 +9932,15 @@ export class VanguardEngine {
       if (t.hp <= 0 || this.deployFx.isDeploying(t.group)) continue;
       const engaged = t.aimState !== 'idle' || !!t.reloading;
       const allowProne = canTowerProne(t.type);
-      const targetStance: TacticalStance | undefined = canTowerChangeStance(t.type)
+      const targetStance: TacticalStance | undefined = this.towerCanStance(t)
         ? (t.stance ?? 'stand')
         : undefined;
+      const solid = t.contractorRig ?? t.arbalistRig ?? t.sonicSoldierRig ?? t.meltdownRig;
+      if (solid && targetStance) {
+        const stance = targetStance === 'prone' && !allowProne ? 'crouch' : targetStance;
+        const keep = t.contractorRig?.cellDoor.parent ? [t.contractorRig.cellDoor.parent] : [];
+        solidStanceApply(t, solid.rootPivot, solid.upperBody, stance, keep, dt);
+      }
       for (const rig of this.stanceRigsOf(t)) {
         stanceApply(
           rig === t.assassinApprenticeRig ? rig : t,
@@ -13014,7 +13332,7 @@ export class VanguardEngine {
     const effectiveHidden = st.hiddenDetection || aura.hidden;
 
     this.pulseMuzzleFlash(rig.muzzleFlash, t.flashTimer, 0.08, 1.25);
-    if (rig.radar) rig.radar.rotation.y += dt * (t.bottomTier >= 5 ? 3.2 : 2.1);
+    if (rig.spinner && t.recoil > 0.02) rig.spinner.rotation.z += dt * 34 * Math.min(1, t.recoil * 2);
 
     const a = 1 - Math.exp(-9.5 * dt);
     const lerpRot = (obj: THREE.Object3D, tx: number, ty: number, tz: number, alpha = a) => {
@@ -13027,7 +13345,7 @@ export class VanguardEngine {
     if (t.reloading) {
       t.reloadTimer -= dt * this.getReloadSpeedMultiplier(t.x, t.z);
       const prog = 1 - Math.max(0, t.reloadTimer / st.reloadTime);
-      if (rig.mode === 'sam_turret' && rig.weaponPivot) {
+      if (rig.turretPivot && rig.weaponPivot) {
         lerpRot(rig.weaponPivot, 0.28 + Math.sin(prog * Math.PI) * 0.14, 0, 0, 0.22);
       } else {
         const op = rig.operatorRig;
@@ -13064,7 +13382,7 @@ export class VanguardEngine {
           t.aimTimer = 0;
         }
       }
-      if (rig.mode === 'sam_turret' && rig.weaponPivot) {
+      if (rig.turretPivot && rig.weaponPivot) {
         // Slightly depressed idle turret stance
         lerpRot(rig.weaponPivot, t.aimState === 'idle' ? 0.16 : -0.18 + t.recoil * 0.22, 0, 0);
       } else {
@@ -13099,7 +13417,7 @@ export class VanguardEngine {
     t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * dt));
     const pitchUp = target.flying ? -0.34 : 0; // visibly elevate toward airborne targets
 
-    if (rig.mode === 'sam_turret' && rig.turretPivot && rig.weaponPivot) {
+    if (rig.turretPivot && rig.weaponPivot) {
       rig.turretPivot.rotation.y = t.angleY;
       const aimAlpha = t.aimState === 'aiming' ? 1 - Math.exp(-8 * dt) : 1 - Math.exp(-18 * dt);
       lerpRot(rig.weaponPivot, (target.flying ? -0.45 : -0.14) + t.recoil * 0.18, 0, 0, aimAlpha);
@@ -13178,7 +13496,7 @@ export class VanguardEngine {
             tx: target.x,
             ty: target.y + (target.flying ? 0 : 1.15),
             tz: target.z,
-            speed: t.topTier >= 5 ? 36 : 30,
+            speed: t.bottomTier >= 5 ? 36 : 30,
             damage: st.damage,
             splashRadius: st.splashRadius,
             targetEnemyId: target.id,
@@ -13208,7 +13526,7 @@ export class VanguardEngine {
     if (t.cooldown <= 0) {
       t.cooldown = 1 / st.fireRate;
       t.ammo -= 1;
-      t.recoil = st.isRadarFlak ? 0.65 : 1.0;
+      t.recoil = 0.65;
       t.flashTimer = 0.055;
       rig.muzzlePoint.getWorldPosition(_vecA);
       this.spawnMuzzleFlashParticles(
@@ -13634,8 +13952,16 @@ export class VanguardEngine {
   private getRadarAura(x: number, z: number, towerType?: TowerType): { hidden: boolean; rangeMult: number } {
     let hidden = false;
     let bestRangeBonus = 0;
+    // Spotter (Recon path B): +15% range to nearby towers
+    let spotterRange = 0;
+    for (const sp of this.towers) {
+      if (sp.type !== 'recon_sniper' || sp.hp <= 0) continue;
+      const r = getSpotterAuraRadius(sp.bottomTier);
+      const d = Math.hypot(x - sp.x, z - sp.z);
+      if (r > 0 && d > 0.1 && d <= r) spotterRange = SPOTTER_RANGE_BONUS;
+    }
     for (const aa of this.towers) {
-      if (aa.type !== 'aa_gunner' || (aa.bottomTier < 3 && !aa.tier6)) continue;
+      if (aa.type !== 'aa_gunner' || !aa.tier6) continue;
       const st = getAAGunnerStats(aa.topTier, aa.bottomTier, !!aa.tier6);
       if (Math.hypot(x - aa.x, z - aa.z) <= st.radarAuraRadius) {
         hidden = true;
@@ -13653,7 +13979,7 @@ export class VanguardEngine {
     const masteryRangeMult = towerType ? getMasteryRangeMult(this.profile, towerType) : 1;
     const harvesterRangeMult = towerType !== 'harvester' ? this.getHarvesterAura(x, z).rangeMult : 1;
     const synergyRangeMult = towerType ? 1 + this.getSynergyBonus(towerType, x, z, 'range') : 1;
-    return { hidden, rangeMult: (1 + bestRangeBonus) * empRangeMult * masteryRangeMult * harvesterRangeMult * synergyRangeMult };
+    return { hidden, rangeMult: (1 + spotterRange) * (1 + bestRangeBonus) * empRangeMult * masteryRangeMult * harvesterRangeMult * synergyRangeMult };
   }
 
   private removeEngineerAssets(ownerId: number) {
@@ -14462,6 +14788,14 @@ export class VanguardEngine {
       t.reconRevealActiveTimer = Math.max(0, (t.reconRevealActiveTimer ?? 0) - dt);
     }
     const abilityActive = (t.reconRevealActiveTimer ?? 0) > 0;
+    const auraRadius = getSpotterAuraRadius(t.bottomTier);
+    if (auraRadius > 0) {
+      for (const e of this.enemies) {
+        if (e.hp > 0 && e.hidden && Math.hypot(e.x - t.x, e.z - t.z) <= auraRadius) {
+          e.revealedTimer = Math.max(e.revealedTimer, 0.5);
+        }
+      }
+    }
     this.pulseMuzzleFlash(rig.muzzleFlash, t.flashTimer, 0.09, 1.25);
 
     const a = 1 - Math.exp(-9.5 * dt);
@@ -14472,7 +14806,7 @@ export class VanguardEngine {
     };
 
     // Kneeling stance for Tiers 0–4; Prone stance for Max Level (Tier 5 / Tier 6)
-    const isKneelingSniper = rig.torsoPivot.userData.stance === 'kneeling';
+    const isKneelingSniper = rig.torsoPivot.userData.stance !== 'prone'; // upright arm poses; the stance layer adds crouch and prone
     rig.rootPivot.position.y = rig.groundOffsetY ?? 0.025;
 
     // Bolt-action / magazine reload animation synced cleanly in kneeling or prone pose
@@ -14480,7 +14814,7 @@ export class VanguardEngine {
       t.reloadTimer -= dt * this.getReloadSpeedMultiplier(t.x, t.z);
       const prog = 1 - Math.max(0, t.reloadTimer / st.reloadTime);
       if (isKneelingSniper) {
-        applyReloadPose(rig, 'two_handed', prog, 1 - Math.exp(-12 * dt), true);
+        applyReloadPose(rig, 'two_handed', prog, 1 - Math.exp(-12 * dt));
       } else {
         const bob = Math.sin(prog * Math.PI) * 0.24;
         lerpRot(rig.headPivot, -SNIPER_TORSO_X + 0.18, 0, 0, 1 - Math.exp(-10 * dt));
@@ -14877,7 +15211,7 @@ export class VanguardEngine {
         target.y + (target.flying ? 0 : 1.2) - _vecA.y,
         target.z - _vecA.z,
         0xfef08a,
-        t.bottomTier >= 3 ? 0.95 : 0.78,
+        t.topTier >= 3 ? 0.95 : 0.78,
         false
       );
       if (this.rollBallisticHit(t, target, _vecA.x, _vecA.y, _vecA.z, 0xfef08a)) {
@@ -14898,7 +15232,7 @@ export class VanguardEngine {
           isRocket: false,
         });
       }
-      this.audio.playGunshot(t.bottomTier >= 3);
+      this.audio.playGunshot(t.topTier >= 3);
 
       // Top Path Tiers 3–5: Ballistic micro-rockets alongside LMG rounds
       if (st.rocketChance > 0 && Math.random() < st.rocketChance) {
@@ -16081,7 +16415,7 @@ export class VanguardEngine {
       if (!this.ac130Active && this.ac130Cooldown <= 0) this.enterAc130Mode(tw.id);
       this.addFloatingText(x, 2.8, z, 'AC-130 ORBIT UPDATED', '#38bdf8', 1.05);
     } else if (strike === 'vtol' && tw.topTier >= 5) {
-      this.vtolPos.set(x, 14, z);
+      this.vtolHover.set(x, 7.5, z);
       if (!this.vtolActive && (tw.vtolCooldown ?? 0) <= 0) this.triggerJtacVtol(tw.id);
       this.addFloatingText(x, 2.8, z, 'VTOL LOITER UPDATED', '#38bdf8', 1.05);
     } else {
@@ -18606,15 +18940,22 @@ export class VanguardEngine {
       : getMaxTowerLevel(t.type);
     const nextTier6 = !isTier6 && (t.topTier >= maxTier || t.bottomTier >= 5) ? t6Info : null;
     const isOnePath = isOnePathTower(t.type);
-    const topLocked = isTier6 || (!isOnePath && t.bottomTier > 2 && t.topTier >= 2);
-    const bottomLocked = isTier6 || isOnePath || (t.topTier > 2 && t.bottomTier >= 2);
+    const gated = LEVEL2_BRANCH_TOWERS.has(t.type);
+    const topLocked = isTier6 || (gated ? t.bottomTier > 0 : !isOnePath && t.bottomTier > 2 && t.topTier >= 2);
+    const bottomLocked =
+      isTier6 || isOnePath ||
+      (gated ? t.bottomTier === 0 && t.topTier !== 2 : t.topTier > 2 && t.bottomTier >= 2);
+    // Which cards the HUD shows: one linear card, both branches, or only the chosen one
+    const branchState: 'linear' | 'choice' | 'a' | 'b' | undefined = !gated
+      ? undefined
+      : t.bottomTier >= 3 ? 'b' : t.topTier >= 3 ? 'a' : t.topTier === 2 ? 'choice' : 'linear';
     const topList = hasModBay(t.type)
       ? getModDef(t.type, t.activeModId ?? 'default').upgrades
       : this.getUpgradeList(t.type, 'top');
     const bottomList = this.getUpgradeList(t.type, 'bottom');
     const costMult = this.getTowerCostMult();
     const rawNextTop = !topLocked && t.topTier < maxTier ? topList[t.topTier] : null;
-    const rawNextBottom = !bottomLocked && t.bottomTier < 5 ? bottomList[t.bottomTier] : null;
+    const rawNextBottom = !bottomLocked && t.bottomTier < 5 ? bottomList[branchState === 'choice' ? 2 : t.bottomTier] : null;
     const nextTop = rawNextTop ? { ...rawNextTop, cost: Math.round(rawNextTop.cost * costMult) } : null;
     const nextBottom = rawNextBottom ? { ...rawNextBottom, cost: Math.round(rawNextBottom.cost * costMult) } : null;
     const mTier = getMasteryTier(this.profile, t.type);
@@ -18630,6 +18971,7 @@ export class VanguardEngine {
       apexLimitReached,
       nextTier6,
       isOnePath,
+      branchState,
       masteryTier: mTier,
       masteryDmgBonusPct: getMasteryDamageBonusPct(this.profile, t.type),
       masteryRangeBonusPct: getMasteryRangeBonusPct(this.profile, t.type),
@@ -20171,8 +20513,9 @@ export class VanguardEngine {
         cooldownDuration: this.ac130CooldownDuration,
         weapon: this.ac130Weapon,
         optic: this.ac130Optic,
-        aimX: this.ac130AimScreenX,
-        aimY: this.ac130AimScreenY,
+        aimX: this.gunnerView === 'ac130' ? 0.5 : this.ac130AimScreenX,
+        aimY: this.gunnerView === 'ac130' ? 0.5 : this.ac130AimScreenY,
+        gunner: this.gunnerView === 'ac130',
         orbitX: this.ac130Center.x,
         orbitZ: this.ac130Center.z,
         headingDeg: Math.round(((((this.ac130OrbitAngle * 180) / Math.PI) % 360) + 360) % 360),
@@ -20196,6 +20539,8 @@ export class VanguardEngine {
         z: this.vtolPos.z,
         gunCd: this.vtolGunCd,
         rocketCd: this.vtolRocketCd,
+        phase: this.vtolPhase(),
+        gunner: this.gunnerView === 'vtol',
       },
       keybinds: {
         towers: { ...this.profile.keybinds.towers },

@@ -1179,3 +1179,86 @@ export function createBarracksAPCModel(improved = false): R6Rig {
   };
 }
 
+
+export interface VtolRig {
+  rootPivot: THREE.Group;
+  /** Pitch and roll live here; heading lives on rootPivot. */
+  bodyPivot: THREE.Group;
+  /** Four vectored-thrust nozzles: rotation.x 0 = jet flight, -PI/2 = hover. */
+  nozzles: THREE.Group[];
+  /** Afterburner cones, children of the nozzles. */
+  flames: THREE.Mesh[];
+  /** Downward jet wash rings, shown while hovering. */
+  washes: THREE.Mesh[];
+  gunPivot: THREE.Group;
+  muzzlePoint: THREE.Object3D;
+}
+
+/** Military VTOL strike jet with four swivel nozzles and a nose cannon. Nose points to +Z. */
+export function createVtolModel(): VtolRig {
+  const rootPivot = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  rootPivot.add(bodyPivot);
+  const hull = new THREE.MeshStandardMaterial({ color: 0x59635a, roughness: 0.6, metalness: 0.35 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x20252a, roughness: 0.45, metalness: 0.7 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x1b3a4b, roughness: 0.12, metalness: 0.5 });
+  const burn = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, depthWrite: false });
+  const washMat = new THREE.MeshBasicMaterial({ color: 0xbfdbfe, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = bodyPivot) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+  const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
+
+  add(box(0.95, 0.72, 3.4), hull, 0, 0, 0); // fuselage
+  const nose = add(new THREE.ConeGeometry(0.5, 1.1, 8), hull, 0, 0, 2.25);
+  nose.rotation.x = Math.PI / 2;
+  add(box(0.55, 0.34, 0.95), glass, 0, 0.47, 1.05); // canopy
+  add(box(0.5, 0.2, 1.6), hull, 0, 0.44, -0.25); // spine
+  for (const s of [-1, 1]) {
+    const wing = add(box(1.9, 0.12, 1.05), hull, s * 1.35, 0.14, -0.25);
+    wing.rotation.y = s * 0.24;
+    add(box(0.12, 0.2, 0.75), dark, s * 2.28, 0.14, -0.5); // wingtip rail
+    add(box(0.28, 0.3, 0.85), dark, s * 1.2, -0.12, -0.15); // missile pod
+    const tail = add(box(0.9, 0.08, 0.55), hull, s * 0.75, 0.05, -1.75);
+    tail.rotation.y = s * 0.3;
+    const fin = add(box(0.08, 0.85, 0.65), hull, s * 0.38, 0.65, -1.6);
+    fin.rotation.z = -s * 0.25;
+  }
+
+  const nozzles: THREE.Group[] = [];
+  const flames: THREE.Mesh[] = [];
+  const washes: THREE.Mesh[] = [];
+  for (const [x, z] of [[-0.66, 0.75], [0.66, 0.75], [-0.66, -1.05], [0.66, -1.05]]) {
+    const nozzle = new THREE.Group();
+    nozzle.position.set(x, -0.12, z);
+    bodyPivot.add(nozzle);
+    const can = add(new THREE.CylinderGeometry(0.22, 0.27, 0.6, 10), dark, 0, 0, -0.12, nozzle);
+    can.rotation.x = Math.PI / 2;
+    const flame = add(new THREE.ConeGeometry(0.18, 1.0, 8), burn, 0, 0, -0.92, nozzle);
+    flame.rotation.x = -Math.PI / 2;
+    flame.castShadow = false;
+    const wash = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.55, 14), washMat);
+    wash.rotation.x = -Math.PI / 2;
+    wash.position.set(x, -1.7, z);
+    wash.visible = false;
+    bodyPivot.add(wash);
+    nozzles.push(nozzle);
+    flames.push(flame);
+    washes.push(wash);
+  }
+
+  const gunPivot = new THREE.Group();
+  gunPivot.position.set(0, -0.48, 1.75);
+  bodyPivot.add(gunPivot);
+  add(box(0.24, 0.22, 0.38), dark, 0, 0, 0, gunPivot);
+  const barrel = add(new THREE.CylinderGeometry(0.055, 0.055, 0.9, 8), dark, 0, 0, 0.55, gunPivot);
+  barrel.rotation.x = Math.PI / 2;
+  const muzzlePoint = new THREE.Object3D();
+  muzzlePoint.position.set(0, 0, 1.05);
+  gunPivot.add(muzzlePoint);
+  return { rootPivot, bodyPivot, nozzles, flames, washes, gunPivot, muzzlePoint };
+}

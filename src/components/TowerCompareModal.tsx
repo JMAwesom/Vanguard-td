@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3, Eye, Plane, Shield, X } from 'lucide-react';
-import { getModDef } from '../game/mods';
+import { hasModBay } from '../game/mods';
+import { getResolvedTowerDef } from '../game/towers';
 import {
   AA_GUNNER_BOTTOM_UPGRADES,
   AA_GUNNER_TOP_UPGRADES,
@@ -204,7 +205,7 @@ function getUpgradeList(type: TowerType, path: 'top' | 'bottom'): UpgradeInfo[] 
     case 'cobalt_9':
       return path === 'top' ? COBALT_9_TOP_UPGRADES : COBALT_9_BOTTOM_UPGRADES;
     case 'starbreaker':
-      return path === 'top' ? getModDef('starbreaker', 'default').upgrades : [];
+      return [];
     case 'headhunter':
       return path === 'top' ? HEADHUNTER_TOP_UPGRADES : HEADHUNTER_BOTTOM_UPGRADES;
     case 'leviathan':
@@ -240,8 +241,8 @@ function getUpgradeList(type: TowerType, path: 'top' | 'bottom'): UpgradeInfo[] 
   }
 }
 
-function resolveStats(type: TowerType, key: TierKey): ResolvedTowerTierStats {
-  const cfg = TOWER_CONFIGS[type];
+function resolveStats(type: TowerType, key: TierKey, modId?: string): ResolvedTowerTierStats {
+  const cfg = getResolvedTowerDef(type, modId);
   const isT6 = key === 'T6';
   const onePath = isOnePathTower(type);
   const rawTop = isT6 ? 5 : Number(key.split('-')[0]);
@@ -250,7 +251,7 @@ function resolveStats(type: TowerType, key: TierKey): ResolvedTowerTierStats {
   const bottomTier = onePath ? 0 : rawBot;
 
   let totalCost = cfg.cost;
-  const topList = getUpgradeList(type, 'top');
+  const topList = cfg.upgrades ?? getUpgradeList(type, 'top');
   const botList = getUpgradeList(type, 'bottom');
   for (let i = 0; i < topTier; i++) totalCost += topList[i]?.cost ?? 0;
   for (let i = 0; i < bottomTier; i++) totalCost += botList[i]?.cost ?? 0;
@@ -563,6 +564,16 @@ function resolveStats(type: TowerType, key: TierKey): ResolvedTowerTierStats {
         : st.branchLabel;
   }
 
+  if (hasModBay(type) && (type === 'starbreaker' || cfg.modName) && cfg.levelRow) {
+    const row = cfg.levelRow(topTier);
+    damage = row.damage;
+    range = row.range;
+    fireRate = 1 / row.cooldown;
+    hidden = row.hidden;
+    flying = row.air;
+    note = row.special ?? row.name;
+  }
+
   return {
     tierLabel: isT6 ? 'T6 APEX' : onePath ? `Lv.${topTier}/5` : key,
     tierName,
@@ -581,9 +592,10 @@ function resolveStats(type: TowerType, key: TierKey): ResolvedTowerTierStats {
 interface TowerCompareModalProps {
   onClose: () => void;
   renderIcon: (type: TowerType) => React.ReactNode;
+  equippedMods?: Partial<Record<TowerType, string>>;
 }
 
-export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProps) {
+export function TowerCompareModal({ onClose, renderIcon, equippedMods }: TowerCompareModalProps) {
   const [selected, setSelected] = useState<[TowerType, TowerType, TowerType | 'none']>([
     'ranger',
     'assassin',
@@ -598,8 +610,8 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
   }, [selected]);
 
   const resolved = useMemo(
-    () => activeSlots.map((t) => ({ type: t, cfg: TOWER_CONFIGS[t], st: resolveStats(t, tierKey) })),
-    [activeSlots, tierKey]
+    () => activeSlots.map((t) => ({ type: t, cfg: getResolvedTowerDef(t, equippedMods?.[t]), st: resolveStats(t, tierKey, equippedMods?.[t]) })),
+    [activeSlots, tierKey, equippedMods]
   );
 
   const maxDamage = Math.max(1, ...resolved.map((r) => r.st.damage));
@@ -654,7 +666,7 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
                   {idx === 2 && <option value="none">— None —</option>}
                   {ALL_TOWERS.map((t) => (
                     <option key={t} value={t}>
-                      {TOWER_CONFIGS[t].name} (${TOWER_CONFIGS[t].cost})
+                      {TOWER_CONFIGS[t].name} (${getResolvedTowerDef(t, equippedMods?.[t]).cost})
                     </option>
                   ))}
                 </select>
@@ -799,7 +811,7 @@ export function TowerCompareModal({ onClose, renderIcon }: TowerCompareModalProp
                   {TIER_OPTIONS.filter((opt) =>
                     isOnePathTower(selected[0]) ? opt.group === 'base' || opt.group === 'top' : true
                   ).map((opt) => {
-                    const row = resolveStats(selected[0], opt.key);
+                    const row = resolveStats(selected[0], opt.key, equippedMods?.[selected[0]]);
                     return (
                       <tr
                         key={opt.key}

@@ -94,7 +94,7 @@ export function getTowerDamageType(
     return 'blast';
   }
   if (type === 'aa_gunner') {
-    return bottomTier >= 3 ? 'blast' : 'bullet';
+    return topTier >= 3 ? 'bullet' : 'blast';
   }
   if (type === 'sonic_soldier') {
     return 'sonic';
@@ -339,6 +339,7 @@ const FULL_STANCE_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
 const CROUCH_ONLY_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
   'headhunter',
   'meltdown',
+  'aa_gunner', // MANPADS soldier only; the level 3+ turrets have no crew to pose
 ]);
 
 export function canTowerChangeStance(type: TowerType): boolean {
@@ -355,12 +356,13 @@ export function getTowerBaseAccuracy(
   bottomTier = 0,
   gunslingerWeapon?: GunslingerWeaponChoice
 ): number {
-  if (type === 'recon_sniper' || type === 'marksman') return 97;
+  if (type === 'recon_sniper') return topTier >= 3 ? 99 : 97;
+  if (type === 'marksman') return 97;
   if (type === 'cobalt_9' || type === 'harvester' || type === 'void_miner') return 96;
   if (type === 'arbalist') return 92;
   if (type === 'ranger') {
-    if (bottomTier >= 3) return 93; // DMR
-    if (topTier >= 3) return 82; // LMG
+    if (topTier >= 3) return 93; // DMR
+    if (bottomTier >= 3) return 82; // LMG
     return 90;
   }
   if (type === 'scout') return 88;
@@ -374,7 +376,7 @@ export function getTowerBaseAccuracy(
   if (type === 'contractor') return 85;
   if (type === 'engineer') return 86;
   if (type === 'sonic_soldier' || type === 'headhunter' || type === 'mortar' || type === 'meltdown') return 100;
-  if (type === 'aa_gunner') return bottomTier >= 3 ? 100 : 84;
+  if (type === 'aa_gunner') return topTier >= 3 ? 88 : 100; // homing missiles never miss
   return 88;
 }
 

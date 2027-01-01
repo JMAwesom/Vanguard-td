@@ -1647,6 +1647,70 @@ export class GameAudio {
     noise.start(now);
   }
 
+  private vtolHum: { gain: GainNode; stop: () => void } | null = null;
+
+  /** Turbine hover loop. Call every frame with 0..1; 0 shuts it down. */
+  public setVtolHum(level: number) {
+    if (level <= 0 || this.muted) {
+      this.vtolHum?.stop();
+      this.vtolHum = null;
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (!this.vtolHum) {
+      const gain = ctx.createGain();
+      gain.gain.value = 0.001;
+      gain.connect(this.getSfxBus(ctx));
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getNoiseBuffer(ctx);
+      noise.loop = true;
+      const band = ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 320;
+      band.Q.value = 0.8;
+      noise.connect(band);
+      band.connect(gain);
+      const turbine = ctx.createOscillator();
+      turbine.type = 'sawtooth';
+      turbine.frequency.value = 74;
+      const low = ctx.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 260;
+      turbine.connect(low);
+      low.connect(gain);
+      noise.start();
+      turbine.start();
+      this.vtolHum = {
+        gain,
+        stop: () => {
+          noise.stop();
+          turbine.stop();
+          gain.disconnect();
+        },
+      };
+    }
+    this.vtolHum.gain.gain.setTargetAtTime(0.09 * Math.min(1, level), ctx.currentTime, 0.25);
+  }
+
+  /** Falling-bomb whistle. */
+  public playBombWhistle() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1500, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.65);
+    gain.gain.setValueAtTime(0.035, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+    osc.connect(gain);
+    gain.connect(this.getSfxBus(ctx));
+    osc.start(now);
+    osc.stop(now + 0.7);
+  }
+
   public playFireworkBurst() {
     const ctx = this.ensureContext();
     if (!ctx) return;
