@@ -2440,7 +2440,22 @@ export class VanguardEngine {
     this.gunnerLast = null;
     if (view) {
       if (!this.gunnerBaseFov) this.gunnerBaseFov = this.camera.fov;
-      this.gunnerAim.copy(view === 'ac130' ? this.ac130Aim : this.vtolHover).setY(0);
+      if (view === 'ac130') this.gunnerAim.copy(this.ac130Aim).setY(0);
+      else {
+        // Start on the nearest hostile, or looking in toward the middle of the map
+        let aimX = 0;
+        let aimZ = 0;
+        let best = 22;
+        for (const e of this.enemies) {
+          const d = Math.hypot(e.x - this.vtolPos.x, e.z - this.vtolPos.z);
+          if (e.hp > 0 && d < best) {
+            best = d;
+            aimX = e.x;
+            aimZ = e.z;
+          }
+        }
+        this.gunnerAim.set(aimX, 0, aimZ);
+      }
     } else {
       if (this.gunnerBaseFov) {
         this.camera.fov = this.gunnerBaseFov;
@@ -2586,7 +2601,7 @@ export class VanguardEngine {
     this.pulseMuzzleFlash(this.ac130Rig.muzzleFlash, this.ac130FlashTimer, 0.08, 1.8);
 
     const seat = this.gunnerView === 'ac130';
-    this.ac130Rig.rootPivot.visible = !seat; // the camera sits inside the airframe
+    this.ac130Rig.rootPivot.visible = this.gunnerView === 'vtol'; // otherwise the camera is aboard
     if (this.gunnerView !== 'vtol') {
       const shakeScale = this.effectsQuality === 'low' ? 0 : this.camShake;
       const shakeX = shakeScale > 0 ? (Math.random() - 0.5) * shakeScale * 0.85 : 0;
@@ -4025,7 +4040,9 @@ export class VanguardEngine {
       // Player is the gunner: nose follows the sight
       root.rotation.y = lerpAngle(root.rotation.y, Math.atan2(this.gunnerAim.x - this.vtolPos.x, this.gunnerAim.z - this.vtolPos.z), 1 - Math.exp(-8 * dt));
       const shake = this.effectsQuality === 'low' ? 0 : this.camShake;
-      this.camera.position.set(this.vtolPos.x, this.vtolPos.y - 0.35, this.vtolPos.z);
+      // Sensor just ahead of and above the nose: clear of the airframe and of rooftops
+      const yaw = root.rotation.y;
+      this.camera.position.set(this.vtolPos.x + Math.sin(yaw) * 2.4, this.vtolPos.y + 2.6, this.vtolPos.z + Math.cos(yaw) * 2.4);
       this.camera.lookAt(this.gunnerAim.x + (Math.random() - 0.5) * shake, 0.5, this.gunnerAim.z);
       this.setGunnerFov(46);
       root.updateMatrixWorld(true);
