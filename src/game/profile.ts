@@ -498,12 +498,12 @@ export function getMasteredTowerCount(profile: PlayerProfile): number {
 export const MASTERY_TOWER_ORDER: TowerType[] = [
   'ranger',
   'gunboat',
-  'barracks',
+  'hideout',
   'recon_sniper',
   'engineer',
   'mortar',
   'aa_gunner',
-  'pmc_base',
+  'vanguard_assault_squad',
   'gunslinger',
   'assassin',
   'supply_truck',
@@ -518,7 +518,6 @@ export const MASTERY_TOWER_ORDER: TowerType[] = [
   'arbalist',
   'meltdown',
   'harvester',
-  'contractor',
   'sonic_soldier',
   'first_responders',
   'marksman',
@@ -589,11 +588,12 @@ export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
     passiveDesc: 'A human spotter with binoculars stands on the bridge, granting innate Hidden Detection starting at Level 1 (0-0).',
     passiveStatus: 'live',
   },
-  barracks: {
-    ...makePendingMastery('barracks', 12, 22, 10, 1.0),
+  hideout: {
+    ...makePendingMastery('hideout', 12, 22, 10, 1.0),
     t3SpawnRatePct: 15,
-    passiveName: 'Rapid Deployment',
-    passiveDesc: 'Units spawn naturally up to +15% faster across all spawner slots.',
+    t3UnitHpPct: 20,
+    passiveName: 'Syndicate Surge',
+    passiveDesc: 'Street thugs, gunmen, enforcers, and Armored Interceptors spawn +15% faster with +20% max HP.',
     passiveStatus: 'live',
   },
   recon_sniper: {
@@ -621,11 +621,11 @@ export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
     passiveDesc: 'Deals 2× damage to air targets (3× at max Tier 5 on both paths) and increases range.',
     passiveStatus: 'live',
   },
-  pmc_base: {
-    ...makePendingMastery('pmc_base', 12, 22, 10, 1.2),
+  vanguard_assault_squad: {
+    ...makePendingMastery('vanguard_assault_squad', 12, 22, 10, 1.2),
     t3SpawnRatePct: 15,
     passiveName: 'Rapid Deployment',
-    passiveDesc: 'PMC squads, specialists, and tanks deploy +15% faster across all spawner slots.',
+    passiveDesc: 'Assault squads, Stryker IFVs, Jet Troopers, and heavy specialists deploy +15% faster across all spawner slots.',
     passiveStatus: 'live',
   },
   gunslinger: {
@@ -747,28 +747,6 @@ export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
     t3RangeBonusPct: 24,
     passiveName: 'Apex Siphon',
     passiveDesc: '1-path tower gains massive bonus damage (+34%) and range (+24%).',
-    passiveStatus: 'live',
-  },
-  contractor: {
-    towerType: 'contractor',
-    t1DmgPct: 0,
-    t2DmgPct: 0,
-    t2RangePct: 0,
-    t1UnitHpPct: 10,
-    t2UnitHpPct: 10,
-    t3UnitHpPct: 50,
-    t2SpawnRatePct: 5,
-    t3SpawnRatePct: 20,
-    t1ReqDmg: 4500,
-    t1Credits: 400,
-    t2ReqDmg: 14000,
-    t2ReqKills: 50,
-    t2Credits: 800,
-    t3ReqDmg: 32000,
-    t3ReqKills: 120,
-    t3Credits: 1400,
-    passiveName: 'Hardened',
-    passiveDesc: 'Hardened squad units spawn 20% faster and gain +50% max HP.',
     passiveStatus: 'live',
   },
   sonic_soldier: {
@@ -987,9 +965,9 @@ export const CONTRACT_UNLOCK_TOWERS: TowerType[] = ['strike_team', 'arbalist', '
 
 export const CONTRACT_TOWER_META: Partial<Record<TowerType, { title: string; subtitle: string; badge: string }>> = {
   strike_team: {
-    title: 'OMEGA TEAM',
-    subtitle: 'Deploys elite modern fireteams, combat UGVs, Bradley IFVs & M1A2 Abrams MBTs.',
-    badge: '10-LEVEL ELITE MODERN COMBINED-ARMS',
+    title: 'VANGUARD STRIKE TEAM',
+    subtitle: '6-level late-game juggernaut spawner fielding 6 simultaneous slots: Ghosts, Murkers, Silencers, Guntrucks, SEPv3 Hullbuster MBTs & 45,000 HP Goliath Mechs.',
+    badge: '6-LEVEL LATE-GAME JUGGERNAUT SPAWNER · $405,050',
   },
   arbalist: {
     title: 'ARBALIST',
@@ -1102,7 +1080,7 @@ export function getUnlockContractsForTower(targetTower: TowerType): ContractDefi
       },
     ];
   }
-  // Default: OMEGA TEAM (strike_team)
+  // Default: VANGUARD STRIKE TEAM (strike_team)
   return [
     {
       id: 'unlock_omega_1',
@@ -1117,13 +1095,13 @@ export function getUnlockContractsForTower(targetTower: TowerType): ContractDefi
       id: 'unlock_omega_2',
       title: 'Armor Supremacy',
       issuer: 'Chief Mechanic',
-      description: 'Deal 750,000 total damage using spawner units (PMC Base, Scrapyard, or First Responders).',
+      description: 'Deal 750,000 total damage using spawner units (Vanguard Assault Squad, Scrapyard, or First Responders).',
       goal: 750000,
       rewardCredits: 1500,
       getValue: (p) =>
         Math.round(
           p.contractStats?.spawnerDamageDealt ??
-            ((p.towerDamageDealt?.pmc_base ?? 0) +
+            ((p.towerDamageDealt?.vanguard_assault_squad ?? 0) +
               (p.towerDamageDealt?.scrapyard ?? 0) +
               (p.towerDamageDealt?.first_responders ?? 0))
         ),
@@ -1150,7 +1128,7 @@ export function getUnlockContractsForTower(targetTower: TowerType): ContractDefi
       id: 'unlock_omega_5',
       title: 'Combined-Arms Mastery',
       issuer: 'High Command',
-      description: 'Deploy and maintain max-level PMC Base, Supply Truck, and AA Turret simultaneously in one match.',
+      description: 'Deploy and maintain max-level Vanguard Assault Squad, Supply Truck, and AA Turret simultaneously in one match.',
       goal: 1,
       rewardCredits: 2000,
       getValue: (p) => p.contractStats?.combinedArmsMaxed ?? 0,
@@ -1424,8 +1402,8 @@ export const CHALLENGES: ChallengeDefinition[] = [
   {
     id: 'hold_the_line',
     name: 'Hold the Line',
-    unlocksTower: 'barracks',
-    allowedTowers: ['barracks', 'engineer'],
+    unlocksTower: 'hideout',
+    allowedTowers: ['hideout', 'engineer'],
     mapId: 'desert_outpost',
     difficulty: 'easy',
     modifierName: 'Tight Budget',
@@ -1461,7 +1439,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     id: 'danger_close',
     name: 'Danger Close',
     unlocksTower: 'mortar',
-    allowedTowers: ['mortar', 'barracks'],
+    allowedTowers: ['mortar', 'hideout'],
     mapId: 'river_crossing',
     difficulty: 'intermediate',
     modifierName: 'Relentless Pace',
@@ -1484,8 +1462,8 @@ export const CHALLENGES: ChallengeDefinition[] = [
   {
     id: 'corporate_takeover',
     name: 'Corporate Takeover',
-    unlocksTower: 'pmc_base',
-    allowedTowers: ['pmc_base', 'mortar'],
+    unlocksTower: 'vanguard_assault_squad',
+    allowedTowers: ['vanguard_assault_squad', 'mortar'],
     mapId: 'desert_outpost',
     difficulty: 'intermediate',
     modifierName: 'Ironman',
@@ -1521,7 +1499,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     id: 'supply_line_siege',
     name: 'Supply Line Siege',
     unlocksTower: 'supply_truck',
-    allowedTowers: ['supply_truck', 'ranger', 'barracks'],
+    allowedTowers: ['supply_truck', 'ranger', 'hideout'],
     mapId: 'military_base',
     difficulty: 'elite',
     modifierName: 'Globex Vanguard',
@@ -1941,14 +1919,15 @@ export const TOWER_SHOP_ITEMS: ShopItem[] = [
     tagline: 'Starter infantry tower. Learn magazine ammo, reloads, and branching upgrades.',
   },
   {
-    type: 'barracks',
-    cost: 450,
-    tagline: 'Early Tier · 8-level linear spawner deploying 1 unit per slot on independent balanced timers.',
+    type: 'hideout',
+    cost: 2400,
+    requiredLevel: 8,
+    tagline: 'Early-to-Mid Street Syndicate Spawner · Crime Boss (Auto-9 SMG) + Thugs, Gunmen, Tommy-gun Enforcers & Armored Muscle Interceptor.',
   },
   {
     type: 'recon_sniper',
     cost: 620,
-    tagline: 'Early Tier · Cliff / Elevated only. Branching: Spotter (hidden reveal + aura) or Patient Marksman (massive slow shots).',
+    tagline: 'Early Tier · Cliff / Elevated only. Branching: Spotter (hidden reveal + aura) or Contract Killer (suppressed anti-materiel sniper + bipod).',
   },
   {
     type: 'gunslinger',
@@ -1976,9 +1955,10 @@ export const TOWER_SHOP_ITEMS: ShopItem[] = [
     tagline: 'High Tier · Linear long-range artillery. Lower ROF, massive range, upgrades into MLRS.',
   },
   {
-    type: 'pmc_base',
-    cost: 2850,
-    tagline: 'High Tier · 7-level linear spawner: Conscript, Striker, Marksman, Ramming Truck, Abrams MBT, Combat Mech & Mark II Crimson Mech.',
+    type: 'vanguard_assault_squad',
+    cost: 7500,
+    requiredLevel: 28,
+    tagline: 'Rapid-deployment tactical assault company field-spawning fast burst infantry, Stryker IFVs, airborne Jet Troopers, and heavy endgame specialists. Dominates early-to-mid waves.',
   },
   {
     type: 'assassin',
@@ -1999,11 +1979,6 @@ export const TOWER_SHOP_ITEMS: ShopItem[] = [
     type: 'drone_operator',
     cost: 2300,
     tagline: 'Linear Drone Command · Opens Tactical Tablet to manually assign drone types and targets.',
-  },
-  {
-    type: 'contractor',
-    cost: 1650,
-    tagline: 'Linear 5-Level Spawner · Auto-9 machine pistol + armored Prison Transport dropping 1 convict per cycle.',
   },
   {
     type: 'sonic_soldier',
@@ -2131,10 +2106,10 @@ export function getLevelFromXp(xp: number): { level: number; currentXp: number; 
 export const ADMIN_UNLOCK_NAME = 'Admin-141';
 
 export const ALL_TOWER_TYPES: TowerType[] = [
-  'ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner',
-  'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator',
+  'ranger', 'gunboat', 'hideout', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner',
+  'vanguard_assault_squad', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator',
   'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner',
-  'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier',
+  'arbalist', 'meltdown', 'harvester', 'sonic_soldier',
   'first_responders', 'marksman', 'vanguard_mech', 'scout', 'droid_station', 'supply_line', 'starbreaker', 'shotgunner',
 ];
 
@@ -2215,23 +2190,45 @@ export function loadProfile(): PlayerProfile {
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
     if (!raw) return createDefaultProfile();
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+    const remapTowerId = (id: string): string =>
+      id === 'pmc_base'
+        ? 'vanguard_assault_squad'
+        : id === 'omega_team'
+        ? 'strike_team'
+        : id === 'barracks' || id === 'contractor'
+        ? 'hideout'
+        : id;
+    const remapRecord = <T,>(rec: Record<string, T> | undefined): Record<string, T> => {
+      if (!rec || typeof rec !== 'object') return {};
+      const out: Record<string, T> = {};
+      for (const [k, v] of Object.entries(rec)) {
+        const nk = remapTowerId(k);
+        if (nk !== k && nk in out) continue;
+        out[nk] = v;
+      }
+      return out;
+    };
     const validTowers: TowerType[] = ALL_TOWER_TYPES;
     const unlocked = Array.isArray(parsed.unlockedTowers)
       ? Array.from(
           new Set([
             'ranger',
-            ...parsed.unlockedTowers.filter(
-              (t): t is TowerType => validTowers.includes(t) && !UNOBTAINABLE_TOWER_TYPES.has(t)
-            ),
+            ...parsed.unlockedTowers
+              .map((t) => remapTowerId(String(t)))
+              .filter(
+                (t): t is TowerType => validTowers.includes(t as TowerType) && !UNOBTAINABLE_TOWER_TYPES.has(t as TowerType)
+              ),
           ])
         )
       : ['ranger'];
     const equippedTowers = Array.isArray(parsed.equippedTowers)
       ? Array.from(
           new Set(
-            parsed.equippedTowers.filter(
-              (t): t is TowerType => validTowers.includes(t) && (unlocked as TowerType[]).includes(t)
-            )
+            parsed.equippedTowers
+              .map((t) => remapTowerId(String(t)))
+              .filter(
+                (t): t is TowerType => validTowers.includes(t as TowerType) && (unlocked as TowerType[]).includes(t as TowerType)
+              )
           )
         ).slice(0, MAX_EQUIPPED_TOWERS)
       : (unlocked as TowerType[]).slice(0, MAX_EQUIPPED_TOWERS);
@@ -2239,8 +2236,13 @@ export function loadProfile(): PlayerProfile {
     if (parsed.keybinds && typeof parsed.keybinds === 'object') {
       const kb = parsed.keybinds as Partial<KeybindConfig>;
       if (kb.towers && typeof kb.towers === 'object') {
+        const rawKb = kb.towers as Record<string, string>;
         for (const t of validTowers) {
-          const val = kb.towers[t];
+          const val =
+            rawKb[t] ??
+            (t === 'vanguard_assault_squad' ? rawKb.pmc_base : undefined) ??
+            (t === 'strike_team' ? rawKb.omega_team : undefined) ??
+            (t === 'hideout' ? rawKb.barracks ?? rawKb.contractor : undefined);
           if (typeof val === 'string' && val.trim()) {
             keybinds.towers[t] = val;
           }
@@ -2251,7 +2253,13 @@ export function loadProfile(): PlayerProfile {
       }
     }
     const unlockedTier6 = Array.isArray(parsed.unlockedTier6)
-      ? Array.from(new Set(parsed.unlockedTier6.filter((t): t is TowerType => validTowers.includes(t))))
+      ? Array.from(
+          new Set(
+            parsed.unlockedTier6
+              .map((t) => remapTowerId(String(t)))
+              .filter((t): t is TowerType => validTowers.includes(t as TowerType))
+          )
+        )
       : [];
     const completedChallenges = Array.isArray(parsed.completedChallenges)
       ? Array.from(new Set(parsed.completedChallenges.filter((id): id is string => typeof id === 'string')))
@@ -2310,20 +2318,15 @@ export function loadProfile(): PlayerProfile {
           : 'strike_team',
       bossKillsByType:
         parsed.bossKillsByType && typeof parsed.bossKillsByType === 'object' ? parsed.bossKillsByType : {},
-      towerDamageDealt:
-        parsed.towerDamageDealt && typeof parsed.towerDamageDealt === 'object' ? parsed.towerDamageDealt : {},
-      towerKills:
-        parsed.towerKills && typeof parsed.towerKills === 'object' ? parsed.towerKills : {},
-      towerBossKills:
-        parsed.towerBossKills && typeof parsed.towerBossKills === 'object' ? parsed.towerBossKills : {},
-      towerMastery:
-        parsed.towerMastery && typeof parsed.towerMastery === 'object' ? parsed.towerMastery : {},
-      disabledMastery:
-        parsed.disabledMastery && typeof parsed.disabledMastery === 'object' ? parsed.disabledMastery : {},
-      selectedMasteryTower:
-        typeof parsed.selectedMasteryTower === 'string' && validTowers.includes(parsed.selectedMasteryTower as TowerType)
-          ? (parsed.selectedMasteryTower as TowerType)
-          : 'ranger',
+      towerDamageDealt: remapRecord(parsed.towerDamageDealt as Record<string, number> | undefined),
+      towerKills: remapRecord(parsed.towerKills as Record<string, number> | undefined),
+      towerBossKills: remapRecord(parsed.towerBossKills as Record<string, number> | undefined),
+      towerMastery: remapRecord(parsed.towerMastery as Record<string, number> | undefined),
+      disabledMastery: remapRecord(parsed.disabledMastery as Record<string, boolean> | undefined),
+      selectedMasteryTower: (() => {
+        const mapped = typeof parsed.selectedMasteryTower === 'string' ? remapTowerId(parsed.selectedMasteryTower) : '';
+        return validTowers.includes(mapped as TowerType) ? (mapped as TowerType) : 'ranger';
+      })(),
       earnedBadges: Array.isArray(parsed.earnedBadges)
         ? parsed.earnedBadges.filter((id): id is string => typeof id === 'string')
         : [],

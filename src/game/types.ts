@@ -25,12 +25,12 @@ export type MapId =
 export type TowerType =
   | 'ranger'
   | 'gunboat'
-  | 'barracks'
+  | 'hideout'
   | 'recon_sniper'
   | 'engineer'
   | 'mortar'
   | 'aa_gunner'
-  | 'pmc_base'
+  | 'vanguard_assault_squad'
   | 'gunslinger'
   | 'assassin'
   | 'supply_truck'
@@ -45,7 +45,6 @@ export type TowerType =
   | 'arbalist'
   | 'meltdown'
   | 'harvester'
-  | 'contractor'
   | 'sonic_soldier'
   | 'first_responders'
   | 'marksman'
@@ -207,7 +206,38 @@ export type UnitType =
   | 'rocket_bot'
   | 'railshot_commando'
   | 'chainwalker'
-  | 'destroyer_x';
+  | 'destroyer_x'
+  | 'vas_enforcer'
+  | 'vas_ranger'
+  | 'vas_stryker'
+  | 'vas_jet_trooper'
+  | 'vas_elite_enforcer'
+  | 'vas_deadshot'
+  | 'vas_minigun_stryker'
+  | 'vas_elite_jet_trooper'
+  | 'vas_juggernaut'
+  | 'vas_arsonist'
+  | 'vas_javelin'
+  | 'vst_assaulter'
+  | 'vst_breacher'
+  | 'vst_marksman'
+  | 'vst_ram_truck'
+  | 'vst_abrams_mbt'
+  | 'vst_goliath_mk1'
+  | 'vst_ghost'
+  | 'vst_murker_breacher'
+  | 'vst_silencer_sniper'
+  | 'vst_shredder_guntruck'
+  | 'vst_sepv3_mbt'
+  | 'vst_goliath_mk2'
+  | 'hideout_thug'
+  | 'hideout_gunman'
+  | 'hideout_enforcer'
+  | 'hideout_interceptor'
+  | 'hideout_vet_thug'
+  | 'hideout_syn_gunman'
+  | 'hideout_boss_enforcer'
+  | 'hideout_super_interceptor';
 
 export type GamePhase = 'title' | 'playing' | 'victory' | 'defeat';
 
@@ -515,7 +545,7 @@ export const TOWER_SYNERGIES: Partial<Record<TowerType, TowerSynergy[]>> = {
 };
 
 export const ONE_PATH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
-  'barracks',
+  'hideout',
   'cobalt_9',
   'headhunter',
   'leviathan',
@@ -525,11 +555,10 @@ export const ONE_PATH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
   'arbalist',
   'meltdown',
   'harvester',
-  'contractor',
   'sonic_soldier',
   'marksman',
   'vanguard_mech',
-  'pmc_base',
+  'vanguard_assault_squad',
   'first_responders',
   'gunslinger',
   'gunboat',
@@ -561,9 +590,10 @@ export function isOnePathTower(type: TowerType): boolean {
 }
 
 export function getMaxTowerLevel(type: TowerType): number {
-  if (type === 'strike_team') return 9; // Base L1 + 9 upgrades (Lv.1/10 → Lv.10/10)
-  if (type === 'barracks') return 8;
-  if (type === 'pmc_base' || type === 'marksman') return 6;
+  if (type === 'strike_team') return 5; // Base L1 + 5 upgrades (Lv.1/6 → Lv.6/6)
+  if (type === 'hideout') return 4; // Base L1 + 4 upgrades (Lv.1/5 → Lv.5/5)
+  if (type === 'vanguard_assault_squad') return 7; // Base L1 + 7 upgrades (Lv.1/8 → Lv.8/8)
+  if (type === 'marksman') return 6;
   if (type === 'droid_station' || type === 'supply_line') return 4; // Base L1 + 4 upgrades (Lv.1/5 → Lv.5/5)
   return 5;
 }
@@ -596,12 +626,12 @@ export function getTowerMaxHp(type: TowerType, topTier: number, bottomTier: numb
   const baseByType: Record<TowerType, number> = {
     ranger: 420,
     gunboat: 780,
-    barracks: 880,
+    hideout: 900,
     recon_sniper: 390,
     engineer: 500,
     mortar: 560,
     aa_gunner: 480,
-    pmc_base: 980,
+    vanguard_assault_squad: 1050,
     gunslinger: 440,
     assassin: 460,
     supply_truck: 2800,
@@ -616,7 +646,6 @@ export function getTowerMaxHp(type: TowerType, topTier: number, bottomTier: numb
     arbalist: 520,
     meltdown: 1120,
     harvester: 980,
-    contractor: 640,
     sonic_soldier: 520,
     first_responders: 760,
     marksman: 460,
@@ -644,12 +673,12 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
   towers: {
     ranger: 'Digit1',
     gunboat: 'Digit2',
-    barracks: 'Digit3',
+    hideout: 'Digit3',
     recon_sniper: 'Digit4',
     engineer: 'Digit5',
     mortar: 'Digit6',
     aa_gunner: 'Digit7',
-    pmc_base: 'Digit8',
+    vanguard_assault_squad: 'Digit8',
     gunslinger: 'Digit9',
     assassin: 'Digit0',
     supply_truck: 'Minus',
@@ -664,7 +693,6 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     arbalist: 'Period',
     meltdown: 'KeyM',
     harvester: 'KeyH',
-    contractor: 'KeyC',
     sonic_soldier: 'KeyV',
     first_responders: 'KeyR',
     marksman: 'KeyX',
@@ -716,10 +744,10 @@ export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
     challengeId: '',
     enabled: false,
   },
-  barracks: {
+  hideout: {
     name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
+    summary: 'Hideout uses a 5-level street syndicate progression.',
     challengeId: '',
     enabled: false,
   },
@@ -751,10 +779,10 @@ export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
     challengeId: '',
     enabled: false,
   },
-  pmc_base: {
+  vanguard_assault_squad: {
     name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Uses 7-level linear progression instead of Tier 6.',
+    summary: 'Uses 8-level linear progression instead of Tier 6.',
     challengeId: '',
     enabled: false,
   },
@@ -824,7 +852,7 @@ export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
   strike_team: {
     name: 'Level 6 Disabled',
     cost: 99999,
-    summary: 'Omega Team uses a 10-level linear progression.',
+    summary: 'Vanguard Strike Team uses a 6-level linear progression.',
     challengeId: '',
     enabled: false,
   },
@@ -850,13 +878,6 @@ export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
     enabled: false,
   },
   harvester: {
-    name: 'Level 6 Disabled',
-    cost: 99999,
-    summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
-    challengeId: '',
-    enabled: false,
-  },
-  contractor: {
     name: 'Level 6 Disabled',
     cost: 99999,
     summary: 'Temporarily disabled for balance — only Marksman Level 6 is active this patch.',
@@ -1516,15 +1537,15 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     summary: 'Armored riverine patrol craft deployed on water channels. Delivers sustained twin-turret fire support along coastal and canal chokepoints.',
     hotkey: '2',
   },
-  barracks: {
-    type: 'barracks',
-    name: 'Barracks',
-    cost: 420,
-    limit: 4,
+  hideout: {
+    type: 'hideout',
+    name: 'Hideout',
+    cost: 600,
+    limit: 3,
     placement: 'land',
-    range: 5.5,
-    footprint: 2.25,
-    summary: 'Forward infantry assembly post spawning rusher, sniper, APC, and jet-trooper squads that march down the route as the barracks upgrades.',
+    range: 18,
+    footprint: 2.65,
+    summary: 'Gritty back-alley syndicate safehouse guarded by a Crime Boss with an Auto-9 SMG, flooding the streets with crowbar thugs, drive-by gunmen, Tommy-gun mobsters, and an armored muscle interceptor.',
     hotkey: '3',
   },
   recon_sniper: {
@@ -1571,15 +1592,15 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     summary: 'Air-defense specialist starting with a shoulder-fired MANPADS launcher before branching into an automated CIWS dome or SAM rocket pod.',
     hotkey: '7',
   },
-  pmc_base: {
-    type: 'pmc_base',
-    name: 'PMC Base',
-    cost: 4200,
-    limit: 3,
+  vanguard_assault_squad: {
+    type: 'vanguard_assault_squad',
+    name: 'Vanguard Assault Squad',
+    cost: 500,
+    limit: 2,
     placement: 'land',
     range: 5.5,
     footprint: 2.35,
-    summary: 'Private military garrison deploying escalating strike teams, armored assault trucks, M1A2 Abrams MBTs, and Crimson Juggernaut mechs.',
+    summary: 'Rapid-deployment tactical assault company field-spawning fast burst infantry, Stryker IFVs, airborne Jet Troopers, and heavy endgame specialists. Dominates early-to-mid waves.',
     hotkey: '8',
   },
   gunslinger: {
@@ -1683,13 +1704,13 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   },
   strike_team: {
     type: 'strike_team',
-    name: 'Omega Team',
-    cost: 6000,
-    limit: 1,
+    name: 'Vanguard Strike Team',
+    cost: 700,
+    limit: 2,
     placement: 'land',
     range: 5.5,
     footprint: 2.55,
-    summary: 'Tier-1 combined-arms command post deploying Assaulters, Heavy Breachers, M110 Marksmen, Combat UGVs, Bradley IFVs, and Abrams MBTs.',
+    summary: 'Late-game heavy combined-arms task force fielding 6 simultaneous slots: Assaulters, Breachers, Marksmen, Ramming Trucks/Minigun Guntrucks, M1A2 Abrams MBTs, and 45,000 HP Goliath Mechs.',
     hotkey: '/',
   },
   void_miner: {
@@ -1735,17 +1756,6 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     footprint: 1.4,
     summary: 'Experimental energy pylon harvesting ambient battlefield signatures to power four orbiting autonomous laser-turret pods.',
     hotkey: 'H',
-  },
-  contractor: {
-    type: 'contractor',
-    name: 'Contractor',
-    cost: 1400,
-    limit: 4,
-    placement: 'land',
-    range: 22.0,
-    footprint: 1.35,
-    summary: 'Syndicate safehouse enforcer laying down Auto-9 machine pistol fire while releasing Crowbar Prisoners, Crooks, and Enforcers from a side cell.',
-    hotkey: 'C',
   },
   sonic_soldier: {
     type: 'sonic_soldier',
@@ -1810,7 +1820,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 10.5,
     footprint: 2.35,
-    summary: 'Automated robotics foundry assembling sequential waves of Assault Droids, Rocket Bots, Railshot Commandos, Chainwalkers, and Destroyer X.',
+    summary: 'Automated robotics foundry deploying Droids, Rocket Bots, Railshot Commandos, Chainwalkers, and Destroyer X. Building DMG: 0 | Hidden Detection: True.',
     hotkey: '',
   },
   supply_line: {
@@ -1923,267 +1933,129 @@ export const MORTAR_TOP_UPGRADES: UpgradeInfo[] = [
 
 export const MORTAR_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
-export const PMC_BASE_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Striker & Marksman', cost: 3200, summary: 'L2 · Adds Striker (M16A4 3-burst, NVG, No Air) 18s/3 & Marksman (SSG 08) 22s/2 · Conscript 14s/4' },
-  { name: 'Assault Ramming Truck', cost: 7500, summary: 'L3 · Adds Ramming Truck (30s, Max 2) — rams enemies & drops 1 Conscript on death' },
-  { name: 'M1A2 Abrams MBT', cost: 18500, summary: 'L4 · Adds Abrams MBT (75s, Max 1) — alternating Coaxial MG + 120mm Main Gun' },
-  { name: 'Heavy Combat Mech', cost: 38000, summary: 'L5 · Adds Heavy Combat Mech (95s, Max 1) — high DPS, Hidden + Air, stops to fire' },
-  { name: 'Mark II Crimson Mech', cost: 68000, summary: 'L6 · Adds Mark II Crimson Juggernaut Mech (120s, Max 1) — Red Armor + Shoulder Rockets' },
-  { name: 'Full Elite Spec Upgrade', cost: 115000, summary: 'L7 · Phantom Op (14s/4), Delta Op (18s/3), Eagle 1 (22s/2), Minigun Truck (28s/2), Abrams (70s/1), Crimson Mech (120s/1)', grantsHidden: true },
+export const VANGUARD_ASSAULT_SQUAD_TOP_UPGRADES: UpgradeInfo[] = [
+  { name: 'Recon Marksman Support', cost: 1200, summary: 'L2 · Total $1,700 · Adds Ranger (30s, Max 2) — 95 HP · 36 DMG · 1.1s · RNG 45 · +HIDDEN', grantsHidden: true },
+  { name: 'Mechanized Infantry Support', cost: 4000, summary: 'L3 · Total $5,700 · Adds Stryker 8x8 IFV (45s, Max 2) — 850 HP · 12 DMG · 0.2s · RNG 35' },
+  { name: 'Airborne Jump-Jet Wing', cost: 9000, summary: 'L4 · Total $14,700 · Adds Jet Trooper [Air] (60s, Max 2) — 95 HP · 23 DMG · 0.1s · RNG 40 · Moves while firing' },
+  { name: 'Full Elite Squad Overhaul', cost: 35000, summary: 'L5 · Total $49,700 · Promotes Slots 1–4 LIVE: Elite Enforcer · Deadshot · Minigun Stryker · Elite Jet Trooper (stops to fire)', grantsHidden: true },
+  { name: 'Heavy Assault Juggernaut', cost: 50000, summary: 'L6 · Total $99,700 · Adds Juggernaut (60s, Max 1) — 2,500 HP · 90 DMG · 0.08s · RNG 40 · +HIDDEN' },
+  { name: 'Close-Quarters Thermal Melter', cost: 75000, summary: 'L7 · Total $174,700 · Adds Arsonist (120s, Max 1) — 3,000 HP · 400 DMG · 0.1s · RNG 11 · Incendiary +Burn' },
+  { name: 'Heavy Guided-Missile Specialist', cost: 150000, summary: 'L8 MAX · Total $324,700 · Adds Javelin (120s, Max 1) — 2,000 HP · 480×4 Blast · 1.0s · RNG 42 · +HIDDEN & +AIR' },
 ];
 
-export const PMC_BASE_BOTTOM_UPGRADES: UpgradeInfo[] = [];
+export const VANGUARD_ASSAULT_SQUAD_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
-export interface PMCBaseConfig {
-  spawnInterval: number;
-  squadUnitType: UnitType;
-  squadCount: number;
-  maxSquadAlive: number;
-  squadHpBonus: number;
-  squadDmgBonus: number;
-  hasStriker?: boolean;
-  strikerInterval?: number;
-  maxStrikers?: number;
-  hasMarksman?: boolean;
-  marksmanInterval?: number;
-  maxMarksmen?: number;
-  hasSpecialists: boolean;
-  specialistType: 'pmc_specialist' | 'pmc_elite_specialist';
-  specialistInterval: number;
-  maxSpecialists: number;
-  hasTank: boolean;
-  tankType: 'pmc_light_tank' | 'pmc_heavy_tank';
-  tankInterval: number;
-  maxTanks: number;
-  hasRamTruck?: boolean;
-  ramTruckInterval?: number;
-  maxRamTrucks?: number;
-  ramTruckMinigun?: boolean;
-  hasCombatMech?: boolean;
-  combatMechInterval?: number;
-  maxCombatMechs?: number;
-  hasCrimsonMech?: boolean;
-  crimsonMechInterval?: number;
-  maxCrimsonMechs?: number;
-  hiddenDetection: boolean;
-  branchLabel: string;
-  squadLabel?: string;
-  strikerLabel?: string;
-  marksmanLabel?: string;
-  ramTruckLabel?: string;
+export interface VanguardAssaultSlotDef {
+  id: 'enforcer' | 'ranger' | 'stryker' | 'jet' | 'juggernaut' | 'arsonist' | 'javelin';
+  label: string;
+  unitType: UnitType;
+  interval: number;
+  maxAlive: number;
+  accent: 'sky' | 'amber' | 'rose' | 'violet' | 'emerald';
+  traits: string[];
+  elite?: boolean;
 }
 
-export function getPMCBaseConfig(top: number, _bottom: number, _tier6 = false): PMCBaseConfig {
-  const lvl = Math.max(1, Math.min(7, top + 1));
+export function getVanguardAssaultSquadSlots(topTier: number): VanguardAssaultSlotDef[] {
+  const lvl = Math.max(1, Math.min(8, topTier + 1));
+  const elite = lvl >= 5;
+  const slots: VanguardAssaultSlotDef[] = [
+    {
+      id: 'enforcer',
+      label: elite ? 'Elite Enforcer' : 'Enforcer',
+      unitType: elite ? 'vas_elite_enforcer' : 'vas_enforcer',
+      interval: 25,
+      maxAlive: 3,
+      accent: elite ? 'emerald' : 'amber',
+      traits: elite ? ['HIDDEN', '5-BURST'] : ['3-BURST'],
+      elite,
+    },
+  ];
+  if (lvl >= 2) {
+    slots.push({
+      id: 'ranger',
+      label: elite ? 'Deadshot' : 'Ranger',
+      unitType: elite ? 'vas_deadshot' : 'vas_ranger',
+      interval: 30,
+      maxAlive: 2,
+      accent: elite ? 'emerald' : 'sky',
+      traits: elite ? ['HIDDEN', 'AIR'] : ['HIDDEN'],
+      elite,
+    });
+  }
+  if (lvl >= 3) {
+    slots.push({
+      id: 'stryker',
+      label: elite ? 'Minigun Stryker' : 'Stryker',
+      unitType: elite ? 'vas_minigun_stryker' : 'vas_stryker',
+      interval: 45,
+      maxAlive: 2,
+      accent: 'amber',
+      traits: elite ? ['8x8 IFV', 'HIDDEN'] : ['8x8 IFV'],
+      elite,
+    });
+  }
+  if (lvl >= 4) {
+    slots.push({
+      id: 'jet',
+      label: elite ? 'Elite Jet Trooper' : 'Jet Trooper',
+      unitType: elite ? 'vas_elite_jet_trooper' : 'vas_jet_trooper',
+      interval: 60,
+      maxAlive: 2,
+      accent: elite ? 'emerald' : 'sky',
+      traits: elite ? ['AIR', 'LASER', 'HIDDEN'] : ['AIR', 'HIDDEN'],
+      elite,
+    });
+  }
+  if (lvl >= 6) {
+    slots.push({
+      id: 'juggernaut',
+      label: 'Juggernaut',
+      unitType: 'vas_juggernaut',
+      interval: 60,
+      maxAlive: 1,
+      accent: 'rose',
+      traits: ['HIDDEN', 'ROTARY'],
+      elite: true,
+    });
+  }
   if (lvl >= 7) {
-    return {
-      spawnInterval: 14,
-      squadUnitType: 'pmc_elite',
-      squadCount: 1,
-      maxSquadAlive: 4,
-      squadHpBonus: 95,
-      squadDmgBonus: 28,
-      hasStriker: true,
-      strikerInterval: 18,
-      maxStrikers: 3,
-      hasMarksman: true,
-      marksmanInterval: 22,
-      maxMarksmen: 2,
-      hasSpecialists: true,
-      specialistType: 'pmc_elite_specialist',
-      specialistInterval: 22,
-      maxSpecialists: 2,
-      hasRamTruck: true,
-      ramTruckInterval: 28,
-      maxRamTrucks: 2,
-      ramTruckMinigun: true,
-      hasTank: true,
-      tankType: 'pmc_heavy_tank',
-      tankInterval: 70,
-      maxTanks: 1,
-      hasCombatMech: false,
-      combatMechInterval: 95,
-      maxCombatMechs: 0,
-      hasCrimsonMech: true,
-      crimsonMechInterval: 120,
-      maxCrimsonMechs: 1,
-      hiddenDetection: true,
-      branchLabel: 'L7 · Full Elite Spec Upgrade',
-      squadLabel: 'Phantom Operative',
-      strikerLabel: 'Tier-1 Delta Operator',
-      marksmanLabel: 'Eagle 1',
-      ramTruckLabel: 'Phantom Minigun Truck',
-    };
+    slots.push({
+      id: 'arsonist',
+      label: 'Arsonist',
+      unitType: 'vas_arsonist',
+      interval: 120,
+      maxAlive: 1,
+      accent: 'rose',
+      traits: ['HIDDEN', 'BURN'],
+      elite: true,
+    });
   }
-  if (lvl === 6) {
-    return {
-      spawnInterval: 14,
-      squadUnitType: 'pmc_conscript',
-      squadCount: 1,
-      maxSquadAlive: 4,
-      squadHpBonus: 60,
-      squadDmgBonus: 18,
-      hasStriker: true,
-      strikerInterval: 18,
-      maxStrikers: 3,
-      hasMarksman: true,
-      marksmanInterval: 22,
-      maxMarksmen: 2,
-      hasSpecialists: false,
-      specialistType: 'pmc_specialist',
-      specialistInterval: 99,
-      maxSpecialists: 0,
-      hasRamTruck: true,
-      ramTruckInterval: 30,
-      maxRamTrucks: 2,
-      hasTank: true,
-      tankType: 'pmc_heavy_tank',
-      tankInterval: 75,
-      maxTanks: 1,
-      hasCombatMech: true,
-      combatMechInterval: 95,
-      maxCombatMechs: 1,
-      hasCrimsonMech: true,
-      crimsonMechInterval: 120,
-      maxCrimsonMechs: 1,
-      hiddenDetection: true,
-      branchLabel: 'L6 · Mark II Crimson Mech',
-    };
+  if (lvl >= 8) {
+    slots.push({
+      id: 'javelin',
+      label: 'Javelin',
+      unitType: 'vas_javelin',
+      interval: 120,
+      maxAlive: 1,
+      accent: 'violet',
+      traits: ['HIDDEN', 'AIR', 'BLAST'],
+      elite: true,
+    });
   }
-  if (lvl === 5) {
-    return {
-      spawnInterval: 14,
-      squadUnitType: 'pmc_conscript',
-      squadCount: 1,
-      maxSquadAlive: 4,
-      squadHpBonus: 45,
-      squadDmgBonus: 12,
-      hasStriker: true,
-      strikerInterval: 18,
-      maxStrikers: 3,
-      hasMarksman: true,
-      marksmanInterval: 22,
-      maxMarksmen: 2,
-      hasSpecialists: false,
-      specialistType: 'pmc_specialist',
-      specialistInterval: 99,
-      maxSpecialists: 0,
-      hasRamTruck: true,
-      ramTruckInterval: 30,
-      maxRamTrucks: 2,
-      hasTank: true,
-      tankType: 'pmc_heavy_tank',
-      tankInterval: 75,
-      maxTanks: 1,
-      hasCombatMech: true,
-      combatMechInterval: 95,
-      maxCombatMechs: 1,
-      hiddenDetection: true,
-      branchLabel: 'L5 · Heavy Combat Mech',
-    };
-  }
-  if (lvl === 4) {
-    return {
-      spawnInterval: 14,
-      squadUnitType: 'pmc_conscript',
-      squadCount: 1,
-      maxSquadAlive: 4,
-      squadHpBonus: 32,
-      squadDmgBonus: 8,
-      hasStriker: true,
-      strikerInterval: 18,
-      maxStrikers: 3,
-      hasMarksman: true,
-      marksmanInterval: 22,
-      maxMarksmen: 2,
-      hasSpecialists: false,
-      specialistType: 'pmc_specialist',
-      specialistInterval: 99,
-      maxSpecialists: 0,
-      hasRamTruck: true,
-      ramTruckInterval: 30,
-      maxRamTrucks: 2,
-      hasTank: true,
-      tankType: 'pmc_heavy_tank',
-      tankInterval: 75,
-      maxTanks: 1,
-      hiddenDetection: true,
-      branchLabel: 'L4 · M1A2 Abrams MBT',
-    };
-  }
-  if (lvl === 3) {
-    return {
-      spawnInterval: 14,
-      squadUnitType: 'pmc_conscript',
-      squadCount: 1,
-      maxSquadAlive: 4,
-      squadHpBonus: 20,
-      squadDmgBonus: 5,
-      hasStriker: true,
-      strikerInterval: 18,
-      maxStrikers: 3,
-      hasMarksman: true,
-      marksmanInterval: 22,
-      maxMarksmen: 2,
-      hasSpecialists: false,
-      specialistType: 'pmc_specialist',
-      specialistInterval: 99,
-      maxSpecialists: 0,
-      hasRamTruck: true,
-      ramTruckInterval: 30,
-      maxRamTrucks: 2,
-      hasTank: false,
-      tankType: 'pmc_heavy_tank',
-      tankInterval: 99,
-      maxTanks: 0,
-      hiddenDetection: true,
-      branchLabel: 'L3 · Assault Ramming Truck',
-    };
-  }
-  if (lvl === 2) {
-    return {
-      spawnInterval: 14,
-      squadUnitType: 'pmc_conscript',
-      squadCount: 1,
-      maxSquadAlive: 4,
-      squadHpBonus: 12,
-      squadDmgBonus: 3,
-      hasStriker: true,
-      strikerInterval: 18,
-      maxStrikers: 3,
-      hasMarksman: true,
-      marksmanInterval: 22,
-      maxMarksmen: 2,
-      hasSpecialists: false,
-      specialistType: 'pmc_specialist',
-      specialistInterval: 99,
-      maxSpecialists: 0,
-      hasTank: false,
-      tankType: 'pmc_light_tank',
-      tankInterval: 99,
-      maxTanks: 0,
-      hiddenDetection: true,
-      branchLabel: 'L2 · Striker & Marksman',
-    };
-  }
-  return {
-    spawnInterval: 15,
-    squadUnitType: 'pmc_conscript',
-    squadCount: 1,
-    maxSquadAlive: 4,
-    squadHpBonus: lvl * 6,
-    squadDmgBonus: lvl * 2,
-    hasSpecialists: false,
-    specialistType: 'pmc_specialist',
-    specialistInterval: 99,
-    maxSpecialists: 0,
-    hasTank: false,
-    tankType: 'pmc_light_tank',
-    tankInterval: 99,
-    maxTanks: 0,
-    hiddenDetection: false,
-    branchLabel: lvl === 1 ? 'L1 · Conscript' : 'L0 · PMC FOB',
-  };
+  return slots;
+}
+
+export function getVanguardAssaultSquadBranchLabel(topTier: number): string {
+  const lvl = Math.max(1, Math.min(8, topTier + 1));
+  if (lvl >= 8) return 'L8 MAX · Javelin Guided-Missile Specialist';
+  if (lvl === 7) return 'L7 · Arsonist Thermal Melter';
+  if (lvl === 6) return 'L6 · Heavy Assault Juggernaut';
+  if (lvl === 5) return 'L5 · Full Elite Squad Overhaul';
+  if (lvl === 4) return 'L4 · Airborne Jump-Jet Wing';
+  if (lvl === 3) return 'L3 · Mechanized Stryker IFV';
+  if (lvl === 2) return 'L2 · Recon Marksman Support';
+  return 'L1 · Enforcer Squad';
 }
 
 export const AA_GUNNER_TOP_UPGRADES: UpgradeInfo[] = [
@@ -3156,44 +3028,94 @@ export function getScrapyardStats(topTier: number, _bottomTier = 0): ScrapyardSt
   };
 }
 
-// ---------- OMEGA TEAM (formerly Strike Team · 10-Level Linear Elite Combined-Arms · Limit 1) ----------
+// ---------- VANGUARD STRIKE TEAM (6-Level Late-Game Juggernaut Spawner · Limit 2 · Base $700 · Total $405,050) ----------
 export const STRIKE_TEAM_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Breacher Detail', cost: 3500, summary: 'L2 · Slot 2: Breacher (Benelli M4) · 18s · Max 3' },
-  { name: 'Omega Assaulter', cost: 5800, summary: 'L3 · Replaces HK416 → Omega Assaulter (SCAR-H) · 14s · Max 4' },
-  { name: 'Heavy Breacher', cost: 9200, summary: 'L4 · Replaces M4 → Heavy Breacher (Shield + AA-12) · 18s · Max 3' },
-  { name: 'Combat UGV', cost: 15000, summary: 'L5 · Slot 4: Combat UGV (7.62mm turret) · 32s · Max 2' },
-  { name: 'Tier-1 Marksman', cost: 24000, summary: 'L6 · Slot 3: Tier-1 Marksman (M110 SASS) · 20s · Max 2' },
-  { name: 'Heavy Demolisher', cost: 38000, summary: 'L7 · Replaces AA-12 → Heavy Demolisher (EOD + Carl Gustaf) · 18s · Max 3' },
-  { name: 'Heavy UGV & Drone', cost: 58000, summary: 'L8 · Upgrades UGV → Heavy UGV (30mm autocannon + quadcopter) · 32s · Max 2' },
-  { name: 'M2 Bradley IFV', cost: 85000, summary: 'L9 · Slot 5: M2 Bradley IFV (25mm + TOW) · 85s · Max 1' },
-  { name: 'M1A2 SEPv3 Abrams', cost: 135000, summary: 'L10 · Upgrades Bradley → M1A2 SEPv3 Abrams MBT (120mm + Trophy APS) · 85s · Max 1' },
+  { name: 'Recon & Breach Fireteam', cost: 2000, summary: 'L2 · Total $2,700 · Unlocks Slot 2 Heavy Breacher (30s, Max 3) & Slot 3 Strike Marksman (30s, Max 2) · +HIDDEN', grantsHidden: true },
+  { name: 'Armored Assault Transport', cost: 4000, summary: 'L3 · Total $6,700 · Unlocks Slot 4 Assault Ramming Truck (675 HP Collision · 45s, Max 2)' },
+  { name: 'Main Battle Armor', cost: 33350, summary: 'L4 · Total $40,050 · Unlocks Slot 5 M1A2 Abrams MBT (7,500 HP · 1,000 AoE DMG · 2.5s · RNG 40 · 60s, Max 1)' },
+  { name: 'Heavy Bipedal War-Mech', cost: 80000, summary: 'L5 · Total $120,050 · Unlocks Slot 6 Vanguard Goliath Mk-I (15,000 HP · 67 DMG · 0.06s · +HIDDEN & +AIR · 120s, Max 1)' },
+  { name: 'Vanguard Task Force Overhaul', cost: 285000, summary: 'L6 MAX · Total $405,050 · Promotes ALL 6 Slots live: Ghost Squad, Murker Breacher, Silencer Sniper, Shredder Guntruck, SEPv3 Hullbuster & 45,000 HP Goliath Mk-II (+HIDDEN & +AIR)' },
 ];
 
 export const STRIKE_TEAM_BOTTOM_UPGRADES: UpgradeInfo[] = [];
+
+export interface StrikeTeamSlotDef {
+  id: 'assaulter' | 'breacher' | 'marksman' | 'truck' | 'tank' | 'goliath';
+  label: string;
+  unitType: UnitType;
+  interval: number;
+  maxAlive: number;
+  accent: 'sky' | 'amber' | 'rose' | 'emerald' | 'violet';
+  traits: string;
+}
+
+export function getStrikeTeamSlots(topTier: number): StrikeTeamSlotDef[] {
+  const isApex = topTier >= 5; // Lv. 6 (topTier 5)
+  const slots: StrikeTeamSlotDef[] = [
+    isApex
+      ? { id: 'assaulter', label: 'Ghost Squad', unitType: 'vst_ghost', interval: 25, maxAlive: 4, accent: 'emerald', traits: '3,000 HP · 33 DMG · 0.3s · HID+AIR' }
+      : { id: 'assaulter', label: 'Strike Assaulter', unitType: 'vst_assaulter', interval: 25, maxAlive: 4, accent: 'rose', traits: '20 HP · 8 DMG · 0.6s' },
+  ];
+  if (topTier >= 1) {
+    slots.push(
+      isApex
+        ? { id: 'breacher', label: 'Murker Breacher', unitType: 'vst_murker_breacher', interval: 30, maxAlive: 3, accent: 'violet', traits: '3,000 HP · 29 DMG · 0.125s · HID+AIR' }
+        : { id: 'breacher', label: 'Heavy Breacher', unitType: 'vst_breacher', interval: 30, maxAlive: 3, accent: 'violet', traits: '75 HP · 6 DMG · 0.2s · HID' }
+    );
+    slots.push(
+      isApex
+        ? { id: 'marksman', label: 'Silencer Sniper', unitType: 'vst_silencer_sniper', interval: 30, maxAlive: 2, accent: 'emerald', traits: '3,000 HP · 450 DMG · 1.4s · HID+AIR' }
+        : { id: 'marksman', label: 'Strike Marksman', unitType: 'vst_marksman', interval: 30, maxAlive: 2, accent: 'emerald', traits: '75 HP · 36 DMG · 1.1s · HID' }
+    );
+  }
+  if (topTier >= 2) {
+    slots.push(
+      isApex
+        ? { id: 'truck', label: 'Shredder Guntruck', unitType: 'vst_shredder_guntruck', interval: 45, maxAlive: 2, accent: 'amber', traits: '5,000 HP · 60 DMG · 0.1s · HID+AIR' }
+        : { id: 'truck', label: 'Assault Ram Truck', unitType: 'vst_ram_truck', interval: 45, maxAlive: 2, accent: 'amber', traits: '675 HP · Collision Ram' }
+    );
+  }
+  if (topTier >= 3) {
+    slots.push(
+      isApex
+        ? { id: 'tank', label: 'SEPv3 Hullbuster', unitType: 'vst_sepv3_mbt', interval: 60, maxAlive: 1, accent: 'sky', traits: '27,500 HP · 4,000 AoE · 2.5s · HID+AIR' }
+        : { id: 'tank', label: 'M1A2 Abrams MBT', unitType: 'vst_abrams_mbt', interval: 60, maxAlive: 1, accent: 'sky', traits: '7,500 HP · 1,000 AoE · 2.5s' }
+    );
+  }
+  if (topTier >= 4) {
+    slots.push(
+      isApex
+        ? { id: 'goliath', label: 'Goliath Mk-II', unitType: 'vst_goliath_mk2', interval: 120, maxAlive: 1, accent: 'rose', traits: '45,000 HP · 106 DMG · 0.06s · HID+AIR' }
+        : { id: 'goliath', label: 'Goliath Mk-I', unitType: 'vst_goliath_mk1', interval: 120, maxAlive: 1, accent: 'rose', traits: '15,000 HP · 67 DMG · 0.06s · HID+AIR' }
+    );
+  }
+  return slots;
+}
 
 export interface StrikeTeamStats {
   spawnInterval: number;
   squadUnitType: UnitType;
   squadLabel: string;
-  squadWeapon: 'rifle' | 'dmr';
   squadCount: number;
   maxSquadAlive: number;
-  hasBreacher?: boolean;
-  breacherLabel?: string;
-  breacherWeapon?: 'shotgun' | 'rpg';
-  breacherWithShield?: boolean;
-  breacherInterval?: number;
-  maxBreacherAlive?: number;
-  hasMarksman?: boolean;
-  marksmanLabel?: string;
-  marksmanInterval?: number;
-  maxMarksmanAlive?: number;
+  hasBreacher: boolean;
+  breacherLabel: string;
+  breacherInterval: number;
+  maxBreacherAlive: number;
+  hasMarksman: boolean;
+  marksmanLabel: string;
+  marksmanInterval: number;
+  maxMarksmanAlive: number;
   hasTruck: boolean;
-  truckLabel?: string;
+  truckLabel: string;
   truckInterval: number;
   maxTruckAlive: number;
+  hasTank: boolean;
+  tankLabel: string;
+  tankInterval: number;
+  maxTankAlive: number;
   hasMech: boolean;
-  mechLabel?: string;
+  mechLabel: string;
   mechInterval: number;
   maxMechAlive: number;
   hiddenDetection: boolean;
@@ -3202,52 +3124,45 @@ export interface StrikeTeamStats {
 }
 
 export function getStrikeTeamStats(topTier: number, _bottomTier = 0): StrikeTeamStats {
-  const tier = Math.min(10, Math.max(1, topTier + 1));
+  const tier = Math.min(6, Math.max(1, topTier + 1));
+  const isApex = tier >= 6;
   const labels = [
-    'L0 · Omega FOB',
-    'L1 · Assaulter (HK416)',
-    'L2 · Breacher (Benelli M4)',
-    'L3 · Omega Assaulter (SCAR-H)',
-    'L4 · Heavy Breacher (Shield+AA-12)',
-    'L5 · Combat UGV (7.62mm)',
-    'L6 · Tier-1 Marksman (M110 SASS)',
-    'L7 · Heavy Demolisher (Carl Gustaf)',
-    'L8 · Heavy UGV (30mm+Drone)',
-    'L9 · M2 Bradley IFV',
-    'L10 · M1A2 SEPv3 Abrams MBT',
+    'L1 · Strike Assaulter',
+    'L2 · Recon & Breach Fireteam',
+    'L3 · Armored Assault Transport',
+    'L4 · Main Battle Armor (M1A2 Abrams)',
+    'L5 · Heavy War-Mech (Goliath Mk-I)',
+    'L6 · Vanguard Task Force Overhaul',
   ];
-  // Slot 1 permanently stays Omega Assaulter (SCAR-H) from L3+; Slot 3 unlocks Marksman at L6
-  const squadLabel = tier >= 3 ? 'Omega Assaulter (SCAR-H)' : 'Assaulter (HK416)';
-  const breacherLabel =
-    tier >= 7 ? 'Heavy Demolisher (Carl Gustaf)' : tier >= 4 ? 'Heavy Breacher (Shield+AA-12)' : 'Breacher (Benelli M4)';
   return {
-    spawnInterval: 14,
-    squadUnitType: 'strike_trooper',
-    squadLabel,
-    squadWeapon: 'rifle',
-    squadCount: 1, // Single-unit sequential spawning
+    spawnInterval: 25,
+    squadUnitType: isApex ? 'vst_ghost' : 'vst_assaulter',
+    squadLabel: isApex ? 'Ghost Squad' : 'Strike Assaulter',
+    squadCount: 1,
     maxSquadAlive: 4,
     hasBreacher: tier >= 2,
-    breacherLabel,
-    breacherWeapon: tier >= 7 ? 'rpg' : 'shotgun',
-    breacherWithShield: tier >= 4 && tier < 7,
-    breacherInterval: 18,
+    breacherLabel: isApex ? 'Murker Breacher' : 'Heavy Breacher',
+    breacherInterval: 30,
     maxBreacherAlive: 3,
-    hasMarksman: tier >= 6, // Slot 3: Tier-1 Marksman (M110 SASS)
-    marksmanLabel: 'Tier-1 Marksman (M110)',
-    marksmanInterval: 20,
+    hasMarksman: tier >= 2,
+    marksmanLabel: isApex ? 'Silencer Sniper' : 'Strike Marksman',
+    marksmanInterval: 30,
     maxMarksmanAlive: 2,
-    hasTruck: tier >= 5, // Slot 4: Combat UGV -> Heavy UGV
-    truckLabel: tier >= 8 ? 'Heavy UGV (30mm+Drone)' : 'Combat UGV (7.62mm)',
-    truckInterval: 32,
+    hasTruck: tier >= 3,
+    truckLabel: isApex ? 'Shredder Guntruck' : 'Assault Ram Truck',
+    truckInterval: 45,
     maxTruckAlive: 2,
-    hasMech: tier >= 9, // Slot 5: M2 Bradley IFV -> M1A2 SEPv3 Abrams MBT
-    mechLabel: tier >= 10 ? 'M1A2 SEPv3 Abrams' : 'M2 Bradley IFV',
-    mechInterval: 85,
+    hasTank: tier >= 4,
+    tankLabel: isApex ? 'SEPv3 Hullbuster' : 'M1A2 Abrams MBT',
+    tankInterval: 60,
+    maxTankAlive: 1,
+    hasMech: tier >= 5,
+    mechLabel: isApex ? 'Goliath Mk-II' : 'Goliath Mk-I',
+    mechInterval: 120,
     maxMechAlive: 1,
-    hiddenDetection: tier >= 1,
-    flyingDetection: tier >= 2,
-    branchLabel: labels[tier],
+    hiddenDetection: tier >= 2,
+    flyingDetection: tier >= 5,
+    branchLabel: labels[tier - 1],
   };
 }
 
@@ -3476,89 +3391,119 @@ export function getHarvesterStats(topTier: number, _bottomTier = 0): HarvesterSt
   };
 }
 
-// ---------- CONTRACTOR (5-Level Linear · Auto-9 + 3 Separate Simultaneous Convict/Syndicate Slots) ----------
-export const CONTRACTOR_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Prisoner Detail', cost: 950, summary: 'L1 · Slot 1: Prisoner (Crowbar Melee) · 10s · Max 5' },
-  { name: 'Crook Crew', cost: 2200, summary: 'L2 · Slot 2: Crook (Semi-Auto Pistol) · 14s · Max 4' },
-  { name: 'Tactical Sweep', cost: 4800, summary: 'L3 · Hidden optics · +30% squad HP & faster Contractor Auto-9', grantsHidden: true },
-  { name: 'Enforcer Detail', cost: 10500, summary: 'L4 · Slot 3: Enforcer (Heavy SMG) · 20s · Max 2 · Flying' },
-  { name: 'Syndicate Overlord', cost: 23000, summary: 'L5 · Buffs all 3 slots (+50% HP, +40% DMG) · Rapid Auto-9' },
+// ---------- HIDEOUT (5-Level Street Syndicate Spawner · $600 Base / $31,200 Total · Limit 3 · Crime Boss + 3 Simultaneous Slots) ----------
+export const HIDEOUT_TOP_UPGRADES: UpgradeInfo[] = [
+  { name: 'Street Corner Shooters', cost: 1400, summary: 'L2 · Total $2,000 · Boss 22 DMG (0.22s, RNG 20) · Slot 2: Gang Gunman (110 HP · 16×2 burst · 14s · Max 4)' },
+  { name: 'Alley Lookout & Hollow-Points', cost: 3200, summary: 'L3 · Total $5,200 · +HIDDEN · Boss 34 DMG (0.20s, RNG 22) · Thug 150 HP/48 DMG · Gunman 190 HP/28×2', grantsHidden: true },
+  { name: 'Mob Enforcers & Armored Muscle Car', cost: 8500, summary: 'L4 · Total $13,700 · Boss 52 DMG (0.18s, RNG 24) · Slot 3: Mob Enforcer (420 HP, Tommy Gun) & Armored Interceptor (1,650 HP, 650 ram) · 22s · Max 2' },
+  { name: 'Syndicate Takeover', cost: 17500, summary: 'L5 MAX · Total $31,200 · Boss 85 DMG (0.15s, RNG 26, Heavy) · Promotes ALL 3 slots to Syndicate Elite in-place!' },
 ];
 
-export const CONTRACTOR_BOTTOM_UPGRADES: UpgradeInfo[] = [];
+export const HIDEOUT_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
-export interface ContractorStats {
+export interface HideoutSlotDef {
+  id: 'thug' | 'gunman' | 'heavy';
+  label: string;
+  unitType: UnitType;
+  altUnitType?: UnitType;
+  altLabel?: string;
+  interval: number;
+  maxAlive: number;
+  accent: 'rose' | 'amber' | 'violet';
+  traits: string;
+}
+
+export function getHideoutSlots(topTier: number): HideoutSlotDef[] {
+  const lvl = Math.min(5, Math.max(1, topTier + 1));
+  const slots: HideoutSlotDef[] = [
+    {
+      id: 'thug',
+      label: lvl >= 5 ? 'Veteran Street Thug' : 'Street Thug',
+      unitType: lvl >= 5 ? 'hideout_vet_thug' : 'hideout_thug',
+      interval: lvl >= 5 ? 8.5 : 10,
+      maxAlive: 5,
+      accent: 'rose',
+      traits: lvl >= 3 ? 'Melee · Hidden' : 'Crowbar Melee',
+    },
+  ];
+  if (lvl >= 2) {
+    slots.push({
+      id: 'gunman',
+      label: lvl >= 5 ? 'Syndicate Gunman' : 'Gang Gunman',
+      unitType: lvl >= 5 ? 'hideout_syn_gunman' : 'hideout_gunman',
+      interval: lvl >= 5 ? 12 : 14,
+      maxAlive: 4,
+      accent: 'amber',
+      traits: lvl >= 5 ? '3-Burst · Hidden' : lvl >= 3 ? '2-Burst · Hidden' : '2-Burst SMG',
+    });
+  }
+  if (lvl >= 4) {
+    slots.push({
+      id: 'heavy',
+      label: lvl >= 5 ? 'Boss Enforcer / Super Car' : 'Enforcer / Interceptor',
+      unitType: lvl >= 5 ? 'hideout_boss_enforcer' : 'hideout_enforcer',
+      altUnitType: lvl >= 5 ? 'hideout_super_interceptor' : 'hideout_interceptor',
+      altLabel: lvl >= 5 ? 'Supercharged Interceptor' : 'Armored Interceptor',
+      interval: lvl >= 5 ? 18 : 22,
+      maxAlive: 2,
+      accent: 'violet',
+      traits: lvl >= 5 ? 'Tommy · 1.2k Ram' : 'Tommy · 650 Ram',
+    });
+  }
+  return slots;
+}
+
+export interface HideoutStats {
   damage: number;
   fireRate: number;
   range: number;
   maxAmmo: number;
   reloadTime: number;
   burstCount: number;
-  // Slot 1: Prisoner (Crowbar Melee) — L1+
-  prisonerCount: number;
-  maxPrisoners: number;
-  prisonerInterval: number;
-  // Slot 2: Crook (Semi-Auto Pistol) — L2+
-  hasCrook: boolean;
-  crookInterval: number;
-  maxCrooks: number;
-  // Slot 3: Enforcer (Heavy SMG) — L4+
-  hasEnforcer: boolean;
-  enforcerInterval: number;
-  maxEnforcers: number;
-  // Legacy aliases kept for compatibility
-  killerCount: number;
-  maxKillers: number;
-  spawnInterval: number;
-  squadHpMult: number;
-  squadDmgMult: number;
   hiddenDetection: boolean;
   flyingDetection: boolean;
+  heavyBullet: boolean;
+  thugHp: number;
+  thugDmg: number;
+  gunmanHp: number;
+  gunmanDmg: number;
+  gunmanBurst: number;
   branchLabel: string;
+  slots: HideoutSlotDef[];
 }
 
-export function getContractorStats(topTier: number, _bottomTier = 0, _laserMastery = false): ContractorStats {
-  const tier = Math.min(5, Math.max(0, topTier));
-  const baseDmg = [8, 12, 18, 26, 38, 54];
-  const baseRates = [1 / 0.21, 1 / 0.19, 1 / 0.17, 1 / 0.15, 1 / 0.135, 1 / 0.12];
-  const ranges = [22.0, 23.5, 25.0, 27.0, 29.0, 31.5];
-  const mags = [16, 18, 20, 24, 28, 36];
-  const reloads = [1.5, 1.45, 1.4, 1.3, 1.2, 1.1];
+export function getHideoutStats(topTier: number): HideoutStats {
+  const tier = Math.min(4, Math.max(0, topTier));
+  const lvl = tier + 1;
+  const dmg = [14, 22, 34, 52, 85][tier];
+  const cd = [0.25, 0.22, 0.2, 0.18, 0.15][tier];
+  const rng = [18, 20, 22, 24, 26][tier];
+  const mags = [24, 28, 32, 36, 45][tier];
+  const reloads = [1.45, 1.4, 1.32, 1.24, 1.12][tier];
   const labels = [
-    'L0 · Auto-9 Contractor',
-    'L1 · Prisoner Detail (Crowbar)',
-    'L2 · Crook Crew (Pistol)',
-    'L3 · Tactical Syndicate',
-    'L4 · Enforcer Detail (Heavy SMG)',
-    'L5 · Syndicate Overlord',
+    'L1 · Street Safehouse',
+    'L2 · Corner Shooters',
+    'L3 · Hollow-Points (+Hidden)',
+    'L4 · Heavy Syndicate',
+    'L5 · Syndicate Takeover',
   ];
-  const hasPrisoner = tier >= 1;
-  const hasCrook = tier >= 2;
-  const hasEnforcer = tier >= 4;
   return {
-    damage: baseDmg[tier],
-    fireRate: baseRates[tier],
-    range: ranges[tier],
-    maxAmmo: mags[tier],
-    reloadTime: reloads[tier],
+    damage: dmg,
+    fireRate: 1 / cd,
+    range: rng,
+    maxAmmo: mags,
+    reloadTime: reloads,
     burstCount: 1,
-    prisonerCount: hasPrisoner ? 1 : 0,
-    maxPrisoners: hasPrisoner ? 5 : 0,
-    prisonerInterval: 10,
-    hasCrook,
-    crookInterval: 14,
-    maxCrooks: hasCrook ? 4 : 0,
-    hasEnforcer,
-    enforcerInterval: 20,
-    maxEnforcers: hasEnforcer ? 2 : 0,
-    killerCount: hasCrook ? 1 : 0,
-    maxKillers: (hasCrook ? 4 : 0) + (hasEnforcer ? 2 : 0),
-    spawnInterval: 10,
-    squadHpMult: tier >= 5 ? 1.5 : tier >= 3 ? 1.3 : 1.0,
-    squadDmgMult: tier >= 5 ? 1.4 : 1.0,
-    hiddenDetection: tier >= 3,
-    flyingDetection: tier >= 4,
+    hiddenDetection: lvl >= 3,
+    flyingDetection: false,
+    heavyBullet: lvl >= 5,
+    thugHp: lvl >= 5 ? 260 : lvl >= 3 ? 150 : 85,
+    thugDmg: lvl >= 5 ? 85 : lvl >= 3 ? 48 : 28,
+    gunmanHp: lvl >= 5 ? 340 : lvl >= 3 ? 190 : 110,
+    gunmanDmg: lvl >= 5 ? 46 : lvl >= 3 ? 28 : 16,
+    gunmanBurst: lvl >= 5 ? 3 : 2,
     branchLabel: labels[tier],
+    slots: getHideoutSlots(tier),
   };
 }
 
@@ -5824,47 +5769,47 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
   },
   assault_droid: {
     type: 'assault_droid',
-    hp: 360,
+    hp: 150,
     speed: 2.55,
-    range: 14.5,
-    damage: 24,
-    burstCount: 3,
-    burstDelay: 0.09,
-    cooldown: 0.62,
-    maxAmmo: 24,
-    reloadTime: 1.4,
+    range: 20,
+    damage: 60,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.6,
+    maxAmmo: 0,
+    reloadTime: 0,
     hiddenDetection: false,
     flyingDetection: false,
     scale: 1.04,
   },
   rocket_bot: {
     type: 'rocket_bot',
-    hp: 760,
+    hp: 400,
     speed: 2.05,
-    range: 18.5,
-    damage: 135,
-    burstCount: 2,
-    burstDelay: 0.24,
-    cooldown: 1.75,
-    maxAmmo: 4,
-    reloadTime: 2.6,
+    range: 23,
+    damage: 140,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 1.2,
+    maxAmmo: 0,
+    reloadTime: 0,
     hiddenDetection: false,
     flyingDetection: true,
     damageKind: 'rocket',
-    rocketSplash: 2.2,
+    rocketSplash: 2.8,
     scale: 1.18,
   },
   railshot_commando: {
     type: 'railshot_commando',
-    hp: 1050,
+    hp: 150,
     speed: 2.35,
-    range: 25.0,
-    damage: 420,
+    range: 70,
+    damage: 800,
     burstCount: 1,
     burstDelay: 0,
-    cooldown: 2.1,
-    maxAmmo: 4,
-    reloadTime: 2.4,
+    cooldown: 5.0,
+    maxAmmo: 0,
+    reloadTime: 0,
     hiddenDetection: true,
     flyingDetection: true,
     damageKind: 'laser',
@@ -5872,46 +5817,591 @@ export const UNIT_STATS: Record<UnitType, UnitStats> = {
   },
   chainwalker: {
     type: 'chainwalker',
-    hp: 3800,
+    hp: 1250,
     speed: 1.55,
-    range: 21.0,
-    damage: 46,
-    burstCount: 4,
-    burstDelay: 0.06,
-    cooldown: 0.26,
-    maxAmmo: 80,
-    reloadTime: 2.6,
-    hiddenDetection: true,
-    flyingDetection: true,
+    range: 28,
+    damage: 40,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.1,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: false,
+    flyingDetection: false,
     collisionResistDivisor: 32,
     scale: 1.48,
   },
   destroyer_x: {
     type: 'destroyer_x',
-    hp: 9500,
+    hp: 25000,
     speed: 1.32,
-    range: 27.5,
-    damage: 240,
-    burstCount: 3,
-    burstDelay: 0.14,
-    cooldown: 0.52,
-    maxAmmo: 60,
-    reloadTime: 2.9,
+    range: 11,
+    damage: 3000,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 2.0,
+    maxAmmo: 0,
+    reloadTime: 0,
     hiddenDetection: true,
     flyingDetection: true,
-    damageKind: 'laser',
-    rocketSplash: 2.4,
+    damageKind: 'rocket',
+    rocketSplash: 4.0,
     collisionResistDivisor: 48,
     scale: 1.75,
   },
+  // ---------- VANGUARD ASSAULT SQUAD (11 exact unit variants) ----------
+  vas_enforcer: {
+    type: 'vas_enforcer',
+    hp: 65,
+    speed: 3.15,
+    range: 20,
+    damage: 1,
+    burstCount: 3,
+    burstDelay: 0.08,
+    cooldown: 1.0,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: false,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    scale: 1.0,
+  },
+  vas_ranger: {
+    type: 'vas_ranger',
+    hp: 95,
+    speed: 2.85,
+    range: 45,
+    damage: 36,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 1.1,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    scale: 1.04,
+  },
+  vas_stryker: {
+    type: 'vas_stryker',
+    hp: 850,
+    speed: 2.65,
+    range: 35,
+    damage: 12,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.2,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: false,
+    flyingDetection: false,
+    isTank: true,
+    collisionResistDivisor: 36,
+    damageKind: 'bullet',
+    scale: 1.05,
+  },
+  vas_jet_trooper: {
+    type: 'vas_jet_trooper',
+    hp: 95,
+    speed: 3.85,
+    range: 40,
+    damage: 23,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.1,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    isFlying: true,
+    stopToFire: false,
+    damageKind: 'bullet',
+    scale: 1.04,
+  },
+  vas_elite_enforcer: {
+    type: 'vas_elite_enforcer',
+    hp: 300,
+    speed: 3.3,
+    range: 30,
+    damage: 67,
+    burstCount: 5,
+    burstDelay: 0.085,
+    cooldown: 1.0,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    scale: 1.08,
+  },
+  vas_deadshot: {
+    type: 'vas_deadshot',
+    hp: 600,
+    speed: 2.95,
+    range: 50,
+    damage: 186,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.9,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    damageKind: 'bullet',
+    scale: 1.08,
+  },
+  vas_minigun_stryker: {
+    type: 'vas_minigun_stryker',
+    hp: 3000,
+    speed: 2.55,
+    range: 35,
+    damage: 30,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.1,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    isTank: true,
+    collisionResistDivisor: 48,
+    damageKind: 'bullet',
+    scale: 1.12,
+  },
+  vas_elite_jet_trooper: {
+    type: 'vas_elite_jet_trooper',
+    hp: 670,
+    speed: 3.9,
+    range: 40,
+    damage: 40,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.1,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    isFlying: true,
+    stopToFire: true,
+    damageKind: 'laser',
+    scale: 1.1,
+  },
+  vas_juggernaut: {
+    type: 'vas_juggernaut',
+    hp: 2500,
+    speed: 1.65,
+    range: 40,
+    damage: 90,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.08,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    collisionResistDivisor: 42,
+    damageKind: 'bullet',
+    scale: 1.32,
+  },
+  vas_arsonist: {
+    type: 'vas_arsonist',
+    hp: 3000,
+    speed: 2.15,
+    range: 11,
+    damage: 400,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.1,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'laser',
+    burnDps: 85,
+    burnDuration: 3.5,
+    collisionResistDivisor: 40,
+    scale: 1.24,
+  },
+  vas_javelin: {
+    type: 'vas_javelin',
+    hp: 2000,
+    speed: 1.9,
+    range: 42,
+    damage: 480,
+    burstCount: 4,
+    burstDelay: 0.16,
+    cooldown: 1.0,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    damageKind: 'rocket',
+    rocketSplash: 3.6,
+    collisionResistDivisor: 36,
+    scale: 1.2,
+  },
+  // ---------- VANGUARD STRIKE TEAM (12 Dedicated Unit Variants) ----------
+  vst_assaulter: {
+    type: 'vst_assaulter',
+    hp: 20,
+    speed: 3.25,
+    range: 16,
+    damage: 8,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.6,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: false,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    scale: 1.0,
+  },
+  vst_breacher: {
+    type: 'vst_breacher',
+    hp: 75,
+    speed: 2.75,
+    range: 25,
+    damage: 6,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.2,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    collisionResistDivisor: 14,
+    scale: 1.06,
+  },
+  vst_marksman: {
+    type: 'vst_marksman',
+    hp: 75,
+    speed: 2.85,
+    range: 45,
+    damage: 36,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 1.1,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    scale: 1.02,
+  },
+  vst_ram_truck: {
+    type: 'vst_ram_truck',
+    hp: 675,
+    speed: 4.3,
+    range: 0,
+    damage: 0,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 99,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: false,
+    flyingDetection: false,
+    collisionResistDivisor: 1,
+    scale: 1.18,
+  },
+  vst_abrams_mbt: {
+    type: 'vst_abrams_mbt',
+    hp: 7500,
+    speed: 1.75,
+    range: 40,
+    damage: 1000,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 2.5,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: false,
+    flyingDetection: false,
+    isTank: true,
+    rocketSplash: 4.4,
+    coaxDamage: 28,
+    coaxCooldown: 0.3,
+    collisionResistDivisor: 45,
+    scale: 1.2,
+  },
+  vst_goliath_mk1: {
+    type: 'vst_goliath_mk1',
+    hp: 15000,
+    speed: 1.55,
+    range: 35,
+    damage: 67,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.06,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    damageKind: 'bullet',
+    rocketDamage: 240,
+    rocketSplash: 4.0,
+    rocketChance: 0.25,
+    collisionResistDivisor: 55,
+    scale: 1.38,
+  },
+  vst_ghost: {
+    type: 'vst_ghost',
+    hp: 3000,
+    speed: 3.1,
+    range: 22,
+    damage: 33,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.3,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    damageKind: 'bullet',
+    rocketDamage: 95,
+    rocketSplash: 2.8,
+    rocketChance: 0.14,
+    collisionResistDivisor: 30,
+    scale: 1.08,
+  },
+  vst_murker_breacher: {
+    type: 'vst_murker_breacher',
+    hp: 3000,
+    speed: 2.75,
+    range: 30,
+    damage: 29,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.125,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    damageKind: 'bullet',
+    collisionResistDivisor: 36,
+    scale: 1.12,
+  },
+  vst_silencer_sniper: {
+    type: 'vst_silencer_sniper',
+    hp: 3000,
+    speed: 2.8,
+    range: 50,
+    damage: 450,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 1.4,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    damageKind: 'bullet',
+    collisionResistDivisor: 28,
+    scale: 1.08,
+  },
+  vst_shredder_guntruck: {
+    type: 'vst_shredder_guntruck',
+    hp: 5000,
+    speed: 2.65,
+    range: 35,
+    damage: 60,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.1,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    isTank: true,
+    damageKind: 'bullet',
+    collisionResistDivisor: 38,
+    scale: 1.18,
+  },
+  vst_sepv3_mbt: {
+    type: 'vst_sepv3_mbt',
+    hp: 27500,
+    speed: 1.65,
+    range: 50,
+    damage: 4000,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 2.5,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    isTank: true,
+    rocketSplash: 5.0,
+    coaxDamage: 65,
+    coaxCooldown: 0.2,
+    collisionResistDivisor: 60,
+    scale: 1.28,
+  },
+  vst_goliath_mk2: {
+    type: 'vst_goliath_mk2',
+    hp: 45000,
+    speed: 1.5,
+    range: 40,
+    damage: 106,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.06,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: true,
+    damageKind: 'bullet',
+    rocketDamage: 480,
+    rocketSplash: 4.8,
+    rocketChance: 0.28,
+    collisionResistDivisor: 75,
+    scale: 1.5,
+  },
+  hideout_thug: {
+    type: 'hideout_thug',
+    hp: 85,
+    speed: 3.7,
+    range: 2.3,
+    damage: 28,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.8,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: false,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    scale: 1.0,
+  },
+  hideout_gunman: {
+    type: 'hideout_gunman',
+    hp: 110,
+    speed: 3.1,
+    range: 20,
+    damage: 16,
+    burstCount: 2,
+    burstDelay: 0.08,
+    cooldown: 0.7,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: false,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    scale: 1.02,
+  },
+  hideout_enforcer: {
+    type: 'hideout_enforcer',
+    hp: 420,
+    speed: 2.65,
+    range: 24,
+    damage: 24,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.12,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    collisionResistDivisor: 4,
+    scale: 1.08,
+  },
+  hideout_interceptor: {
+    type: 'hideout_interceptor',
+    hp: 1650,
+    speed: 4.5,
+    range: 22,
+    damage: 35,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.2,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    collisionResistDivisor: 22,
+    rocketDamage: 650, // Ramming collision impact damage
+    scale: 1.15,
+  },
+  hideout_vet_thug: {
+    type: 'hideout_vet_thug',
+    hp: 260,
+    speed: 4.0,
+    range: 2.4,
+    damage: 85,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.8,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    collisionResistDivisor: 3,
+    scale: 1.06,
+  },
+  hideout_syn_gunman: {
+    type: 'hideout_syn_gunman',
+    hp: 340,
+    speed: 3.35,
+    range: 20,
+    damage: 46,
+    burstCount: 3,
+    burstDelay: 0.075,
+    cooldown: 0.7,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    collisionResistDivisor: 4,
+    scale: 1.06,
+  },
+  hideout_boss_enforcer: {
+    type: 'hideout_boss_enforcer',
+    hp: 780,
+    speed: 2.75,
+    range: 24,
+    damage: 40,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.1,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    collisionResistDivisor: 6,
+    scale: 1.14,
+  },
+  hideout_super_interceptor: {
+    type: 'hideout_super_interceptor',
+    hp: 3200,
+    speed: 5.0,
+    range: 22,
+    damage: 60,
+    burstCount: 1,
+    burstDelay: 0,
+    cooldown: 0.15,
+    maxAmmo: 0,
+    reloadTime: 0,
+    hiddenDetection: true,
+    flyingDetection: false,
+    damageKind: 'bullet',
+    collisionResistDivisor: 35,
+    rocketDamage: 1200, // Supercharged ramming collision impact damage
+    scale: 1.22,
+  },
 };
 
-// ---------- DROID STATION (5-Level Linear Late-Game Robotics Spawner · Limit 1 · Base $4,250) ----------
+// ---------- DROID STATION (5-Level Linear Late-Game Robotics Spawner · Limit 1 · Base $4,250 · Building DMG: 0 | Hidden: True) ----------
 export const DROID_STATION_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Rocket Bot', cost: 8500, summary: 'L2 · Adds Rocket Bot (40s | Max 2) — splash anti-ground/air salvos' },
-  { name: 'Railshot Commando', cost: 13000, summary: 'L3 · Adds Railshot Commando (65s | Max 2) — Hidden detection rail-laser', grantsHidden: true },
-  { name: 'Chainwalker', cost: 29500, summary: 'L4 · Adds Chainwalker (60s | Max 1) — heavy armored rotary walker' },
-  { name: 'Destroyer X', cost: 75000, summary: 'L5 MAX · Adds Destroyer X (120s | Max 1) — Air + Hidden apex combat droid', grantsHidden: true },
+  { name: 'Rocket Bot', cost: 8500, summary: 'L2 · Total $12,750 · Adds Rocket Bot (40s) — 400 HP · 140 AoE DMG · 1.2s · RNG 23' },
+  { name: 'Railshot Commando', cost: 10000, summary: 'L3 · Total $22,750 · Adds Railshot Commando (90s) — 150 HP · 800 DMG · 5.0s · RNG 70 · Hidden', grantsHidden: true },
+  { name: 'Chainwalker', cost: 22500, summary: 'L4 · Total $45,250 · Adds Chainwalker (60s) — 1,250 HP · 40 DMG · 0.1s · RNG 28' },
+  { name: 'Destroyer X', cost: 150000, summary: 'L5 MAX · Total $195,250 · Adds Destroyer X (120s) — 25,000 HP · 3,000 AoE DMG · 2.0s · RNG 11 · Hidden + Flying', grantsHidden: true },
 ];
 export const DROID_STATION_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
@@ -5928,19 +6418,19 @@ export interface DroidStationSlotDef {
 export function getDroidStationSlots(topTier: number): DroidStationSlotDef[] {
   const lvl = Math.min(5, Math.max(1, topTier + 1));
   const slots: DroidStationSlotDef[] = [
-    { id: 'ds_assault', label: 'Assault Droid', unitType: 'assault_droid', interval: 30, maxAlive: 3, accent: 'sky', traits: 'Burst Rifle' },
+    { id: 'ds_assault', label: 'Droid', unitType: 'assault_droid', interval: 30, maxAlive: 3, accent: 'sky', traits: 'Hand-Cannon' },
   ];
   if (lvl >= 2) {
-    slots.push({ id: 'ds_rocket', label: 'Rocket Bot', unitType: 'rocket_bot', interval: 40, maxAlive: 2, accent: 'amber', traits: 'Rockets · Air' });
+    slots.push({ id: 'ds_rocket', label: 'Rocket Bot', unitType: 'rocket_bot', interval: 40, maxAlive: 2, accent: 'amber', traits: 'AoE Rockets · Air' });
   }
   if (lvl >= 3) {
-    slots.push({ id: 'ds_rail', label: 'Railshot Commando', unitType: 'railshot_commando', interval: 65, maxAlive: 2, accent: 'emerald', traits: 'Hidden · Rail' });
+    slots.push({ id: 'ds_rail', label: 'Railshot Commando', unitType: 'railshot_commando', interval: 90, maxAlive: 2, accent: 'emerald', traits: 'Hidden · Rail' });
   }
   if (lvl >= 4) {
-    slots.push({ id: 'ds_chain', label: 'Chainwalker', unitType: 'chainwalker', interval: 60, maxAlive: 1, accent: 'rose', traits: 'Heavy Armor' });
+    slots.push({ id: 'ds_chain', label: 'Chainwalker', unitType: 'chainwalker', interval: 60, maxAlive: 1, accent: 'rose', traits: 'Twin Rotary' });
   }
   if (lvl >= 5) {
-    slots.push({ id: 'ds_destroyer', label: 'Destroyer X', unitType: 'destroyer_x', interval: 120, maxAlive: 1, accent: 'violet', traits: 'Air + Hidden' });
+    slots.push({ id: 'ds_destroyer', label: 'Destroyer X', unitType: 'destroyer_x', interval: 120, maxAlive: 1, accent: 'violet', traits: 'AoE · Air + Hidden' });
   }
   return slots;
 }

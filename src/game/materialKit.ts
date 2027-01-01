@@ -605,6 +605,73 @@ export function applyTowerCelOutlines(
   }
 }
 
+/**
+ * Adds cel-shaded charcoal (#1e1b18) inverted-hull outlines per articulated pivot
+ * (torso, head, arms, legs, weapon, recoil sleeve, etc.) so outlines move strictly
+ * with their owning limb/weapon and never freeze as floating silhouettes.
+ */
+export function applyArticulatedRigCelOutlines(
+  root: THREE.Group,
+  pivots: THREE.Object3D[],
+  excluded: THREE.Object3D[] = [],
+  outlineWidth = OUTLINE_WIDTH,
+  outlineColor = OUTLINE_COLOR
+): void {
+  if (root.userData?.celOutlinesApplied) return;
+  root.userData.celOutlinesApplied = true;
+
+  root.updateMatrixWorld(true);
+  const pivotSet = new Set<THREE.Object3D>(pivots);
+  const excludedSet = new Set<THREE.Object3D>(excluded);
+  const sizeVec = new THREE.Vector3();
+  const scaleVec = new THREE.Vector3();
+  const tmpPos = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+
+  for (const pivot of pivots) {
+    const meshes: THREE.Mesh[] = [];
+    const visit = (node: THREE.Object3D) => {
+      if (node !== pivot && (pivotSet.has(node) || excludedSet.has(node))) return;
+      if (excludedSet.has(node)) return;
+      if ('isMesh' in node && (node as THREE.Mesh).isMesh) {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.userData?.isOutlineHull && !mesh.userData?.skipOutline && !mesh.userData?.ignoreGroundBounds && mesh.visible) {
+          const name = (mesh.name || '').toLowerCase();
+          if (!name.includes('muzzle') && !name.includes('flash') && !name.includes('ring') && !name.includes('beam') && !name.includes('glass')) {
+            const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+            if (mat && !(mat.transparent && (mat.opacity ?? 1) < 0.92)) {
+              const emissiveInt = (mat as THREE.MeshStandardMaterial).emissiveIntensity ?? 0;
+              if (emissiveInt < 1.1) {
+                const geo = mesh.geometry;
+                if (geo && geo.attributes.position && geo.attributes.normal) {
+                  if (!geo.boundingBox) geo.computeBoundingBox();
+                  if (geo.boundingBox) {
+                    geo.boundingBox.getSize(sizeVec);
+                    mesh.matrixWorld.decompose(tmpPos, tmpQuat, scaleVec);
+                    const maxDim = Math.max(
+                      sizeVec.x * Math.abs(scaleVec.x),
+                      sizeVec.y * Math.abs(scaleVec.y),
+                      sizeVec.z * Math.abs(scaleVec.z)
+                    );
+                    if (maxDim >= OUTLINE_MIN_SIZE) meshes.push(mesh);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      for (let i = 0; i < node.children.length; i++) {
+        visit(node.children[i]);
+      }
+    };
+    visit(pivot);
+    if (meshes.length > 0 && pivot instanceof THREE.Group) {
+      mergeGroupMeshOutlines(pivot, meshes, outlineWidth, outlineColor);
+    }
+  }
+}
+
 /** Pre-built PBR preset lookup for Vanguard TD's grounded military-realism palette. */
 const PBR_PRESET_DEFS: Record<PbrPresetName, PbrMaterialOptions> = {
   // Structural gunmetal frames (high metalness, mid-low roughness for clean edge reads)

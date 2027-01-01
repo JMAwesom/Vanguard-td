@@ -48,6 +48,14 @@ export interface BuiltMap {
   isLandPlaceable: (x: number, z: number, footprint: number) => boolean;
   isWaterPlaceable: (x: number, z: number, footprint: number) => boolean;
   isCliffPlaceable: (x: number, z: number, footprint: number, extraMargin?: number) => { ok: boolean; y: number };
+  getCliffTopY: (x: number, z: number, footprint?: number) => number | null;
+  resolveCircleMove: (
+    x: number,
+    z: number,
+    radius: number,
+    out: THREE.Vector2,
+    extraObstacles?: readonly { x: number; z: number; halfW: number; halfD: number }[]
+  ) => void;
   getWaterStationPoint: (nearX: number, nearZ: number, footprint?: number, avoid?: Vec2[], avoidRadius?: number) => Vec2 | null;
   getWaterPatrolPoints: (station: Vec2, footprint?: number) => [Vec2, Vec2];
   setCliffHighlightsVisible: (visible: boolean) => void;
@@ -1690,14 +1698,163 @@ export function buildMap(
 
   const isCliffPlaceable = (x: number, z: number, towerRadius: number, extraMargin = 0): { ok: boolean; y: number } => {
     for (const cz of cliffZones) {
+      let lx = x - cz.x;
+      let lz = z - cz.z;
+      if (cz.rotationY) {
+        const c = Math.cos(-cz.rotationY);
+        const s = Math.sin(-cz.rotationY);
+        const rx = lx * c - lz * s;
+        const rz = lx * s + lz * c;
+        lx = rx;
+        lz = rz;
+      }
       const margin = towerRadius + extraMargin;
       const halfW = cz.width * 0.5 - margin;
       const halfD = cz.depth * 0.5 - margin;
-      if (halfW >= 0 && halfD >= 0 && Math.abs(x - cz.x) <= halfW && Math.abs(z - cz.z) <= halfD) {
+      if (halfW >= 0 && halfD >= 0 && Math.abs(lx) <= halfW && Math.abs(lz) <= halfD) {
         return { ok: true, y: cz.height };
       }
     }
     return { ok: false, y: 0 };
+  };
+
+  const getCliffTopY = (x: number, z: number, footprint = 0): number | null => {
+    const res = isCliffPlaceable(x, z, footprint);
+    return res.ok ? res.y : null;
+  };
+
+  // Pre-allocated scratch helpers for zero-allocation 2D circle-vs-AABB/river sliding
+  const pushOutBox = (
+    cx: number,
+    cz: number,
+    radius: number,
+    bx: number,
+    bz: number,
+    halfW: number,
+    halfD: number,
+    rotY: number | undefined,
+    out: THREE.Vector2
+  ): void => {
+    let lx = cx - bx;
+    let lz = cz - bz;
+    let cosR = 1;
+    let sinR = 0;
+    if (rotY) {
+      cosR = Math.cos(-rotY);
+      sinR = Math.sin(-rotY);
+      const rx = lx * cosR - lz * sinR;
+      const rz = lx * sinR + lz * cosR;
+      lx = rx;
+      lz = rz;
+    }
+    const clampedX = Math.max(-halfW, Math.min(halfW, lx));
+    const clampedZ = Math.max(-halfD, Math.min(halfD, lz));
+    let dx = lx - clampedX;
+    let dz = lz - clampedZ;
+    const distSq = dx * dx + dz * dz;
+    if (distSq >= radius * radius) {
+      out.set(cx, cz);
+      return;
+    }
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      const push = radius - dist;
+      dx = (dx / dist) * push;
+      dz = (dz / dist) * push;
+    } else {
+      // Center is inside AABB — push out along shallowest penetration axis
+      const penX = halfW - Math.abs(lx);
+      const penZ = halfD - Math.abs(lz);
+      if (penX < penZ) {
+        dx = (lx >= 0 ? 1 : -1) * (penX + radius);
+        dz = 0;
+      } else {
+        dx = 0;
+        dz = (lz >= 0 ? 1 : -1) * (penZ + radius);
+      }
+    }
+    if (rotY) {
+      const wx = dx * cosR + dz * sinR;
+      const wz = -dx * sinR + dz * cosR;
+      out.set(cx + wx, cz + wz);
+    } else {
+      out.set(cx + dx, cz + dz);
+    }
+  };
+
+  const resolveCircleMove = (
+    x: number,
+    z: number,
+    radius: number,
+    out: THREE.Vector2,
+    extraObstacles?: readonly { x: number; z: number; halfW: number; halfD: number }[]
+  ): void => {
+    const b = def.bounds;
+    let px = Math.max(b.minX + radius, Math.min(b.maxX - radius, x));
+    let pz = Math.max(b.minZ + radius, Math.min(b.maxZ - radius, z));
+    out.set(px, pz);
+
+    // 2 relaxation passes for smooth corner sliding along cliffs, props, water, and perimeter
+    for (let iter = 0; iter < 2; iter++) {
+      // Cliffs (use exact outer rock/bunker plinth bounds)
+      for (let i = 0; i < cliffZones.length; i++) {
+        const cz = cliffZones[i];
+        const pad = cz.shape === 'rock' || cz.shape === 'mesa' ? 0.45 : 0.16;
+        pushOutBox(px, pz, radius, cz.x, cz.z, cz.width * 0.5 + pad, cz.depth * 0.5 + pad, cz.rotationY, out);
+        px = out.x;
+        pz = out.y;
+      }
+      // Optional non-walkable structure obstacles (buildings, static bases)
+      if (extraObstacles) {
+        for (let i = 0; i < extraObstacles.length; i++) {
+          const ob = extraObstacles[i];
+          pushOutBox(px, pz, radius, ob.x, ob.z, ob.halfW, ob.halfD, 0, out);
+          px = out.x;
+          pz = out.y;
+        }
+      }
+      // Water channel sliding (keep road bridges walkable)
+      if (def.hasWater && def.riverHalfWidth && def.riverPoints && def.riverPoints.length >= 2) {
+        const onBridge = getDistanceToRoad(px, pz) < def.roadHalfWidth + 0.35;
+        if (!onBridge) {
+          const pts = def.riverPoints;
+          const keepDist = def.riverHalfWidth + radius * 0.55;
+          let bestD = Infinity;
+          let bestCx = px;
+          let bestCz = pz;
+          for (let i = 0; i < pts.length - 1; i++) {
+            const a = pts[i];
+            const bb = pts[i + 1];
+            const vx = bb.x - a.x;
+            const vz = bb.z - a.z;
+            const lenSq = vx * vx + vz * vz;
+            const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((px - a.x) * vx + (pz - a.z) * vz) / lenSq)) : 0;
+            const sx = a.x + t * vx;
+            const sz = a.z + t * vz;
+            const d = Math.hypot(px - sx, pz - sz);
+            if (d < bestD) {
+              bestD = d;
+              bestCx = sx;
+              bestCz = sz;
+            }
+          }
+          if (bestD < keepDist) {
+            if (bestD > 1e-4) {
+              const nx = (px - bestCx) / bestD;
+              const nz = (pz - bestCz) / bestD;
+              px = bestCx + nx * keepDist;
+              pz = bestCz + nz * keepDist;
+            } else {
+              pz += keepDist;
+            }
+          }
+        }
+      }
+      // Re-clamp to playable perimeter barriers
+      px = Math.max(b.minX + radius, Math.min(b.maxX - radius, px));
+      pz = Math.max(b.minZ + radius, Math.min(b.maxZ - radius, pz));
+    }
+    out.set(px, pz);
   };
 
   const setCliffHighlightsVisible = (visible: boolean) => {
@@ -1809,6 +1966,8 @@ export function buildMap(
     isLandPlaceable,
     isWaterPlaceable,
     isCliffPlaceable,
+    getCliffTopY,
+    resolveCircleMove,
     getWaterStationPoint,
     getWaterPatrolPoints,
     setCliffHighlightsVisible,

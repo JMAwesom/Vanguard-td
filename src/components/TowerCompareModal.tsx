@@ -9,12 +9,10 @@ import {
   ARBALIST_TOP_UPGRADES,
   ASSASSIN_BOTTOM_UPGRADES,
   ASSASSIN_TOP_UPGRADES,
-  BARRACKS_BOTTOM_UPGRADES,
-  BARRACKS_TOP_UPGRADES,
   COBALT_9_BOTTOM_UPGRADES,
   COBALT_9_TOP_UPGRADES,
-  CONTRACTOR_BOTTOM_UPGRADES,
-  CONTRACTOR_TOP_UPGRADES,
+  HIDEOUT_BOTTOM_UPGRADES,
+  HIDEOUT_TOP_UPGRADES,
   ENGINEER_BOTTOM_UPGRADES,
   ENGINEER_TOP_UPGRADES,
   FIRST_RESPONDERS_BOTTOM_UPGRADES,
@@ -37,8 +35,8 @@ import {
   MELTDOWN_TOP_UPGRADES,
   MORTAR_BOTTOM_UPGRADES,
   MORTAR_TOP_UPGRADES,
-  PMC_BASE_BOTTOM_UPGRADES,
-  PMC_BASE_TOP_UPGRADES,
+  VANGUARD_ASSAULT_SQUAD_BOTTOM_UPGRADES,
+  VANGUARD_ASSAULT_SQUAD_TOP_UPGRADES,
   RANGER_BOTTOM_UPGRADES,
   RANGER_TOP_UPGRADES,
   RECON_SNIPER_BOTTOM_UPGRADES,
@@ -53,6 +51,7 @@ import {
   STRIKE_TEAM_TOP_UPGRADES,
   DROID_STATION_BOTTOM_UPGRADES,
   DROID_STATION_TOP_UPGRADES,
+  getDroidStationSlots,
   SUPPLY_LINE_BOTTOM_UPGRADES,
   SUPPLY_LINE_TOP_UPGRADES,
   SUPPLY_TRUCK_BOTTOM_UPGRADES,
@@ -68,9 +67,9 @@ import {
   getShotgunnerStats,
   getArbalistStats,
   getAssassinStats,
-  getBarracksConfig,
   getCobalt9Stats,
-  getContractorStats,
+  getHideoutSlots,
+  getHideoutStats,
   getEngineerStats,
   getFirstRespondersStats,
   getGunboatStats,
@@ -89,10 +88,11 @@ import {
   SCOUT_TOP_UPGRADES,
   getScoutStats,
   getMortarStats,
-  getPMCBaseConfig,
+  getVanguardAssaultSquadSlots,
   getRangerStats,
   getReconSniperStats,
   getScrapyardStats,
+  getStrikeTeamSlots,
   getStrikeTeamStats,
   getSupplyTruckStats,
   getTowerMaxHp,
@@ -120,12 +120,12 @@ type TierKey =
 const ALL_TOWERS: TowerType[] = [
   'ranger',
   'gunboat',
-  'barracks',
+  'hideout',
   'recon_sniper',
   'engineer',
   'mortar',
   'aa_gunner',
-  'pmc_base',
+  'vanguard_assault_squad',
   'gunslinger',
   'assassin',
   'supply_truck',
@@ -140,7 +140,6 @@ const ALL_TOWERS: TowerType[] = [
   'arbalist',
   'meltdown',
   'harvester',
-  'contractor',
   'sonic_soldier',
   'first_responders',
   'marksman',
@@ -184,8 +183,8 @@ function getUpgradeList(type: TowerType, path: 'top' | 'bottom'): UpgradeInfo[] 
       return path === 'top' ? RANGER_TOP_UPGRADES : RANGER_BOTTOM_UPGRADES;
     case 'gunboat':
       return path === 'top' ? GUNBOAT_TOP_UPGRADES : GUNBOAT_BOTTOM_UPGRADES;
-    case 'barracks':
-      return path === 'top' ? BARRACKS_TOP_UPGRADES : BARRACKS_BOTTOM_UPGRADES;
+    case 'hideout':
+      return path === 'top' ? HIDEOUT_TOP_UPGRADES : HIDEOUT_BOTTOM_UPGRADES;
     case 'recon_sniper':
       return path === 'top' ? RECON_SNIPER_TOP_UPGRADES : RECON_SNIPER_BOTTOM_UPGRADES;
     case 'engineer':
@@ -194,8 +193,8 @@ function getUpgradeList(type: TowerType, path: 'top' | 'bottom'): UpgradeInfo[] 
       return path === 'top' ? MORTAR_TOP_UPGRADES : MORTAR_BOTTOM_UPGRADES;
     case 'aa_gunner':
       return path === 'top' ? AA_GUNNER_TOP_UPGRADES : AA_GUNNER_BOTTOM_UPGRADES;
-    case 'pmc_base':
-      return path === 'top' ? PMC_BASE_TOP_UPGRADES : PMC_BASE_BOTTOM_UPGRADES;
+    case 'vanguard_assault_squad':
+      return path === 'top' ? VANGUARD_ASSAULT_SQUAD_TOP_UPGRADES : VANGUARD_ASSAULT_SQUAD_BOTTOM_UPGRADES;
     case 'gunslinger':
       return path === 'top' ? GUNSLINGER_TOP_UPGRADES : GUNSLINGER_BOTTOM_UPGRADES;
     case 'assassin':
@@ -226,8 +225,6 @@ function getUpgradeList(type: TowerType, path: 'top' | 'bottom'): UpgradeInfo[] 
       return path === 'top' ? MELTDOWN_TOP_UPGRADES : MELTDOWN_BOTTOM_UPGRADES;
     case 'harvester':
       return path === 'top' ? HARVESTER_TOP_UPGRADES : HARVESTER_BOTTOM_UPGRADES;
-    case 'contractor':
-      return path === 'top' ? CONTRACTOR_TOP_UPGRADES : CONTRACTOR_BOTTOM_UPGRADES;
     case 'sonic_soldier':
       return path === 'top' ? SONIC_SOLDIER_TOP_UPGRADES : SONIC_SOLDIER_BOTTOM_UPGRADES;
     case 'first_responders':
@@ -296,16 +293,15 @@ function resolveStats(type: TowerType, key: TierKey, modId?: string): ResolvedTo
     hidden = st.hiddenDetection;
     flying = st.flyingDetection;
     note = st.branchLabel;
-  } else if (type === 'barracks') {
-    const bc = getBarracksConfig(topTier, bottomTier, isT6);
-    const ust = UNIT_STATS[bc.squadUnitType];
-    damage = ust.damage + (isT6 ? 8 : 0);
-    range = ust.range;
-    const cycleSec = Math.max(0.25, ust.cooldown + ust.burstCount * ust.burstDelay);
-    fireRate = (ust.burstCount / cycleSec) * bc.squadCount;
-    hidden = bc.hiddenDetection;
-    flying = true;
-    note = `${bc.squadCount}x ${bc.squadUnitType.replace(/_/g, ' ')} every ${bc.spawnInterval}s`;
+  } else if (type === 'hideout') {
+    const st = getHideoutStats(topTier);
+    const slots = getHideoutSlots(topTier);
+    damage = st.damage;
+    range = st.range;
+    fireRate = st.fireRate;
+    hidden = st.hiddenDetection;
+    flying = st.flyingDetection;
+    note = `Crime Boss Auto-9 · ${slots.map((s) => `${s.label} (${s.interval}s)`).join(' · ')}`;
   } else if (type === 'recon_sniper') {
     const st = getReconSniperStats(topTier, bottomTier, isT6);
     damage = st.damage;
@@ -338,16 +334,24 @@ function resolveStats(type: TowerType, key: TierKey, modId?: string): ResolvedTo
     hidden = st.hiddenDetection;
     flying = st.flyingDetection;
     note = `${st.flyingBonusMult.toFixed(1)}x vs Air${st.radarAuraRadius > 0 ? ' · Radar Aura' : ''}`;
-  } else if (type === 'pmc_base') {
-    const pc = getPMCBaseConfig(topTier, bottomTier, isT6);
-    const ust = UNIT_STATS[pc.squadUnitType];
-    damage = ust.damage + (isT6 ? 10 : 0);
-    range = ust.range;
-    const cycleSec = Math.max(0.25, ust.cooldown + ust.burstCount * ust.burstDelay);
-    fireRate = (ust.burstCount / cycleSec) * pc.squadCount;
-    hidden = pc.hiddenDetection;
-    flying = true;
-    note = `${pc.squadCount}x ${pc.squadUnitType.replace(/_/g, ' ')} every ${pc.spawnInterval}s`;
+  } else if (type === 'vanguard_assault_squad') {
+    const slots = getVanguardAssaultSquadSlots(topTier);
+    damage = 0;
+    range = cfg.range;
+    fireRate = 0;
+    hidden = topTier >= 1;
+    flying = topTier >= 3;
+    const latest = slots[slots.length - 1];
+    note = `${slots.length} unit slots · Latest: ${latest.label} (${latest.interval}s)`;
+  } else if (type === 'droid_station') {
+    const slots = getDroidStationSlots(topTier);
+    damage = 0;
+    range = cfg.range;
+    fireRate = 0;
+    hidden = true;
+    flying = topTier >= 1;
+    const latest = slots[slots.length - 1];
+    note = `${slots.length} unit slots · Latest: ${latest.label} (${latest.interval}s)`;
   } else if (type === 'gunslinger') {
     const st = getGunslingerStats(topTier, bottomTier, isT6);
     damage = st.damage;
@@ -437,17 +441,17 @@ function resolveStats(type: TowerType, key: TierKey, modId?: string): ResolvedTo
       ? 'Tier 6 — Coming Soon'
       : `${st.batchCount}× ${st.unitType.replace(/_/g, ' ')} every ${st.spawnInterval.toFixed(1)}s (max ${st.maxAlive})`;
   } else if (type === 'strike_team') {
+    const slots = getStrikeTeamSlots(topTier);
     const st = getStrikeTeamStats(topTier, bottomTier);
-    const ust = UNIT_STATS[st.squadUnitType];
-    damage = ust.damage;
-    range = ust.range;
-    const cycleSec = Math.max(0.25, ust.cooldown + ust.burstCount * ust.burstDelay);
-    fireRate = (ust.burstCount / cycleSec) * st.squadCount;
+    damage = 0;
+    range = cfg.range;
+    fireRate = 0;
     hidden = st.hiddenDetection;
     flying = st.flyingDetection;
+    const latest = slots[slots.length - 1];
     note = isT6
       ? 'Tier 6 — Coming Soon'
-      : `${st.squadCount}× Squad${st.hasTruck ? ' + Turret Truck' : ''}${st.hasMech ? ' + Mech' : ''} every ${st.spawnInterval.toFixed(1)}s`;
+      : `${slots.length} unit slots · Latest: ${latest.label} (${latest.interval}s)`;
   } else if (type === 'void_miner') {
     const st = getVoidMinerStats(topTier, 0);
     damage = st.damage;
@@ -488,16 +492,6 @@ function resolveStats(type: TowerType, key: TierKey, modId?: string): ResolvedTo
     note = isT6
       ? 'Tier 6 — Coming Soon'
       : `Siphon Laser · +${Math.round((st.buffDmgMult - 1) * 100)}% DMG/Range aura · ${st.weaponCount} weapon(s)`;
-  } else if (type === 'contractor') {
-    const st = getContractorStats(topTier, 0, false);
-    damage = st.damage;
-    range = st.range;
-    fireRate = st.fireRate;
-    hidden = st.hiddenDetection;
-    flying = st.flyingDetection;
-    note = isT6
-      ? 'Tier 6 — Coming Soon'
-      : `Spawns ${st.prisonerCount} Prisoner(s)${st.killerCount > 0 ? ` + ${st.killerCount} Killer(s)` : ''} / ${st.spawnInterval.toFixed(1)}s · M3: 36 DMG Laser Burst`;
   } else if (type === 'sonic_soldier') {
     const st = getSonicSoldierStats(topTier, 0);
     damage = st.damage;

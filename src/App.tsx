@@ -67,6 +67,7 @@ import { getResolvedTowerDef } from './game/towers';
 import { CAMPAIGN_OPERATIONS, CONTRACTS_LEVEL_REQ, FORGE_LEVEL_REQ } from './game/campaign';
 import type { LobbyActivePrompt, LobbyStationId } from './game/commandLobbyScene';
 import { TowerCompareModal } from './components/TowerCompareModal';
+import { InlineSpecializationPicker, type InlinePickerOption } from './components/InlineSpecializationPicker';
 import {
   AudioRadioModal,
   DogTagCard,
@@ -161,7 +162,7 @@ const PROJECT_MIRE_ENEMIES: EnemyType[] = [
 
 const MAP_LIST: MapId[] = ['river_crossing', 'desert_outpost', 'military_base', 'desert_insurgent_base', 'harbor', 'scrapyard_yard'];
 const DIFFICULTY_LIST: DifficultyId[] = ['easy', 'intermediate', 'elite', 'expert'];
-const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'shotgunner', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line'];
+const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'shotgunner', 'gunboat', 'hideout', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'vanguard_assault_squad', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line'];
 const INSURGENT_ENEMIES: EnemyType[] = [
   'infantry',
   'scout',
@@ -296,7 +297,6 @@ export default function App() {
   const [fabNotice, setFabNotice] = useState<string>('');
   const [selectedFab, setSelectedFab] = useState<'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker'>('cobalt_9');
   const [modBayTower, setModBayTower] = useState<ModBayTowerType | null>(null);
-  const [barracksTab, setBarracksTab] = useState<string>('all');
   const [showAudioModal, setShowAudioModal] = useState(false);
   const [openTablet, setOpenTablet] = useState<'drone' | 'jtac' | null>(null);
   const [orbitalTabletTowerId, setOrbitalTabletTowerId] = useState<number | null>(null);
@@ -705,7 +705,7 @@ export default function App() {
     if (type === 'engineer') return <Wrench className="w-4 h-4 text-yellow-400" />;
     if (type === 'mortar') return <Bomb className="w-4 h-4 text-orange-400" />;
     if (type === 'aa_gunner') return <Radar className="w-4 h-4 text-[#b6c9b4]" />;
-    if (type === 'pmc_base') return <Building2 className="w-4 h-4 text-[#d96963]" />;
+    if (type === 'vanguard_assault_squad') return <Building2 className="w-4 h-4 text-emerald-400" />;
     if (type === 'gunslinger') return <Sparkles className="w-4 h-4 text-orange-300" />;
     if (type === 'assassin') return <EyeOff className="w-4 h-4 text-[#d4be94]" />;
     if (type === 'supply_truck') return <Truck className="w-4 h-4 text-[#9ec278]" />;
@@ -720,7 +720,7 @@ export default function App() {
     if (type === 'arbalist') return <Bomb className="w-4 h-4 text-[#f0ad42]" />;
     if (type === 'meltdown') return <Flame className="w-4 h-4 text-orange-400" />;
     if (type === 'harvester') return <Cpu className="w-4 h-4 text-[#b6c9b4]" />;
-    if (type === 'contractor') return <Shield className="w-4 h-4 text-[#d4be94]" />;
+    if (type === 'hideout') return <Shield className="w-4 h-4 text-red-400" />;
     if (type === 'sonic_soldier') return <Waves className="w-4 h-4 text-yellow-300" />;
     if (type === 'first_responders') return <ShieldCheck className="w-4 h-4 text-[#c2ac7c]" />;
     if (type === 'scout') return <Crosshair className="w-4 h-4 text-emerald-300" />;
@@ -3797,8 +3797,8 @@ export default function App() {
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         {[
-                          { label: 'Upgrade (Path A)', key: 'E' },
-                          { label: 'Branch Path B', key: 'R' },
+                          { label: 'Upgrade Tower', key: 'E' },
+                          { label: 'Alt Upgrade Path', key: 'R' },
                           { label: 'Sell Tower', key: 'X' },
                           { label: 'Cycle Target', key: 'Tab' },
                           { label: 'Pause / Resume', key: 'Space' },
@@ -4660,7 +4660,11 @@ export default function App() {
                     </h2>
                     <span className="px-1.5 py-0.5 rounded-[2px] bg-slate-800 border border-slate-600 text-xs font-mono font-bold tabular-nums text-red-400">
                       {sel.isOnePath || sel.branchState === 'linear'
-                        ? `LV ${Math.min(sel.topTier, sel.maxTier ?? 5)} / ${sel.maxTier ?? 5}`
+                        ? sel.type === 'strike_team'
+                          ? `LV ${Math.min(sel.topTier + 1, 6)} / 6`
+                          : sel.type === 'hideout'
+                          ? `LV ${Math.min(sel.topTier + 1, 5)} / 5`
+                          : `LV ${Math.min(sel.topTier, sel.maxTier ?? 5)} / ${sel.maxTier ?? 5}`
                         : sel.branchState
                         ? `LV ${Math.min(Math.max(sel.topTier, sel.bottomTier), 5)} / 5`
                         : `${sel.topTier}-${sel.bottomTier}`}
@@ -4725,7 +4729,11 @@ export default function App() {
                   <div className="upgrade-banner-flash pointer-events-none mb-2 px-2.5 py-1 rounded-[2px] bg-red-950/60 border border-red-500/50 flex items-center justify-between text-[10px] font-mono font-bold text-red-200">
                     <span>
                       {sel.isOnePath || sel.branchState === 'linear'
-                        ? `UPGRADED · LV ${Math.min(sel.topTier, sel.maxTier ?? 5)} / ${sel.maxTier ?? 5}`
+                        ? sel.type === 'strike_team'
+                          ? `UPGRADED · LV ${Math.min(sel.topTier + 1, 6)} / 6`
+                          : sel.type === 'hideout'
+                          ? `UPGRADED · LV ${Math.min(sel.topTier + 1, 5)} / 5`
+                          : `UPGRADED · LV ${Math.min(sel.topTier, sel.maxTier ?? 5)} / ${sel.maxTier ?? 5}`
                         : sel.branchState
                         ? `UPGRADED · LV ${Math.min(Math.max(sel.topTier, sel.bottomTier), 5)} / 5`
                         : `UPGRADED · ${sel.topTier}-${sel.bottomTier}`}
@@ -4734,8 +4742,7 @@ export default function App() {
                   </div>
                 )}
               {/* High-contrast tactical stat cards (hide DAMAGE / FIRE RATE on pure spawner buildings) */}
-              {sel.type === 'barracks' ||
-              sel.type === 'pmc_base' ||
+              {sel.type === 'vanguard_assault_squad' ||
               sel.type === 'strike_team' ||
               sel.type === 'scrapyard' ||
               sel.type === 'droid_station' ||
@@ -5481,11 +5488,10 @@ export default function App() {
               {sel.submerged && (
                 <div className="mb-3 px-2.5 py-1.5 rounded bg-[#23261d]/60 border border-[#9a8458]/60 flex items-center gap-2 text-xs text-[#c2ac7c] font-semibold">
                   <Waves className="w-3.5 h-3.5 text-[#c2ac7c] shrink-0" />
-                  {sel.type === 'barracks' ||
-                  sel.type === 'pmc_base' ||
+                  {sel.type === 'hideout' ||
+                  sel.type === 'vanguard_assault_squad' ||
                   sel.type === 'scrapyard' ||
-                  sel.type === 'strike_team' ||
-                  sel.type === 'contractor'
+                  sel.type === 'strike_team'
                     ? 'Submerged — Spawners Offline'
                     : 'Submerged — Offline (Use Cliffs or Supply Truck Deck)'}
                 </div>
@@ -5621,55 +5627,15 @@ export default function App() {
                 </div>
               )}
 
-              {/* Unified Spawner Unit Slots + Barracks Individual Deployment Timer Tabs */}
+              {/* Unified Spawner Unit Slots (Clean 3-in-a-row EoE grid) */}
               {sel.spawnerSlots && sel.spawnerSlots.length > 0 && (
                 <div className="mb-3 space-y-1.5">
                   <div className="flex items-center justify-between text-[10px] font-mono tracking-wider text-slate-300 uppercase">
-                    <span>{sel.type === 'barracks' ? 'Deployment Timers' : 'Spawner Slots'}</span>
+                    <span>Spawner Slots</span>
                     <span className="text-amber-300">{sel.spawnerSlots.length} Active</span>
                   </div>
-                  {sel.type === 'barracks' && (
-                    <div className="flex flex-wrap gap-1 pb-1">
-                      <button
-                        type="button"
-                        onClick={() => setBarracksTab('all')}
-                        className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-mono font-bold cursor-pointer transition-colors ${
-                          barracksTab === 'all' || !sel.spawnerSlots.some((s) => s.id === barracksTab)
-                            ? 'bg-amber-400 text-slate-950 border-amber-300'
-                            : 'bg-slate-800 text-slate-200 border-slate-600 hover:bg-slate-700'
-                        }`}
-                      >
-                        ALL
-                      </button>
-                      {sel.spawnerSlots.map((slot) => {
-                        const active = barracksTab === slot.id;
-                        return (
-                          <button
-                            key={slot.id}
-                            type="button"
-                            onClick={() => setBarracksTab(slot.id)}
-                            className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-mono font-bold cursor-pointer transition-colors ${
-                              active
-                                ? 'bg-cyan-400 text-slate-950 border-cyan-300'
-                                : 'bg-slate-800 text-slate-200 border-slate-600 hover:bg-slate-700'
-                            }`}
-                          >
-                            {slot.label.split(' ')[0]} · {slot.status === 'capped' ? 'CAP' : `${slot.timer.toFixed(0)}s`}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                   <div className="grid grid-cols-3 gap-1 w-full">
-                    {sel.spawnerSlots
-                      .filter(
-                        (slot) =>
-                          sel.type !== 'barracks' ||
-                          barracksTab === 'all' ||
-                          !sel.spawnerSlots!.some((s) => s.id === barracksTab) ||
-                          slot.id === barracksTab
-                      )
-                      .map((slot) => {
+                    {sel.spawnerSlots.map((slot) => {
                       const pct =
                         slot.status === 'capped'
                           ? 100
@@ -5725,7 +5691,7 @@ export default function App() {
                         </div>
                       );
                     })}
-                    {Array.from({ length: Math.ceil(sel.spawnerSlots.filter((slot) => sel.type !== 'barracks' || barracksTab === 'all' || slot.id === barracksTab).length / 3) * 3 - sel.spawnerSlots.filter((slot) => sel.type !== 'barracks' || barracksTab === 'all' || slot.id === barracksTab).length }).map((_, i) => (
+                    {Array.from({ length: Math.ceil(sel.spawnerSlots.length / 3) * 3 - sel.spawnerSlots.length }).map((_, i) => (
                       <div
                         key={`spawner-empty-${i}`}
                         className="h-6 rounded bg-slate-950/40 border border-slate-800/40"
@@ -5978,13 +5944,13 @@ export default function App() {
                 </div>
               )}
 
-              {/* Contractor Sidearm Readout */}
-              {sel.type === 'contractor' && (
-                <div className="mb-3 p-2.5 rounded-[2px] bg-[#0b1016] border border-[#8a7654]/40 space-y-1.5 text-xs tabular-nums">
+              {/* Hideout Crime Boss Guard Readout */}
+              {sel.type === 'hideout' && (
+                <div className="mb-3 p-2.5 rounded-[2px] bg-[#0b1016] border border-red-500/40 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between">
-                    <span className="text-[#9a927d]">Sidearm</span>
-                    <span className={`font-mono font-semibold ${sel.contractorLaserActive ? 'text-[#b6c9b4]' : 'text-[#dfd8c4]'}`}>
-                      {sel.contractorLaserActive ? 'Machine Laser Pistol (Lv. 5)' : 'Auto-9 Pistol'}
+                    <span className="text-[#9a927d]">Crime Boss Guard</span>
+                    <span className="font-mono font-semibold text-red-300">
+                      {sel.topTier >= 4 ? 'Auto-9 SMG (Heavy Bullet)' : 'Auto-9 SMG'}
                     </span>
                   </div>
                 </div>
@@ -6067,10 +6033,10 @@ export default function App() {
                 </div>
               )}
 
-              {/* (Barracks & PMC Base spawn timers now displayed in unified Spawner Slots above) */}
+              {/* (Spawner timers now displayed in unified Spawner Slots above) */}
 
-              {/* Target Priority Selector (non-spawner towers) */}
-              {sel.type !== 'barracks' && sel.type !== 'pmc_base' && sel.type !== 'scrapyard' && sel.type !== 'strike_team' && sel.type !== 'first_responders' && (
+              {/* Target Priority Selector (non-spawner towers + Hideout Crime Boss) */}
+              {sel.type !== 'vanguard_assault_squad' && sel.type !== 'scrapyard' && sel.type !== 'strike_team' && sel.type !== 'first_responders' && (
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <span className="text-xs text-[#9a927d]">Target</span>
                   <div className="flex items-center bg-[#0b1016] border border-[#343b35] rounded p-0.5">
@@ -6097,10 +6063,11 @@ export default function App() {
                   {sel.isOnePath || sel.branchState === 'linear' ? (
                     <UpgradeButton
                       towerType={sel.type}
-                      label={sel.type === 'barracks' ? 'Barracks Level' : sel.branchState ? 'Upgrade' : 'Upgrade Path'}
+                      label={sel.type === 'hideout' ? 'Hideout Level' : sel.branchState ? 'Upgrade' : 'Upgrade Path'}
                       hotkey="E"
                       tier={sel.topTier}
                       maxTier={sel.maxTier ?? 5}
+                      displayOffset={sel.type === 'strike_team' || sel.type === 'hideout' ? 1 : 0}
                       locked={sel.topLocked}
                       disabledReason={sel.mechAirlifting ? 'AIRLIFT IN PROGRESS' : undefined}
                       upgrade={sel.nextTop}
@@ -6108,71 +6075,122 @@ export default function App() {
                       accent="sky"
                       onBuy={() => engineRef.current?.upgradeTower(sel.id, 'top')}
                     />
-                  ) : (
-                    <>
-                      {/* Level-2 gate: one linear card at 0–1, two choices only at Level 2. */}
-                      {sel.branchState === 'choice' || sel.branchState === 'a' || sel.branchState === 'b' ? (
-                        <>
-                          {sel.branchState !== 'b' && sel.branchState !== 'a' && (
-                            <UpgradeButton
-                              towerType={sel.type}
-                              label="Path A"
-                              hotkey="E / Ctrl+E Max"
-                              tier={sel.topTier}
-                              maxTier={sel.maxTier ?? 5}
-                              locked={sel.topLocked}
-                              upgrade={sel.nextTop}
-                              cash={snap.cash}
-                              accent="amber"
-                              onBuy={() => engineRef.current?.upgradeTower(sel.id, 'top')}
-                            />
-                          )}
-                          {sel.branchState === 'choice' && (
-                            <UpgradeButton
-                              towerType={sel.type}
-                              label="Path B"
-                              hotkey="R / Ctrl+R Max"
-                              tier={sel.bottomTier}
-                              maxTier={sel.maxTier ?? 5}
-                              locked={sel.bottomLocked}
-                              upgrade={sel.nextBottom}
-                              cash={snap.cash}
-                              accent="sky"
-                              onBuy={() => engineRef.current?.upgradeTower(sel.id, 'bottom')}
-                            />
-                          )}
-                          {sel.branchState === 'a' && (
-                            <UpgradeButton
-                              towerType={sel.type}
-                              label="Path A"
-                              hotkey="E / Ctrl+E Max"
-                              tier={sel.topTier}
-                              maxTier={sel.maxTier ?? 5}
-                              locked={sel.topLocked}
-                              upgrade={sel.nextTop}
-                              cash={snap.cash}
-                              accent="amber"
-                              onBuy={() => engineRef.current?.upgradeTower(sel.id, 'top')}
-                            />
-                          )}
-                          {sel.branchState === 'b' && (
-                            <UpgradeButton
-                              towerType={sel.type}
-                              label="Path B"
-                              hotkey="R / Ctrl+R Max"
-                              tier={sel.bottomTier}
-                              maxTier={sel.maxTier ?? 5}
-                              locked={sel.bottomLocked}
-                              upgrade={sel.nextBottom}
-                              cash={snap.cash}
-                              accent="sky"
-                              onBuy={() => engineRef.current?.upgradeTower(sel.id, 'bottom')}
-                            />
-                          )}
-                        </>
-                      ) : null}
-                    </>
-                  )}
+                  ) : sel.branchState === 'choice' ? (
+                    (() => {
+                      const topOpt = sel.nextTop;
+                      const botOpt = sel.nextBottom;
+                      const specLabels: Partial<Record<TowerType, { top: string; bottom: string; topDelta?: string; botDelta?: string }>> = {
+                        ranger: {
+                          top: 'DMR Marksman',
+                          bottom: 'Machine Gunner',
+                          topDelta: '+Range · +Hidden',
+                          botDelta: 'Box-Fed SAW · High ROF',
+                        },
+                        recon_sniper: {
+                          top: 'Contract Killer',
+                          bottom: 'Spotter',
+                          topDelta: 'Suppressed AM + Bipod',
+                          botDelta: 'Reveal Aura · +Acc',
+                        },
+                        aa_gunner: {
+                          top: 'CIWS',
+                          bottom: 'Pure Rocket Barrage',
+                          topDelta: 'Rotary Cannon · Air',
+                          botDelta: 'Quad SAM · Splash',
+                        },
+                      };
+                      const meta = specLabels[sel.type];
+                      const options: InlinePickerOption[] = [];
+                      if (sel.type === 'recon_sniper') {
+                        // Show [Spotter] | [Contract Killer] in requested order
+                        if (botOpt) {
+                          options.push({
+                            id: 'bottom',
+                            label: meta?.bottom ?? botOpt.name,
+                            cost: botOpt.cost,
+                            deltas: meta?.botDelta,
+                            hotkey: 'R',
+                            accent: 'sky',
+                            grantsHidden: botOpt.grantsHidden,
+                            onSelect: () => engineRef.current?.upgradeTower(sel.id, 'bottom'),
+                          });
+                        }
+                        if (topOpt) {
+                          options.push({
+                            id: 'top',
+                            label: meta?.top ?? topOpt.name,
+                            cost: topOpt.cost,
+                            deltas: meta?.topDelta,
+                            hotkey: 'E',
+                            accent: 'amber',
+                            grantsHidden: topOpt.grantsHidden,
+                            onSelect: () => engineRef.current?.upgradeTower(sel.id, 'top'),
+                          });
+                        }
+                      } else {
+                        if (topOpt) {
+                          options.push({
+                            id: 'top',
+                            label: meta?.top ?? topOpt.name,
+                            cost: topOpt.cost,
+                            deltas: meta?.topDelta,
+                            hotkey: 'E',
+                            accent: 'amber',
+                            grantsHidden: topOpt.grantsHidden,
+                            onSelect: () => engineRef.current?.upgradeTower(sel.id, 'top'),
+                          });
+                        }
+                        if (botOpt) {
+                          options.push({
+                            id: 'bottom',
+                            label: meta?.bottom ?? botOpt.name,
+                            cost: botOpt.cost,
+                            deltas: meta?.botDelta,
+                            hotkey: 'R',
+                            accent: 'sky',
+                            grantsHidden: botOpt.grantsHidden,
+                            onSelect: () => engineRef.current?.upgradeTower(sel.id, 'bottom'),
+                          });
+                        }
+                      }
+                      return (
+                        <InlineSpecializationPicker
+                          title="Choose Specialization"
+                          tier={sel.topTier}
+                          maxTier={sel.maxTier ?? 5}
+                          cash={snap.cash}
+                          options={options}
+                          columns={2}
+                        />
+                      );
+                    })()
+                  ) : sel.branchState === 'a' ? (
+                    <UpgradeButton
+                      towerType={sel.type}
+                      label="Upgrade"
+                      hotkey="E"
+                      tier={sel.topTier}
+                      maxTier={sel.maxTier ?? 5}
+                      locked={sel.topLocked}
+                      upgrade={sel.nextTop}
+                      cash={snap.cash}
+                      accent="amber"
+                      onBuy={() => engineRef.current?.upgradeTower(sel.id, 'top')}
+                    />
+                  ) : sel.branchState === 'b' ? (
+                    <UpgradeButton
+                      towerType={sel.type}
+                      label="Upgrade"
+                      hotkey="E"
+                      tier={sel.bottomTier}
+                      maxTier={sel.maxTier ?? 5}
+                      locked={sel.bottomLocked}
+                      upgrade={sel.nextBottom}
+                      cash={snap.cash}
+                      accent="sky"
+                      onBuy={() => engineRef.current?.upgradeTower(sel.id, 'bottom')}
+                    />
+                  ) : null}
                 </div>
               </div>
               </div>
@@ -7705,10 +7723,12 @@ interface UpgradeButtonProps {
   onBuy: () => void;
 }
 
-function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, locked, disabledReason, upgrade, cash, accent, onBuy }: UpgradeButtonProps) {
+function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, displayOffset = 0, locked, disabledReason, upgrade, cash, accent, onBuy }: UpgradeButtonProps) {
   const canBuy = !!upgrade && !locked && !disabledReason && cash >= upgrade.cost;
   const safeMax = Math.max(1, maxTier);
   const safeTier = Math.max(0, Math.min(tier, safeMax));
+  const dispMax = safeMax + displayOffset;
+  const dispTier = safeTier + displayOffset;
   const parsed = upgrade && towerType ? getUpgradePillsAndLore(towerType, safeTier, upgrade) : null;
 
   return (
@@ -7734,14 +7754,14 @@ function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, locked, di
         </span>
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="shrink-0 font-mono text-[9px] font-bold text-slate-200 tabular-nums">
-            LV {safeTier} / {safeMax}
+            LV {dispTier} / {dispMax}
           </span>
-          <div className={`flex flex-nowrap items-center ${safeMax > 6 ? 'gap-0.5' : 'gap-1'}`}>
-            {Array.from({ length: safeMax }, (_, i) => (
+          <div className={`flex flex-nowrap items-center ${dispMax > 6 ? 'gap-0.5' : 'gap-1'}`}>
+            {Array.from({ length: dispMax }, (_, i) => (
               <span
-                key={`${i}-${i < safeTier ? 'on' : 'off'}`}
-                className={`h-1.5 shrink-0 ${safeMax >= 8 ? 'w-1.5' : safeMax > 5 ? 'w-2' : 'w-2.5'} rounded-[1px] ${
-                  i < safeTier
+                key={`${i}-${i < dispTier ? 'on' : 'off'}`}
+                className={`h-1.5 shrink-0 ${dispMax >= 8 ? 'w-1.5' : dispMax > 5 ? 'w-2' : 'w-2.5'} rounded-[1px] ${
+                  i < dispTier
                     ? 'bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.75)] tier-pip-pop'
                     : 'bg-slate-800'
                 }`}
@@ -7762,7 +7782,7 @@ function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, locked, di
           Locked by branch selection
         </div>
       ) : !upgrade ? (
-        <div className="font-mono text-xs font-bold uppercase text-red-400">MAX TIER ({safeMax} / {safeMax})</div>
+        <div className="font-mono text-xs font-bold uppercase text-red-400">MAX TIER ({dispMax} / {dispMax})</div>
       ) : (
         <>
           <div className="flex items-center justify-between gap-2">

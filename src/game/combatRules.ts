@@ -338,7 +338,6 @@ const FULL_STANCE_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
   'assassin',
   'marksman',
   'cobalt_9',
-  'contractor',
   'arbalist',
   'sonic_soldier',
   'jtac',
@@ -383,7 +382,7 @@ export function getTowerBaseAccuracy(
     return 89;
   }
   if (type === 'assassin') return 94;
-  if (type === 'contractor') return 85;
+  if (type === 'hideout') return 88;
   if (type === 'shotgunner') return 86;
   if (type === 'engineer') return 86;
   if (type === 'sonic_soldier' || type === 'headhunter' || type === 'mortar' || type === 'meltdown') return 100;
@@ -450,22 +449,12 @@ const MILITARY_FLAVOR_BY_TOWER: Partial<Record<TowerType, string[]>> = {
     'Twin-holster rig tuned for relentless outlaw sweeps.',
     'Her name alone keeps high-value targets looking over their shoulder.',
   ],
-  contractor: [
-    'Yard intake gate unlocks—inmates rush the lane with crowbars.',
-    'Black-market holsters outfit fresh crooks with semi-autos.',
-    'Reinforced cell block cycles harder hitters onto the street.',
-    'Armored enforcers join the line with heavy SMGs and buckshot.',
-    'Every cell block opens together under full contract authority.',
-  ],
-  barracks: [
-    'Contraband sidearms traded for dual rapid-fire SMGs.',
-    'Watchtower clears a long-range sniper lane overlooking the road.',
-    'Motor pool rolls out a steel-plated APC with roof autocannon.',
-    'Jump-pack rack and heavy refit modernize the entire garrison.',
-    'Directed-energy rigs upgrade airborne troopers to laser beams.',
-    'Pressurized fuel tanks and hazard suits clear tight choke points.',
-    'Heavy ballistic plating built to walk straight through gunfire.',
-    'Shoulder-launched anti-armor missiles anchor the final line.',
+  hideout: [
+    'Back-alley garage rolls up — crowbar thugs hit the corner on the double.',
+    'Black-leather gunmen join the turf with twin-tap bursts down the avenue.',
+    'Crimson hollow-points and rooftop lookouts spot cloaked targets instantly.',
+    'Drum-fed Tommy gunners and an armored muscle interceptor roll into the street.',
+    'Full Syndicate Takeover promotes every crew member and supercharges the fleet.',
   ],
   shotgunner: [
     'Polished bolt track and taped forend cut critical shell-cycling time.',

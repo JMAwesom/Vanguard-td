@@ -118,13 +118,12 @@ export interface UpgradeVisualTarget {
   arbalistRig?: { rootPivot: THREE.Group; upperBody: THREE.Group };
   meltdownRig?: { rootPivot: THREE.Group; upperBody: THREE.Group };
   harvesterRig?: { rootPivot: THREE.Group; upperBody: THREE.Group };
-  contractorRig?: { rootPivot: THREE.Group; upperBody: THREE.Group };
+  hideoutRig?: { rootPivot: THREE.Group; upperBody: THREE.Group };
   sonicSoldierRig?: { rootPivot: THREE.Group; upperBody: THREE.Group };
   firstRespondersRig?: { rootPivot: THREE.Group };
   marksmanRig?: { rootPivot: THREE.Group; torsoPivot?: THREE.Group };
   supplyTruckRig?: { rootPivot: THREE.Group; turretPivot: THREE.Group };
   gunboatRig?: { rootPivot: THREE.Group; turretPivot: THREE.Group; hullPivot: THREE.Group };
-  barracksRig?: { rootPivot: THREE.Group };
   pmcBaseRig?: { rootPivot: THREE.Group };
 }
 
@@ -239,7 +238,7 @@ function addInfantryGear(
   }
 }
 
-/** Heavy building extensions (Barracks, PMC Base, Scrapyard, Strike Team, First Responders). */
+/** Heavy building extensions (Barracks, Vanguard Assault Squad, Scrapyard, Strike Team, First Responders). */
 function addBuildingUpgrades(
   root: THREE.Object3D,
   type: TowerType,
@@ -250,14 +249,14 @@ function addBuildingUpgrades(
   sand: THREE.Material
 ): void {
   const topHex =
-    type === 'barracks' ? 0xd99b1e :
-    type === 'pmc_base' ? 0xe11d48 :
+    type === 'hideout' ? 0xdc2626 :
+    type === 'vanguard_assault_squad' ? 0x22c55e :
     type === 'scrapyard' ? 0xd97706 :
     type === 'strike_team' ? 0x38bdf8 :
     0x2563eb;
   const botHex =
-    type === 'barracks' ? 0x4d7c0f :
-    type === 'pmc_base' ? 0x9f1239 :
+    type === 'hideout' ? 0x7f1d1d :
+    type === 'vanguard_assault_squad' ? 0x166534 :
     type === 'scrapyard' ? 0x9a3412 :
     type === 'strike_team' ? 0x16a34a :
     0x0d9488;
@@ -525,8 +524,7 @@ export function applyTierVisualUpgrades(t: UpgradeVisualTarget): void {
   };
 
   switch (t.type) {
-    case 'barracks':
-    case 'pmc_base':
+    case 'vanguard_assault_squad':
     case 'scrapyard':
     case 'strike_team':
     case 'first_responders': {
@@ -706,11 +704,8 @@ export function applyTierVisualUpgrades(t: UpgradeVisualTarget): void {
       return;
     }
 
-    case 'contractor': {
-      const g = attachUpper(t.contractorRig?.upperBody);
-      if (g) addInfantryGear(g, top, bot, 0xd99b26, 0x475569, steel, dark);
-      addBaseProps(rootAddon, 1.12, maxT, uMat(0x3f3f46, 0.6, 0.35), steel, sand);
-      if (isT6) addTier6CommandTrim(rootAddon, upperAddon, 1.38, 1.16);
+    case 'hideout': {
+      // Hideout building already renders bespoke alley fire escapes, banners & rooftop neon per level
       return;
     }
 

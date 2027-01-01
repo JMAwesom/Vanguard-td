@@ -13,7 +13,7 @@ const KICK: Partial<Record<TowerType, number>> = {
   recon_sniper: 0.09, marksman: 0.09, headhunter: 0.1, arbalist: 0.08,
   mortar: 0.13, aa_gunner: 0.06, gunboat: 0.05, supply_truck: 0.03,
   cobalt_9: 0.1, void_miner: 0.04, sonic_soldier: 0.08, meltdown: 0.05,
-  contractor: 0.05, harvester: 0.04, leviathan: 0.03,
+  hideout: 0.045, harvester: 0.04, leviathan: 0.03,
 };
 
 /** Tower types made of people, who breathe while standing around. */

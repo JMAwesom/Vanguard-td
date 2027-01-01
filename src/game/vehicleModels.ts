@@ -1255,3 +1255,663 @@ export function createVtolModel(): VtolRig {
   gunPivot.add(muzzlePoint);
   return { rootPivot, bodyPivot, nozzles, flames, washes, gunPivot, muzzlePoint };
 }
+
+/**
+ * 8x8 Armored Wheeled IFV for Vanguard Assault Squad:
+ * - Standard Stryker (`minigunVariant = false`): olive-drab hull, slatted side stowage rack,
+ *   3 tall thin rear whip antennas, remote-controlled roof RWS autocannon turret.
+ * - Minigun Stryker (`minigunVariant = true`): heavy olive-charcoal armored hull, chunky wheels,
+ *   side gear packs & canvas rucksacks, bulky sloped armored roof turret with spinning rotary autocannon.
+ */
+export function createStrykerIFVModel(minigunVariant = false): R6Rig {
+  const rootPivot = new THREE.Group();
+  const hullMat = vMat(minigunVariant ? 0x2c332c : 0x5c6652, 0.72, 0.2);
+  const armorMat = vMat(minigunVariant ? 0x3b4238 : 0x4b5643, 0.66, 0.26);
+  const packMat = vMat(0x7c745c, 0.88, 0.05);
+  const packDark = vMat(0x524c3c, 0.9, 0.04);
+  const darkMetal = vMat(0x1b2024, 0.44, 0.68);
+  const tireMat = vMat(0x181b1f, 0.88, 0.1);
+  const rimMat = vMat(minigunVariant ? 0x3f433d : 0x626b55, 0.55, 0.35);
+  const opticGlow = vMat(minigunVariant ? 0x4ade80 : 0xfbbf24, 0.2, 0.3, minigunVariant ? 0x22c55e : 0xf59e0b, 1.3);
+
+  const w = minigunVariant ? 1.72 : 1.58;
+  const h = minigunVariant ? 0.84 : 0.74;
+  const d = minigunVariant ? 3.55 : 3.35;
+
+  // Lower sloped armored hull tub + upper troop deck
+  addBox(rootPivot, w * 0.92, 0.42, d * 0.92, 0, 0.58, 0, armorMat);
+  addBox(rootPivot, w, h, d, 0, 0.96, -0.04, hullMat);
+
+  // Sloped front nose beak armor (iconic Stryker profile)
+  const noseUpper = addBox(rootPivot, w * 0.96, 0.24, 0.78, 0, 0.98, d * 0.5 + 0.18, hullMat);
+  noseUpper.rotation.x = 0.28;
+  const noseLower = addBox(rootPivot, w * 0.88, 0.42, 0.68, 0, 0.68, d * 0.5 + 0.16, armorMat);
+  noseLower.rotation.x = -0.58;
+  // Front brushguard / tow bar + headlights
+  addBox(rootPivot, w * 0.82, 0.08, 0.1, 0, 0.88, d * 0.5 + 0.56, darkMetal);
+  for (const sx of [-w * 0.32, w * 0.32]) {
+    addBox(rootPivot, 0.16, 0.11, 0.08, sx, 0.96, d * 0.5 + 0.42, opticGlow, false);
+  }
+
+  // Rear vertical troop ramp & bumper corners
+  addBox(rootPivot, w * 0.72, 0.66, 0.1, 0, 0.88, -d * 0.5 - 0.06, armorMat);
+  addBox(rootPivot, w * 0.18, 0.54, 0.22, -w * 0.42, 0.86, -d * 0.5 - 0.1, packDark);
+  addBox(rootPivot, w * 0.18, 0.54, 0.22, w * 0.42, 0.86, -d * 0.5 - 0.1, packDark);
+
+  // Driver raised armored cupola hatch
+  addBox(rootPivot, 0.46, 0.16, 0.52, -0.34, 1.38, 0.98, armorMat);
+  addBox(rootPivot, 0.36, 0.08, 0.08, -0.34, 1.4, 1.24, opticGlow, false);
+
+  if (minigunVariant) {
+    // Stowed canvas gear packs & rucksacks along both flanks (matches photo)
+    for (const sx of [-w * 0.55, w * 0.55]) {
+      for (const [pz, ph, pl, pm] of [
+        [-1.18, 0.42, 0.52, packMat],
+        [-0.58, 0.36, 0.44, packDark],
+        [-0.04, 0.4, 0.48, packMat],
+        [0.48, 0.28, 0.36, packDark],
+      ] as const) {
+        addBox(rootPivot, 0.22, ph, pl, sx, 0.96, pz, pm);
+      }
+    }
+    // Single tall rear comms whip antenna
+    const ant = new THREE.Mesh(vCyl(0.016, 0.022, 1.85, 5), darkMetal);
+    ant.position.set(w * 0.42, 2.22, -1.35);
+    rootPivot.add(ant);
+  } else {
+    // Iconic horizontal slatted side stowage rack on rear flanks + 3 tall rear antennas
+    for (const sx of [-w * 0.54, w * 0.54]) {
+      addBox(rootPivot, 0.16, 0.26, 1.72, sx, 1.08, -0.78, armorMat);
+      addBox(rootPivot, 0.18, 0.06, 1.64, sx, 1.16, -0.78, darkMetal);
+      addBox(rootPivot, 0.18, 0.06, 1.64, sx, 1.0, -0.78, darkMetal);
+    }
+    const antSpecs: [number, number, number][] = [
+      [-w * 0.44, -1.52, 1.3],
+      [-w * 0.44, -1.2, 2.0],
+      [w * 0.42, -0.92, 2.4],
+    ];
+    for (const [ax, az, ah] of antSpecs) {
+      const ant = new THREE.Mesh(vCyl(0.014, 0.02, ah, 5), darkMetal);
+      ant.position.set(ax, 1.34 + ah * 0.5, az);
+      rootPivot.add(ant);
+    }
+  }
+
+  // 8x8 wheels (4 axles per side)
+  const wheels: THREE.Object3D[] = [];
+  const wheelR = minigunVariant ? 0.43 : 0.4;
+  const wheelW = minigunVariant ? 0.28 : 0.25;
+  const wheelZs = [-1.18, -0.38, 0.42, 1.22];
+  for (const sx of [-w * 0.54, w * 0.54]) {
+    for (const wz of wheelZs) {
+      wheels.push(makeWheel(rootPivot, sx, wheelR, wz, wheelR, wheelW, tireMat, rimMat));
+    }
+  }
+
+  // Rotating roof turret
+  const turretPivot = new THREE.Group();
+  turretPivot.position.set(0, 1.36, minigunVariant ? -0.18 : 0.16);
+  const weaponPivot = new THREE.Group();
+  const armSpinners: THREE.Object3D[] = [];
+
+  if (minigunVariant) {
+    // Bulky sloped armored turret + rear bustle rack with strapped gear packs
+    addBox(turretPivot, 1.18, 0.46, 1.48, 0, 0.24, 0, hullMat);
+    const frontSlope = addBox(turretPivot, 1.02, 0.36, 0.52, 0, 0.24, 0.82, armorMat);
+    frontSlope.rotation.x = 0.42;
+    addBox(turretPivot, 1.08, 0.14, 0.72, 0, 0.54, -0.25, darkMetal);
+    addBox(turretPivot, 0.62, 0.28, 0.48, -0.18, 0.68, -0.62, packMat);
+    addBox(turretPivot, 0.42, 0.22, 0.42, 0.32, 0.64, -0.58, packDark);
+    // Thermal optic sight + green accent stripe
+    addBox(turretPivot, 0.26, 0.22, 0.28, -0.44, 0.56, 0.34, darkMetal);
+    addBox(turretPivot, 0.18, 0.1, 0.08, -0.44, 0.56, 0.49, opticGlow, false);
+
+    // Rotary autocannon cluster on front mount
+    weaponPivot.position.set(0.08, 0.26, 0.92);
+    const barrelSpin = new THREE.Group();
+    const barrelLen = 1.68;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const b = new THREE.Mesh(vCyl(0.036, 0.036, barrelLen, 6), darkMetal);
+      b.rotation.x = Math.PI / 2;
+      b.position.set(Math.cos(a) * 0.068, Math.sin(a) * 0.068, barrelLen * 0.5);
+      barrelSpin.add(b);
+    }
+    const clamp = new THREE.Mesh(vCyl(0.115, 0.115, 0.14, 8), armorMat);
+    clamp.rotation.x = Math.PI / 2;
+    clamp.position.set(0, 0, barrelLen * 0.82);
+    barrelSpin.add(clamp);
+    weaponPivot.add(barrelSpin);
+    armSpinners.push(barrelSpin);
+
+    const muzzlePoint = new THREE.Object3D();
+    muzzlePoint.position.set(0, 0, barrelLen + 0.08);
+    const muzzleFlash = makeFlash(0x4ade80, 0.38);
+    muzzleFlash.position.copy(muzzlePoint.position);
+    weaponPivot.add(muzzlePoint, muzzleFlash);
+    turretPivot.add(weaponPivot);
+    rootPivot.add(turretPivot);
+
+    return {
+      rootPivot,
+      torsoPivot: turretPivot,
+      headPivot: turretPivot,
+      leftArmPivot: dummyPivot(),
+      rightArmPivot: dummyPivot(),
+      leftLegPivot: dummyPivot(),
+      rightLegPivot: dummyPivot(),
+      weaponPivot,
+      muzzlePoint,
+      muzzleFlash,
+      weaponKind: 'none',
+      isTank: true,
+      turretPivot,
+      wheels,
+      armSpinners,
+    };
+  } else {
+    // Low-profile remote weapon station (RWS) turret + slim long barrel
+    addBox(turretPivot, 0.34, 0.42, 0.34, 0, 0.21, 0, armorMat);
+    addBox(turretPivot, 0.42, 0.22, 0.56, 0, 0.48, 0.04, hullMat);
+    addBox(turretPivot, 0.22, 0.16, 0.24, -0.26, 0.44, 0.12, darkMetal);
+    addBox(turretPivot, 0.16, 0.08, 0.06, -0.26, 0.44, 0.25, opticGlow, false);
+
+    weaponPivot.position.set(0, 0.5, 0.28);
+    const barrel = new THREE.Mesh(vCyl(0.036, 0.048, 1.48, 8), darkMetal);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0, 0.7);
+    weaponPivot.add(barrel);
+
+    const muzzlePoint = new THREE.Object3D();
+    muzzlePoint.position.set(0, 0, 1.48);
+    const muzzleFlash = makeFlash(0xfde047, 0.28);
+    muzzleFlash.position.copy(muzzlePoint.position);
+    weaponPivot.add(muzzlePoint, muzzleFlash);
+    turretPivot.add(weaponPivot);
+    rootPivot.add(turretPivot);
+
+    return {
+      rootPivot,
+      torsoPivot: turretPivot,
+      headPivot: turretPivot,
+      leftArmPivot: dummyPivot(),
+      rightArmPivot: dummyPivot(),
+      leftLegPivot: dummyPivot(),
+      rightLegPivot: dummyPivot(),
+      weaponPivot,
+      muzzlePoint,
+      muzzleFlash,
+      weaponKind: 'none',
+      isTank: true,
+      turretPivot,
+      wheels,
+    };
+  }
+}
+
+/**
+ * Desert-tan 4x4 heavy armored MRAP / Guntruck matching the attached MRAP reference.
+ * - guntruck = false: Assault Ramming Truck (heavy front winch bumper, twin whip antennas, roof hatch/optic)
+ * - guntruck = true: Shredder Minigun Guntruck (roof RWS turret w/ twin spinning 6-barrel rotary miniguns!)
+ */
+export function createAssaultMRAPModel(guntruck = false): R6Rig {
+  const rootPivot = new THREE.Group();
+  const hullMat = vMat(guntruck ? 0xc2a26b : 0xb99a64, 0.72, 0.14);
+  const armorDark = vMat(0x5b503c, 0.65, 0.25);
+  const chassisMat = vMat(0x282620, 0.72, 0.4);
+  const darkMetal = vMat(0x1b1e22, 0.45, 0.65);
+  const glassMat = vMat(0x16222c, 0.15, 0.5);
+  const tireMat = vMat(0x16191d, 0.9, 0.12);
+  const rimMat = vMat(0x9a8255, 0.55, 0.35);
+  const hlMat = vMat(0xfef08a, 0.14, 0.1, 0xfbbf24, 1.4);
+  const tlMat = vMat(0xef4444, 0.16, 0.1, 0xdc2626, 1.3);
+
+  // Heavy V-hull underbody & front bumper winch
+  addBox(rootPivot, 1.88, 0.36, 4.18, 0, 0.64, 0, chassisMat);
+  addBox(rootPivot, 2.16, 0.34, 0.32, 0, 0.72, 2.12, guntruck ? darkMetal : armorDark);
+  // Tow shackles + center winch cable drum on front bumper
+  addBox(rootPivot, 0.48, 0.2, 0.22, 0, 0.72, 2.26, darkMetal);
+  for (const sx of [-0.66, 0.66]) {
+    addBox(rootPivot, 0.14, 0.16, 0.2, sx, 0.68, 2.28, darkMetal);
+  }
+
+  // Tall armored louvered engine hood & grille
+  addBox(rootPivot, 1.98, 0.72, 1.24, 0, 1.18, 1.44, hullMat);
+  addBox(rootPivot, 1.38, 0.48, 0.08, 0, 1.18, 2.08, armorDark);
+  for (let i = 0; i < 4; i++) {
+    addBox(rootPivot, 1.24, 0.05, 0.06, 0, 1.0 + i * 0.12, 2.12, darkMetal, false);
+  }
+  // Headlights & turn signals
+  for (const sx of [-0.8, 0.8]) {
+    addBox(rootPivot, 0.26, 0.16, 0.08, sx, 0.96, 2.08, hlMat, false);
+    addBox(rootPivot, 0.24, 0.14, 0.08, sx, 1.06, -2.06, tlMat, false);
+  }
+
+  // Armored tall crew cabin
+  addBox(rootPivot, 2.12, 1.26, 2.86, 0, 1.46, -0.58, hullMat);
+  // Twin-pane armored windshield + armored side windows + door seams
+  for (const sx of [-0.46, 0.46]) {
+    addBox(rootPivot, 0.72, 0.46, 0.08, sx, 1.72, 0.87, glassMat, false);
+  }
+  addBox(rootPivot, 0.1, 0.5, 0.1, 0, 1.72, 0.87, armorDark, false);
+  for (const sx of [-1, 1]) {
+    addBox(rootPivot, 0.08, 0.34, 0.58, sx * 1.07, 1.72, 0.22, glassMat, false);
+    addBox(rootPivot, 0.08, 0.34, 0.58, sx * 1.07, 1.72, -0.92, glassMat, false);
+    // Heavy side steps & armored wheel arches
+    addBox(rootPivot, 0.18, 0.08, 1.42, sx * 1.12, 0.62, 0.04, armorDark, false);
+    addBox(rootPivot, 0.14, 0.32, 0.98, sx * 1.08, 0.92, 1.32, armorDark);
+    addBox(rootPivot, 0.14, 0.32, 0.98, sx * 1.08, 0.92, -1.32, armorDark);
+  }
+  // Rear twin armored hatch + spare gear rack
+  addBox(rootPivot, 1.66, 0.98, 0.12, 0, 1.42, -2.02, armorDark);
+
+  // Twin tall whip antennas (iconic MRAP silhouette from reference photo!)
+  for (const [ax, az, ah] of [[-0.96, 0.62, 2.35], [0.96, -1.78, 2.55], [-0.72, -1.78, 2.15]] as Array<[number, number, number]>) {
+    const whip = new THREE.Mesh(vCyl(0.016, 0.026, ah, 5), darkMetal);
+    whip.position.set(ax, 2.08 + ah * 0.5, az);
+    rootPivot.add(whip);
+  }
+
+  // 4 chunky off-road MRAP wheels
+  const wR = 0.54;
+  const wheels: THREE.Object3D[] = [
+    makeWheel(rootPivot, -1.04, wR, 1.32, wR, 0.44, tireMat, rimMat),
+    makeWheel(rootPivot, 1.04, wR, 1.32, wR, 0.44, tireMat, rimMat),
+    makeWheel(rootPivot, -1.04, wR, -1.32, wR, 0.44, tireMat, rimMat),
+    makeWheel(rootPivot, 1.04, wR, -1.32, wR, 0.44, tireMat, rimMat),
+  ];
+
+  // Roof turret pivot (mounted cleanly at y = 2.08)
+  const turretPivot = new THREE.Group();
+  turretPivot.position.set(0, 2.08, -0.35);
+  rootPivot.add(turretPivot);
+
+  const weaponPivot = new THREE.Group();
+  turretPivot.add(weaponPivot);
+
+  if (guntruck) {
+    // Shredder Minigun Guntruck: Armored RWS housing + twin 6-barrel spinning rotary miniguns!
+    addBox(turretPivot, 1.06, 0.34, 1.12, 0, 0.17, 0, armorDark);
+    addBox(turretPivot, 0.96, 0.48, 0.86, 0, 0.52, -0.06, darkMetal);
+    addBox(turretPivot, 0.24, 0.2, 0.22, 0, 0.84, 0.22, vMat(0x22d3ee, 0.15, 0.25, 0x06b6d4, 1.8), false);
+    // Twin side ammo drums
+    for (const sx of [-0.62, 0.62]) {
+      const drum = new THREE.Mesh(vCyl(0.22, 0.22, 0.42, 8), hullMat);
+      drum.rotation.z = Math.PI / 2;
+      drum.position.set(sx, 0.48, -0.1);
+      turretPivot.add(drum);
+    }
+
+    weaponPivot.position.set(0, 0.54, 0.5);
+    const armSpinners: THREE.Object3D[] = [];
+    for (const sx of [-0.34, 0.34]) {
+      addBox(weaponPivot, 0.24, 0.22, 0.52, sx, 0, 0.04, darkMetal);
+      const spinner = new THREE.Group();
+      spinner.position.set(sx, 0, 0.32);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const brl = new THREE.Mesh(vCyl(0.028, 0.028, 1.38, 6), darkMetal);
+        brl.rotation.x = Math.PI / 2;
+        brl.position.set(Math.cos(a) * 0.072, Math.sin(a) * 0.072, 0.62);
+        spinner.add(brl);
+      }
+      weaponPivot.add(spinner);
+      armSpinners.push(spinner);
+    }
+
+    const muzzlePoint = new THREE.Object3D();
+    muzzlePoint.position.set(0, 0, 1.62);
+    const muzzleFlash = makeFlash(0xfde047, 0.46);
+    muzzleFlash.position.copy(muzzlePoint.position);
+    weaponPivot.add(muzzlePoint, muzzleFlash);
+
+    return {
+      rootPivot,
+      torsoPivot: turretPivot,
+      headPivot: turretPivot,
+      leftArmPivot: dummyPivot(),
+      rightArmPivot: dummyPivot(),
+      leftLegPivot: dummyPivot(),
+      rightLegPivot: dummyPivot(),
+      weaponPivot,
+      muzzlePoint,
+      muzzleFlash,
+      weaponKind: 'none',
+      isTank: true,
+      turretPivot,
+      wheels,
+      armSpinners,
+    };
+  } else {
+    // Assault Ramming Truck: armored roof CROWS housing + heavy front ramming plow bumper
+    addBox(rootPivot, 2.38, 0.48, 0.38, 0, 0.62, 2.34, darkMetal);
+    addBox(rootPivot, 2.32, 0.14, 0.14, 0, 0.88, 2.46, vMat(0xf59e0b, 0.45, 0.2), false);
+    addBox(turretPivot, 0.78, 0.34, 0.78, 0, 0.17, 0, armorDark);
+    addBox(turretPivot, 0.34, 0.24, 0.32, 0, 0.42, 0.06, darkMetal);
+    const muzzlePoint = new THREE.Object3D();
+    muzzlePoint.position.set(0, 0.4, 0.3);
+    const muzzleFlash = makeFlash(0xfde047, 0.2);
+    muzzleFlash.position.copy(muzzlePoint.position);
+    weaponPivot.add(muzzlePoint, muzzleFlash);
+
+    return {
+      rootPivot,
+      torsoPivot: turretPivot,
+      headPivot: turretPivot,
+      leftArmPivot: dummyPivot(),
+      rightArmPivot: dummyPivot(),
+      leftLegPivot: dummyPivot(),
+      rightLegPivot: dummyPivot(),
+      weaponPivot,
+      muzzlePoint,
+      muzzleFlash,
+      weaponKind: 'none',
+      isTank: false,
+      turretPivot,
+      wheels,
+    };
+  }
+}
+
+/**
+ * M1A2 Abrams MBT / M1A2 SEPv3 Hullbuster MBT (desert-tan heavy NATO armor,
+ * sloped wedge turret cheeks, bustle rack, 120mm gun, Trophy APS pods & CROWS RWS on SEPv3).
+ */
+export function createAbramsMBTModel(sepv3 = false): R6Rig {
+  const rootPivot = new THREE.Group();
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.set(0, 0.6, 0);
+  rootPivot.add(torsoPivot);
+
+  const hullMat = vMat(sepv3 ? 0x4b5346 : 0xbca26b, 0.68, 0.22);
+  const armorMat = vMat(sepv3 ? 0x373e33 : 0xa68c57, 0.62, 0.28);
+  const treadMat = vMat(0x16191d, 0.9, 0.15);
+  const darkMetal = vMat(0x1d2228, 0.42, 0.68);
+  const accentMat = vMat(sepv3 ? 0xdc2626 : 0xd97706, 0.35, 0.35);
+  const opticGlow = vMat(sepv3 ? 0x22d3ee : 0xfde68a, 0.12, 0.3, sepv3 ? 0x06b6d4 : 0xf59e0b, 1.5);
+  const hubMat = vMat(0x52525b, 0.4, 0.65);
+
+  const w = sepv3 ? 2.66 : 2.42;
+  const l = sepv3 ? 4.35 : 4.02;
+
+  // Low wide sloped Abrams chassis
+  addBox(torsoPivot, w * 0.82, 0.78, l, 0, 0.18, 0, hullMat);
+  // Sloped front glacis plate
+  const glacis = addBox(torsoPivot, w * 0.84, 0.38, 0.96, 0, 0.24, l * 0.48, armorMat);
+  glacis.rotation.x = 0.28;
+  // Side ballistic skirts & 7 road wheel hubs per side
+  for (const sx of [-1, 1]) {
+    addBox(torsoPivot, 0.52, 0.64, l * 1.01, sx * (w * 0.44), -0.14, 0, treadMat);
+    addBox(torsoPivot, 0.18, 0.48, l * 0.96, sx * (w * 0.52), 0.14, 0, armorMat);
+    for (let i = 0; i < 7; i++) {
+      const wz = -l * 0.4 + (i / 6) * l * 0.8;
+      const hub = new THREE.Mesh(vCyl(0.22, 0.22, 0.14, 8), hubMat);
+      hub.rotation.z = Math.PI / 2;
+      hub.position.set(sx * (w * 0.48), -0.22, wz);
+      torsoPivot.add(hub);
+    }
+    if (sepv3) {
+      // Heavy TUSK reactive armor ERA tiles along flanks
+      for (const rz of [-1.25, -0.45, 0.35, 1.15]) {
+        addBox(torsoPivot, 0.22, 0.38, 0.58, sx * (w * 0.56), 0.16, rz, darkMetal);
+        addBox(torsoPivot, 0.06, 0.12, 0.54, sx * (w * 0.61), 0.24, rz, accentMat, false);
+      }
+    }
+    addBox(torsoPivot, 0.24, 0.14, 0.08, sx * 0.82, 0.42, l * 0.49, opticGlow, false);
+  }
+
+  // Iconic wide wedge Abrams turret
+  const turretPivot = new THREE.Group();
+  turretPivot.position.set(0, 0.66, -0.18);
+  torsoPivot.add(turretPivot);
+  addBox(turretPivot, sepv3 ? 2.24 : 2.04, 0.68, sepv3 ? 2.78 : 2.52, 0, 0.34, 0, armorMat);
+  // Sloped frontal wedge cheeks
+  for (const sx of [-1, 1]) {
+    const cheek = addBox(turretPivot, 0.72, 0.58, 0.66, sx * 0.68, 0.34, 1.18, hullMat);
+    cheek.rotation.y = sx * -0.28;
+    // Smoke dischargers
+    addBox(turretPivot, 0.24, 0.24, 0.34, sx * 1.1, 0.36, 0.58, darkMetal);
+    if (sepv3) {
+      // Trophy APS radar panels & interceptor pods
+      addBox(turretPivot, 0.28, 0.38, 0.58, sx * 1.24, 0.42, -0.18, darkMetal);
+      addBox(turretPivot, 0.12, 0.18, 0.18, sx * 1.36, 0.46, -0.05, accentMat, false);
+    }
+  }
+  // Rear bustle stowage rack & twin tall antennas
+  addBox(turretPivot, 1.96, 0.36, 0.66, 0, 0.36, -1.56, darkMetal);
+  addBox(turretPivot, 0.03, 1.45, 0.03, -0.84, 1.28, -1.24, darkMetal, false);
+  addBox(turretPivot, 0.03, 1.22, 0.03, 0.84, 1.16, -1.24, darkMetal, false);
+  // Commander CITV sight + loader hatch + SEPv3 CROWS RWS minigun
+  const cup = new THREE.Mesh(vCyl(0.3, 0.34, 0.24, 8), darkMetal);
+  cup.position.set(-0.5, 0.78, -0.2);
+  turretPivot.add(cup);
+  addBox(turretPivot, 0.32, 0.24, 0.24, 0.56, 0.78, 0.46, opticGlow, false);
+  if (sepv3) {
+    addBox(turretPivot, 0.42, 0.34, 0.52, -0.5, 1.02, -0.2, darkMetal);
+    const crowsBrl = new THREE.Mesh(vCyl(0.035, 0.04, 0.92, 6), darkMetal);
+    crowsBrl.rotation.x = Math.PI / 2;
+    crowsBrl.position.set(-0.5, 1.04, 0.32);
+    turretPivot.add(crowsBrl);
+  }
+
+  // Long 120mm smoothbore M256 gun with thermal shroud, bore evacuator & muzzle reference sensor
+  const weaponPivot = new THREE.Group();
+  weaponPivot.position.set(0, 0.34, 1.22);
+  turretPivot.add(weaponPivot);
+  const brlLen = sepv3 ? 3.2 : 2.8;
+  const brl = new THREE.Mesh(vCyl(0.125, 0.165, brlLen, 10), sepv3 ? darkMetal : hullMat);
+  brl.rotation.x = Math.PI / 2;
+  brl.position.set(0, 0, brlLen * 0.5);
+  brl.castShadow = true;
+  const fume = new THREE.Mesh(vCyl(0.22, 0.22, 0.52, 10), darkMetal);
+  fume.rotation.x = Math.PI / 2;
+  fume.position.set(0, 0, brlLen * 0.54);
+  weaponPivot.add(brl, fume);
+  if (sepv3) {
+    addBox(weaponPivot, 0.38, 0.26, 0.36, 0, 0, brlLen - 0.1, darkMetal);
+    addBox(weaponPivot, 0.12, 0.12, 0.58, 0, 0.18, 1.15, accentMat, false);
+  }
+
+  // Coaxial MG
+  const mg = new THREE.Mesh(vCyl(0.045, 0.05, 1.0, 6), darkMetal);
+  mg.rotation.x = Math.PI / 2;
+  mg.position.set(0.46, 0.06, 0.5);
+  weaponPivot.add(mg);
+  const coaxMuzzle = new THREE.Object3D();
+  coaxMuzzle.position.set(0.46, 0.06, 1.05);
+  weaponPivot.add(coaxMuzzle);
+
+  const muzzlePoint = new THREE.Object3D();
+  muzzlePoint.position.set(0, 0, brlLen + 0.16);
+  weaponPivot.add(muzzlePoint);
+  const muzzleFlash = makeFlash(sepv3 ? 0xfbbf24 : 0xf97316, sepv3 ? 0.68 : 0.54);
+  muzzlePoint.add(muzzleFlash);
+
+  return {
+    rootPivot,
+    torsoPivot,
+    headPivot: dummyPivot(),
+    leftArmPivot: dummyPivot(),
+    rightArmPivot: dummyPivot(),
+    leftLegPivot: dummyPivot(),
+    rightLegPivot: dummyPivot(),
+    weaponPivot,
+    muzzlePoint,
+    muzzleFlash,
+    weaponKind: 'none',
+    isTank: true,
+    turretPivot,
+    coaxMuzzle,
+  };
+}
+
+/**
+ * Armored Gangster Interceptor (Duke O'Death-style matte-black muscle car) for Hideout Lv. 4/5.
+ * Features heavy steel push-bar ram, exposed chrome supercharger blower + black intake scoop,
+ * slatted armored windshield & side louver slits, external roll-cage bars, 4 roof spotlights,
+ * side exhaust rocker pipes, and 4 rotating muscle wheels.
+ */
+export function createArmoredInterceptorModel(supercharged = false): R6Rig {
+  const rootPivot = new THREE.Group();
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.set(0, 0.44, 0);
+  rootPivot.add(torsoPivot);
+
+  const matteBlack = vMat(supercharged ? 0x111317 : 0x191b1f, 0.68, 0.28);
+  const armorPlate = vMat(supercharged ? 0x20242c : 0x262930, 0.56, 0.42);
+  const cageMat = vMat(0x14161a, 0.45, 0.55);
+  const chromeMat = vMat(0xcbd5e1, 0.18, 0.9);
+  const darkMetal = vMat(0x272a30, 0.4, 0.68);
+  const tireMat = vMat(0x0f1114, 0.92, 0.08);
+  const rimMat = vMat(0x64748b, 0.35, 0.72);
+  const accentMat = vMat(supercharged ? 0xdc2626 : 0xb91c1c, 0.35, 0.3);
+  const spotGlow = vMat(0xfef9c3, 0.08, 0.2, 0xfef08a, supercharged ? 2.4 : 1.9);
+  const tailGlow = vMat(0xef4444, 0.12, 0.2, 0xdc2626, 1.5);
+  const blowerGlow = vMat(0xf97316, 0.12, 0.2, 0xea580c, 1.8);
+
+  // Low aggressive muscle car main body
+  addBox(torsoPivot, 1.98, 0.58, 4.3, 0, 0.24, 0, matteBlack);
+  // Sculpted wide fenders / flared hips
+  for (const sx of [-1, 1]) {
+    addBox(torsoPivot, 0.22, 0.44, 1.05, sx * 1.0, 0.2, 1.32, matteBlack);
+    addBox(torsoPivot, 0.26, 0.48, 1.15, sx * 1.02, 0.22, -1.28, matteBlack);
+    // Side exhaust rocker pipes
+    const pipe = new THREE.Mesh(vCyl(0.06, 0.06, 1.95, 6), darkMetal);
+    pipe.rotation.x = Math.PI / 2;
+    pipe.position.set(sx * 1.02, -0.02, -0.05);
+    torsoPivot.add(pipe);
+    // Small crimson syndicate badge on front fender
+    addBox(torsoPivot, 0.03, 0.09, 0.16, sx * 1.0, 0.38, 0.78, accentMat, false);
+    // Taillights
+    addBox(torsoPivot, 0.48, 0.12, 0.06, sx * 0.62, 0.34, -2.16, tailGlow, false);
+    // Slatted headlights behind grille
+    addBox(torsoPivot, 0.34, 0.12, 0.06, sx * 0.66, 0.26, 2.15, spotGlow, false);
+  }
+  // Hood deck slightly raised
+  addBox(torsoPivot, 1.72, 0.12, 1.48, 0, 0.56, 1.18, armorPlate);
+  // Heavy front steel push-bar ram bumper
+  addBox(torsoPivot, 1.74, 0.22, 0.24, 0, 0.12, 2.26, darkMetal);
+  for (const sx of [-0.52, 0.52]) {
+    const upright = addBox(torsoPivot, 0.12, 0.62, 0.18, sx, 0.28, 2.34, cageMat);
+    upright.rotation.x = -0.14;
+  }
+  addBox(torsoPivot, 1.32, 0.1, 0.1, 0, 0.44, 2.38, cageMat);
+  addBox(torsoPivot, 1.32, 0.1, 0.1, 0, 0.18, 2.4, cageMat);
+  if (supercharged) {
+    // Crimson ramming bar on Lv. 5 Supercharged Interceptor
+    addBox(torsoPivot, 1.88, 0.14, 0.16, 0, 0.3, 2.44, accentMat);
+  }
+
+  // Exposed chrome supercharger blower + intake scoop rising through hood
+  addBox(torsoPivot, 0.66, 0.06, 0.76, 0, 0.62, 1.16, cageMat, false);
+  addBox(torsoPivot, 0.48, 0.28, 0.56, 0, 0.72, 1.16, chromeMat);
+  for (const sx of [-0.18, 0.18]) {
+    addBox(torsoPivot, 0.12, 0.22, 0.48, sx, 0.72, 1.16, darkMetal, false);
+  }
+  addBox(torsoPivot, 0.54, 0.2, 0.68, 0, 0.94, 1.18, matteBlack);
+  // Butterfly intake scoop mouth (glowing orange on Supercharged Lv. 5)
+  addBox(torsoPivot, 0.44, 0.12, 0.06, 0, 0.94, 1.52, supercharged ? blowerGlow : darkMetal, false);
+  if (supercharged) {
+    for (const sx of [-0.3, 0.3]) {
+      addBox(torsoPivot, 0.08, 0.14, 0.42, sx, 0.84, 1.12, accentMat, false);
+    }
+  }
+
+  // Low armored fastback cabin with sloped windshield & side louvers
+  addBox(torsoPivot, 1.66, 0.5, 1.52, 0, 0.76, -0.32, matteBlack);
+  // Sloped armored windshield visor + narrow viewport slits
+  const visor = addBox(torsoPivot, 1.62, 0.42, 0.16, 0, 0.76, 0.46, armorPlate);
+  visor.rotation.x = -0.58;
+  for (const sx of [-0.42, 0.42]) {
+    const slit = addBox(torsoPivot, 0.44, 0.09, 0.06, sx, 0.78, 0.54, supercharged ? accentMat : darkMetal, false);
+    slit.rotation.x = -0.58;
+  }
+  // Slatted armored side window louvers
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      addBox(torsoPivot, 0.06, 0.055, 0.88, sx * 0.84, 0.66 + i * 0.09, -0.26, armorPlate, false);
+    }
+  }
+  // Sloped armored fastback rear deck
+  const fastback = addBox(torsoPivot, 1.68, 0.38, 1.18, 0, 0.66, -1.42, matteBlack);
+  fastback.rotation.x = 0.28;
+  if (supercharged) {
+    addBox(torsoPivot, 1.78, 0.14, 0.26, 0, 0.64, -2.06, accentMat);
+  }
+
+  // External tubular roll-cage bars curving over windshield, roof & fastback
+  for (const sx of [-0.78, 0, 0.78]) {
+    if (sx !== 0) {
+      addBox(torsoPivot, 0.07, 0.07, 1.58, sx, 1.04, -0.32, cageMat, false);
+      const aPillar = addBox(torsoPivot, 0.07, 0.56, 0.07, sx, 0.8, 0.52, cageMat, false);
+      aPillar.rotation.x = -0.58;
+    } else {
+      const spine = addBox(torsoPivot, 0.08, 0.58, 0.08, 0, 0.8, 0.54, cageMat, false);
+      spine.rotation.x = -0.58;
+    }
+  }
+  addBox(torsoPivot, 1.72, 0.09, 0.09, 0, 1.06, -0.84, cageMat, false);
+  for (const sx of [-0.72, 0.72]) {
+    const rStrut = addBox(torsoPivot, 0.08, 0.08, 1.05, sx, 0.84, -1.36, cageMat, false);
+    rStrut.rotation.x = 0.42;
+  }
+
+  // 4 rectangular roof spotlights on overhead steel light bar
+  addBox(torsoPivot, 1.24, 0.07, 0.12, 0, 1.14, -0.46, cageMat, false);
+  for (const lx of [-0.46, -0.15, 0.15, 0.46]) {
+    addBox(torsoPivot, 0.2, 0.13, 0.14, lx, 1.22, -0.42, darkMetal, false);
+    addBox(torsoPivot, 0.16, 0.09, 0.04, lx, 1.22, -0.34, spotGlow, false);
+  }
+
+  // 4 chunky matte-black muscle wheels
+  const wheels: THREE.Object3D[] = [];
+  const wheelCoords: [number, number][] = [
+    [-0.98, 1.32],
+    [0.98, 1.32],
+    [-1.02, -1.28],
+    [1.02, -1.28],
+  ];
+  for (const [wx, wz] of wheelCoords) {
+    const wPivot = new THREE.Group();
+    wPivot.position.set(wx, -0.06, wz);
+    const tire = new THREE.Mesh(vCyl(0.4, 0.4, 0.34, 12), tireMat);
+    tire.rotation.z = Math.PI / 2;
+    tire.castShadow = true;
+    const rim = new THREE.Mesh(vCyl(0.24, 0.24, 0.36, 8), rimMat);
+    rim.rotation.z = Math.PI / 2;
+    const hub = new THREE.Mesh(vCyl(0.09, 0.09, 0.39, 6), supercharged ? accentMat : chromeMat);
+    hub.rotation.z = Math.PI / 2;
+    wPivot.add(tire, rim, hub);
+    rootPivot.add(wPivot);
+    wheels.push(wPivot);
+  }
+
+  // Drive-by firing point from the armored side slit / roof
+  const weaponPivot = new THREE.Group();
+  weaponPivot.position.set(0.56, 0.78, 0.2);
+  torsoPivot.add(weaponPivot);
+  const muzzlePoint = new THREE.Object3D();
+  muzzlePoint.position.set(0, 0, 0.65);
+  weaponPivot.add(muzzlePoint);
+  const muzzleFlash = makeFlash(supercharged ? 0xf97316 : 0xfde047, supercharged ? 0.34 : 0.26);
+  muzzlePoint.add(muzzleFlash);
+
+  return {
+    rootPivot,
+    torsoPivot,
+    headPivot: dummyPivot(),
+    leftArmPivot: dummyPivot(),
+    rightArmPivot: dummyPivot(),
+    leftLegPivot: dummyPivot(),
+    rightLegPivot: dummyPivot(),
+    weaponPivot,
+    muzzlePoint,
+    muzzleFlash,
+    wheels,
+    weaponKind: 'none',
+    isTank: false,
+  };
+}
+
+
+

@@ -586,6 +586,20 @@ export function applyCrowdUnitClipBlend(
         u.rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(u.rig.leftArmPivot.rotation.x, -1.12, legAlpha);
         u.rig.leftArmPivot.rotation.z = THREE.MathUtils.lerp(u.rig.leftArmPivot.rotation.z, 0.82, legAlpha);
       }
+    } else if (u.rig.armWeaponMode === 'dual_arm') {
+      const rX = lowReady ? -0.45 + armSway : -Math.PI / 2 + 0.04 + rec * 0.2;
+      const lX = lowReady ? -0.45 - armSway : -Math.PI / 2 + 0.04 + rec * 0.16;
+      u.rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(u.rig.rightArmPivot.rotation.x, rX, legAlpha);
+      u.rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(u.rig.rightArmPivot.rotation.z, -0.06, legAlpha);
+      u.rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(u.rig.leftArmPivot.rotation.x, lX, legAlpha);
+      u.rig.leftArmPivot.rotation.z = THREE.MathUtils.lerp(u.rig.leftArmPivot.rotation.z, 0.06, legAlpha);
+    } else if (u.rig.armWeaponMode === 'single_arm') {
+      const rX = lowReady ? -0.38 + armSway : -Math.PI / 2 + 0.05 + rec * 0.26;
+      const lX = lowReady ? -s * 0.42 : -0.48 + rec * 0.06;
+      u.rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(u.rig.rightArmPivot.rotation.x, rX, legAlpha);
+      u.rig.rightArmPivot.rotation.z = THREE.MathUtils.lerp(u.rig.rightArmPivot.rotation.z, -0.04, legAlpha);
+      u.rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(u.rig.leftArmPivot.rotation.x, lX, legAlpha);
+      u.rig.leftArmPivot.rotation.z = THREE.MathUtils.lerp(u.rig.leftArmPivot.rotation.z, 0.08, legAlpha);
     }
   }
 }

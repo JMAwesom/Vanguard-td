@@ -12,7 +12,7 @@ export interface TacticalLoadingProps {
 }
 
 const TACTICAL_TIPS = [
-  'Some towers exceed the standard 5 levels — Strike Team scales to LV 9 and Barracks to LV 8.',
+  'Some towers break the standard tier mold — Vanguard Assault Squad reaches LV 8, Strike Team reaches LV 6, and Hideout deploys 3 syndicate slots across LV 5.',
   'Heavy Bullet rounds punch straight through light armored targets with reduced penalty.',
   'AoE explosions deal 100% damage on direct impact and 50% falloff on splash targets.',
   'Upgrade the Vanguard Mech in place — a heavy-lift cargo aircraft swaps it right where it stands.',

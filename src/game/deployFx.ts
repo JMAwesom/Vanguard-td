@@ -30,13 +30,12 @@ export type DeployStyle =
 
 const STYLE_MAP: Record<TowerType, DeployStyle> = {
   // Structures rise and assemble themselves inside staged scaffolding
-  barracks: 'build',
-  pmc_base: 'build',
+  hideout: 'build',
+  vanguard_assault_squad: 'build',
   scrapyard: 'build',
   harvester: 'build',
   leviathan: 'build',
   meltdown: 'vent',
-  contractor: 'case_drop',
   first_responders: 'build',
   // Signature unit arrivals
   assassin: 'smoke',
@@ -416,17 +415,16 @@ export class DeploymentFx {
     } else if (type === 'gunslinger') {
       kind = 'horse';
     } else if (
-      type === 'pmc_base' ||
+      type === 'vanguard_assault_squad' ||
       type === 'strike_team' ||
       type === 'jtac' ||
       type === 'recon_sniper' ||
       type === 'marksman' ||
-      type === 'barracks' ||
+      type === 'hideout' ||
       type === 'ranger' ||
       type === 'scout' ||
       type === 'vanguard_mech' ||
       type === 'drone_operator' ||
-      type === 'contractor' ||
       type === 'first_responders' ||
       type === 'supply_line'
     ) {
