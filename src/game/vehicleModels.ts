@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { R6Rig } from './models';
-import { getToonMaterial } from './materialKit';
+import { getToonMaterial, mergeTowerOutlines } from './materialKit';
 
 const _vGeoCache = new Map<string, THREE.BufferGeometry>();
 
@@ -81,6 +81,9 @@ function makeWheel(
 ): THREE.Group {
   const pivot = new THREE.Group();
   pivot.position.set(x, y, z);
+  pivot.userData.suspensionTravel = 0.06;
+  pivot.userData.axleDamping = 8.0;
+  pivot.userData.steeringAngle = THREE.MathUtils.degToRad(18);
 
   const tire = new THREE.Mesh(vCyl(radius, radius, width, 10), tireMat);
   tire.rotation.z = Math.PI / 2;
@@ -203,6 +206,7 @@ export function createPoliceCarModel(): R6Rig {
   const muzzleFlash = makeFlash(0xfde047, 0.3);
   muzzlePoint.add(muzzleFlash);
 
+  mergeTowerOutlines(rootPivot);
   return {
     rootPivot,
     torsoPivot,
@@ -242,7 +246,7 @@ export function createAmbulanceModel(): R6Rig {
   const healMat = vMat(0x2dd4bf, 0.2, 0.25, 0x14b8a6, 0.95);
 
   // Chassis frame
-  addBox(torsoPivot, 1.84, 0.24, 4.02, 0, 0.48, 0, trim);
+  addBox(torsoPivot, 1.84, 0.24, 3.60, 0, 0.48, 0, trim);
   // Front cab & hood
   addBox(torsoPivot, 1.72, 0.66, 0.88, 0, 0.92, 1.56, white);
   addBox(torsoPivot, 1.74, 0.72, 0.98, 0, 1.58, 1.06, white);
@@ -316,6 +320,7 @@ export function createAmbulanceModel(): R6Rig {
   const muzzleFlash = makeFlash(0x2dd4bf, 0.28);
   muzzlePoint.add(muzzleFlash);
 
+  mergeTowerOutlines(rootPivot);
   return {
     rootPivot,
     torsoPivot,

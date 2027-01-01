@@ -1733,11 +1733,14 @@ export class VanguardEngine {
       return;
     }
     this.keysPressed.add(e.code);
-    if (e.code === 'Escape') {
+    if (e.code === 'Backspace') {
       if (this.mechPilotTowerId !== null && this.mechPilotState !== 'undocking') {
+        e.preventDefault();
         this.exitMechPilotMode();
         return;
       }
+    }
+    if (e.code === 'Escape') {
       if (this.gunnerView === 'vtol') {
         this.setGunnerView(null);
         return;

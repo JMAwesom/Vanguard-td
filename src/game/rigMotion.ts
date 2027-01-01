@@ -44,6 +44,15 @@ export function stepSpring(s: Spring, target: number, omega: number, zeta: numbe
 }
 
 /**
+ * Lightweight vehicle suspension spring used by wheel/track rigs.
+ * Keeps wheel travel bounded to the approved ±0.06m maximum.
+ */
+export function stepSuspensionSpring(s: Spring, roadHeight: number, wheelRadius: number, dt: number): number {
+  const target = THREE.MathUtils.clamp(roadHeight - wheelRadius, -0.06, 0.06);
+  return stepSpring(s, target, 8.0, 0.72, dt);
+}
+
+/**
  * Walk-cycle frequency (phase radians per world unit travelled) that keeps a planted foot from sliding.
  * Foot travels 2*L*sin(A) backwards during a half cycle, so omega = pi * v / (2 L sin A).
  * Returns a multiplier to use as `phase += dt * speed * strideFreq(...)`.

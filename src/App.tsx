@@ -6649,7 +6649,7 @@ export default function App() {
                   onClick={() => engineRef.current?.exitMechPilotMode()}
                   className="px-4 py-2 border border-[#f0b4b0]/60 bg-[#9e2a24]/90 text-white font-stencil text-xs font-bold uppercase tracking-[0.14em] cursor-pointer shadow-[0_0_20px_rgba(158,42,36,0.6)] hover:bg-[#b5332c] transition-colors"
                 >
-                  [EXIT PILOT MODE (ESC)]
+                  [EXIT PILOT MODE (BACKSPACE)]
                 </button>
               </div>
               <div className="pointer-events-auto fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[94vw] max-w-md bg-transparent border-0 p-3">
@@ -6668,7 +6668,7 @@ export default function App() {
                   onClick={() => engineRef.current?.exitMechPilotMode()}
                   className="px-2.5 py-1 border border-[#f0b4b0]/50 bg-[#9e2a24]/85 text-white font-mono text-[10px] font-bold uppercase cursor-pointer"
                 >
-                  Exit [Esc]
+                  Exit [Backspace]
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-2 mb-2 font-mono text-[10px] tabular-nums">
@@ -6699,7 +6699,7 @@ export default function App() {
                     ? 'ROCKETS: LVL 3+'
                     : snap.mechPilot.rocketCooldown > 0
                     ? `SALVO ${snap.mechPilot.rocketCooldown.toFixed(1)}s`
-                    : 'FIRE SALVO [RMB]'}
+                    : 'FIRE SALVO [F]'}
                 </button>
               </div>
               <div className="mt-2 flex items-center justify-center gap-2 text-[9px] font-mono uppercase tracking-wider text-cyan-200">
@@ -6711,7 +6711,7 @@ export default function App() {
                 <span>CAMERA</span>
               </div>
               <div className="text-center font-mono text-[9px] text-[#94b4c4] uppercase tracking-wider">
-                WASD · A/D Steer · W/S Walk · LMB Fire · RMB Align Legs · F / FIRE SALVO · Esc Exit
+                WASD · A/D Steer · W/S Walk · LMB Fire · RMB Align Legs · F / FIRE SALVO · Backspace Exit
               </div>
             </div>
           </>

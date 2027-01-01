@@ -15,7 +15,7 @@ import {
   createScrapWarRigModel,
   createStrikeTurretTruckModel,
 } from './vehicleModels';
-import { getToonMaterial } from './materialKit';
+import { getToonMaterial, mergeTowerOutlines } from './materialKit';
 
 export interface R6Rig {
   rootPivot: THREE.Group;
@@ -7201,9 +7201,9 @@ export function createStrikeTeamModel(topTier = 0, bottomTier = 0): StrikeTeamRi
   const warmGlow = sMat(0xfde68a, 0.28, 0.1, 0xf59e0b, 1.15);
   const radioGlow = sMat(0x4ade80, 0.25, 0.15, 0x16a34a, 1.2);
 
-  // Concrete pad + perimeter sandbag lip
-  part(rootPivot, 4.8, 0.32, 4.6, 0, 0.16, 0, concreteMat);
-  part(rootPivot, 4.86, 0.08, 0.14, 0, 0.3, 2.25, darkEdge, false, true);
+  // Omega/Strike Team FOB — enlarged industrial base silhouette inspired by armored anti-mech reference photos
+  part(rootPivot, 5.4, 0.36, 5.2, 0, 0.18, 0, concreteMat);
+  part(rootPivot, 5.46, 0.09, 0.16, 0, 0.34, 2.55, darkEdge, false, true);
   part(rootPivot, 1.55, 0.32, 0.4, -1.25, 0.48, 1.9, sandMat);
   part(rootPivot, 1.55, 0.32, 0.4, 1.25, 0.48, 1.9, sandMat);
 
@@ -7260,9 +7260,9 @@ export function createStrikeTeamModel(topTier = 0, bottomTier = 0): StrikeTeamRi
 
   if (tier >= 4) {
     // Reinforced Mech Hangar gantry arch at Top Tier 4–5
-    part(rootPivot, 0.34, 3.3, 0.34, -2.05, 1.95, -1.75, steelMat);
-    part(rootPivot, 0.34, 3.3, 0.34, 2.05, 1.95, -1.75, steelMat);
-    part(rootPivot, 4.44, 0.34, 0.4, 0, 3.6, -1.75, steelMat);
+    part(rootPivot, 0.38, 3.72, 0.38, -2.32, 2.12, -1.98, steelMat);
+    part(rootPivot, 0.38, 3.72, 0.38, 2.32, 2.12, -1.98, steelMat);
+    part(rootPivot, 5.04, 0.38, 0.44, 0, 3.95, -1.98, steelMat);
     part(rootPivot, 2.8, 0.14, 0.1, 0, 3.6, -1.52, sMat(0x38bdf8, 0.25, 0.4, 0x0ea5e9, 1.2), false);
   }
 
@@ -8710,26 +8710,26 @@ export function createVanguardMechModel(topTier = 0, isTier6 = false, modId: str
     emissiveIntensity: 1.8,
   });
 
-  // Heavy octagonal foot pad base
-  const pad = new THREE.Mesh(sCyl(1.45, 1.62, 0.22, 8), basePlateMat);
-  pad.position.y = 0.11;
+  // Heavy octagonal foot pad base — Vanguard Mech footprint: 3.2m x 3.0m
+  const pad = new THREE.Mesh(sCyl(1.6, 1.72, 0.22, 8), basePlateMat);
+  pad.position.y = 0.22;
   pad.receiveShadow = true;
   rootPivot.add(pad);
   part(rootPivot, 2.35, 0.04, 0.14, 0, 0.23, 0.96, accentMat, false, true);
   part(rootPivot, 2.35, 0.04, 0.14, 0, 0.23, -0.96, accentMat, false, true);
 
-  // Articulated heavy mech legs
+  // Articulated reverse-jointed heavy mech legs — upper 0.82m / lower 0.90m
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(-0.62, 1.55, 0);
-  part(leftLegPivot, 0.52, 0.72, 0.58, 0, -0.34, 0.05, darkMetal);
-  part(leftLegPivot, 0.62, 0.82, 0.68, 0, -0.98, -0.04, hullMat);
-  part(leftLegPivot, 0.72, 0.28, 1.02, 0, -1.36, 0.14, darkMetal);
+  part(leftLegPivot, 0.52, 0.82, 0.58, 0, -0.34, 0.05, darkMetal);
+  part(leftLegPivot, 0.62, 0.90, 0.68, 0, -1.08, -0.04, hullMat);
+  part(leftLegPivot, 0.72, 0.28, 1.02, 0, -1.46, 0.14, darkMetal);
 
   const rightLegPivot = new THREE.Group();
   rightLegPivot.position.set(0.62, 1.55, 0);
-  part(rightLegPivot, 0.52, 0.72, 0.58, 0, -0.34, 0.05, darkMetal);
-  part(rightLegPivot, 0.62, 0.82, 0.68, 0, -0.98, -0.04, hullMat);
-  part(rightLegPivot, 0.72, 0.28, 1.02, 0, -1.36, 0.14, darkMetal);
+  part(rightLegPivot, 0.52, 0.82, 0.58, 0, -0.34, 0.05, darkMetal);
+  part(rightLegPivot, 0.62, 0.90, 0.68, 0, -1.08, -0.04, hullMat);
+  part(rightLegPivot, 0.72, 0.28, 1.02, 0, -1.46, 0.14, darkMetal);
 
   // Pelvis / waist ring
   part(rootPivot, 1.65, 0.42, 1.08, 0, 1.66, 0, darkMetal);
@@ -8750,15 +8750,15 @@ export function createVanguardMechModel(topTier = 0, isTier6 = false, modId: str
   headPivot.add(visorMesh);
   torsoPivot.add(headPivot);
 
-  // Shoulder pauldrons & articulated arms
+  // Shoulder pauldrons & articulated arms — 3.3m standard shoulder span
   const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(-1.32, 0.92, 0);
-  part(leftArmPivot, 0.62, 0.56, 0.92, 0, 0.18, 0, armorMat);
+  leftArmPivot.position.set(-1.65, 0.92, 0);
+  part(leftArmPivot, 0.72, 0.56, 0.92, 0, 0.18, 0, armorMat);
   part(leftArmPivot, 0.48, 0.68, 0.52, -0.04, -0.34, 0.14, darkMetal);
 
   const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(1.32, 0.92, 0);
-  part(rightArmPivot, 0.62, 0.56, 0.92, 0, 0.18, 0, armorMat);
+  rightArmPivot.position.set(1.65, 0.92, 0);
+  part(rightArmPivot, 0.72, 0.56, 0.92, 0, 0.18, 0, armorMat);
   part(rightArmPivot, 0.48, 0.68, 0.52, 0.04, -0.34, 0.14, darkMetal);
 
   const recoilL = new THREE.Group();
@@ -8923,6 +8923,9 @@ export function createVanguardMechModel(topTier = 0, isTier6 = false, modId: str
     visorMat.emissive.setHex(0xdc2626);
     visorMat.emissiveIntensity = 2.0;
   }
+
+  // Merge static Vanguard outline sub-meshes into one outline draw call.
+  mergeTowerOutlines(rootPivot);
 
   return {
     rootPivot,
