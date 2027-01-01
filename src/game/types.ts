@@ -323,6 +323,7 @@ export interface TowerSnapshot {
   cobaltMode?: 'minigun' | 'railgun';
   submerged?: boolean;
   isOnePath?: boolean;
+  branchState?: 'linear' | 'choice' | 'a' | 'b';
   trophyStacks?: number;
   trophyMaxStacks?: number;
   trophyDamageBonusPct?: number;
@@ -456,6 +457,8 @@ export interface Ac130Snapshot {
   orbitX: number;
   orbitZ: number;
   headingDeg: number;
+  /** First-person gunner view (crosshair at screen centre). */
+  gunner: boolean;
   weapons: Ac130WeaponSnapshot[];
 }
 
@@ -521,6 +524,16 @@ export const ONE_PATH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
   'supply_line',
   'starbreaker',
 ]);
+
+/** Linear through level 2, then the player picks path A (topTier 3-5) or path B (bottomTier 3-5). */
+export const LEVEL2_BRANCH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>(['ranger', 'recon_sniper', 'aa_gunner']);
+
+/** Spotter (Recon Sniper path B) support aura. 0 for every other build. */
+export function getSpotterAuraRadius(bottom: number): number {
+  return bottom >= 3 ? [13, 15, 17][Math.min(2, bottom - 3)] : 0;
+}
+export const SPOTTER_RANGE_BONUS = 0.15;
+export const SPOTTER_ACCURACY_BONUS = 12;
 
 export function isOnePathTower(type: TowerType): boolean {
   return ONE_PATH_TOWERS.has(type);
@@ -965,6 +978,9 @@ export interface GameSnapshot {
     z: number;
     gunCd: number;
     rocketCd: number;
+    phase: 'inbound' | 'hover' | 'egress';
+    /** Player is in the first-person gunner seat. */
+    gunner: boolean;
   };
   keybinds?: KeybindConfig;
   sandboxAllowTier6?: boolean;
@@ -1379,7 +1395,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 10.5,
     footprint: 1.35,
-    summary: 'Magazine infantry · LMG or DMR',
+    summary: 'Rifleman · branches to DMR or Machine Gunner at Lv 3',
     hotkey: '1',
   },
   gunboat: {
@@ -1412,7 +1428,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'cliff',
     range: 22.5,
     footprint: 1.4,
-    summary: 'Cliff only · Path A Spotter or Path B Patient Marksman',
+    summary: 'Bolt-action · sees Hidden · Contract Killer or Spotter at Lv 3',
     hotkey: '4',
   },
   engineer: {
@@ -1445,7 +1461,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 20.0,
     footprint: 1.5,
-    summary: 'Unmanned · Air Only · 3× self-repair · CIWS or Rocket Barrage',
+    summary: 'Stinger soldier (Air only) · CIWS or SAM barrage at Lv 3',
     hotkey: '7',
   },
   pmc_base: {
@@ -1715,19 +1731,19 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
 };
 
 export const RANGER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Extended Mag', cost: 250, summary: '16 → 28 mag, faster base rifle fire rate' },
-  { name: 'Rapid Receiver', cost: 550, summary: 'Base rifle stat boost · 45 mag & faster ROF' },
-  { name: 'Rocket Gunner', cost: 1450, summary: 'LMG swap · Ballistic micro-rockets + 75 mag (No Hidden)' },
-  { name: 'Barrage LMG', cost: 6600, summary: 'Twin drum MG + frequent AoE rockets, 110 mag' },
-  { name: 'Aegis Vulcan', cost: 15200, summary: '160 mag rotary MG + heavy rocket salvos' },
+  { name: 'Extended Mag', cost: 250, summary: '16 → 24 mag, faster rifle fire rate' },
+  { name: 'Match Barrel', cost: 560, summary: 'Higher rifle damage and range · 30 mag' },
+  { name: 'DMR Marksman', cost: 1550, summary: 'Path A · Scoped semi-auto DMR · +Range · +Hidden', grantsHidden: true },
+  { name: 'Heavy DMR', cost: 6900, summary: 'Path A · Armor-piercing rounds, longer range', grantsHidden: true },
+  { name: 'Ghost DMR', cost: 15800, summary: 'Path A · Extreme range, massive single shots', grantsHidden: true },
 ];
 
 export const RANGER_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Match Barrel', cost: 250, summary: 'Base rifle stat boost · Higher damage & range' },
-  { name: 'Tactical Optic', cost: 560, summary: 'Base rifle stat boost · High damage, tighter mag' },
-  { name: 'Marksman DMR', cost: 1550, summary: 'DMR swap · Hidden Detection + high ballistic damage', grantsHidden: true },
-  { name: 'Heavy DMR', cost: 6900, summary: 'Armor-piercing single-target rounds + extended range', grantsHidden: true },
-  { name: 'Ghost Sniper', cost: 15800, summary: 'Extreme range · Massive single-target ballistic shots', grantsHidden: true },
+  { name: 'Extended Mag', cost: 250, summary: '16 → 24 mag, faster rifle fire rate' },
+  { name: 'Match Barrel', cost: 560, summary: 'Higher rifle damage and range · 30 mag' },
+  { name: 'Machine Gunner', cost: 1450, summary: 'Path B · Box-fed SAW on a bipod · high rate of fire' },
+  { name: 'Heavy SAW', cost: 6600, summary: 'Path B · 150-round box, faster fire' },
+  { name: 'Suppression LMG', cost: 15200, summary: 'Path B · 200-round box, extreme rate of fire' },
 ];
 
 export const GUNBOAT_TOP_UPGRADES: UpgradeInfo[] = [
@@ -1754,19 +1770,19 @@ export const BARRACKS_TOP_UPGRADES: UpgradeInfo[] = [
 export const BARRACKS_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export const RECON_SNIPER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Match Ammo', cost: 750, summary: 'Base sniper stat boost · Higher damage & range' },
-  { name: 'Padded Stock', cost: 1700, summary: 'Base sniper stat boost · Faster reload & damage' },
-  { name: 'Spotter Scope', cost: 3800, summary: 'Path A Spotter · Reveals Hidden & grants +10% Range/Accuracy aura', grantsHidden: true },
-  { name: 'Recon Designator', cost: 8500, summary: 'Path A Spotter · Stronger +15% Range/Accuracy aura + 30s Radar reveal', grantsHidden: true },
-  { name: 'Master Spotter', cost: 19000, summary: 'Path A Spotter · Permanent Hidden reveal + +22% Range/Accuracy aura & +35% target mark', grantsHidden: true },
+  { name: 'Match Ammo', cost: 750, summary: 'Higher bolt-action damage and range' },
+  { name: 'Padded Stock', cost: 1700, summary: 'Faster bolt cycle and reload' },
+  { name: 'Contract Killer', cost: 3800, summary: 'Path A · Suppressed, 4.0s cycle, 99% accuracy, kill bounty', grantsHidden: true },
+  { name: 'Black Contract', cost: 8500, summary: 'Path A · Double the damage per shot', grantsHidden: true },
+  { name: 'Final Notice', cost: 19000, summary: 'Path A · Devastating single-target shot', grantsHidden: true },
 ];
 
 export const RECON_SNIPER_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Heavy Barrel', cost: 750, summary: 'Base sniper stat boost · Higher single-target damage' },
-  { name: 'Calibrated Bolt', cost: 1700, summary: 'Base sniper stat boost · Stronger precision shots' },
-  { name: 'Patient Marksman', cost: 3800, summary: 'Path B · Very slow ROF, massive precision single-target damage' },
-  { name: 'Anti-Materiel Precision', cost: 8500, summary: 'Path B · Extreme caliber armor-piercing rounds (very slow ROF)' },
-  { name: 'One-Shot Executioner', cost: 19000, summary: 'Path B · Devastating single-target rail-slug every few seconds' },
+  { name: 'Match Ammo', cost: 750, summary: 'Higher bolt-action damage and range' },
+  { name: 'Padded Stock', cost: 1700, summary: 'Faster bolt cycle and reload' },
+  { name: 'Spotter', cost: 3800, summary: 'Path B · Aura strips Hidden · +15% range & +12% accuracy · semi-auto DMR', grantsHidden: true },
+  { name: 'Laser Designator', cost: 8500, summary: 'Path B · Wider aura, stronger DMR', grantsHidden: true },
+  { name: 'Overwatch Lead', cost: 19000, summary: 'Path B · Widest aura, strongest DMR', grantsHidden: true },
 ];
 
 export const ENGINEER_TOP_UPGRADES: UpgradeInfo[] = [
@@ -2053,19 +2069,19 @@ export function getPMCBaseConfig(top: number, _bottom: number, _tier6 = false): 
 }
 
 export const AA_GUNNER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Servo Calibration', cost: 1500, summary: 'Unmanned AA Turret · Air Only · Low base ROF · Self-repairs up to 3×' },
-  { name: 'Target Tracking Pod', cost: 3400, summary: 'Extended air-lock range & higher missile damage' },
-  { name: 'CIWS Mount', cost: 7200, summary: 'Path A CIWS · High-RPM rotary cannon (Air Only)' },
-  { name: 'Phalanx Twin-Drum', cost: 15500, summary: 'Path A CIWS · Extreme rotary RPM shreds air waves' },
-  { name: 'Aegis CIWS Array', cost: 32000, summary: 'Path A CIWS · Twin rotary air-shredder + Hidden Radar', grantsHidden: true },
+  { name: 'Servo Calibration', cost: 1500, summary: 'MANPADS soldier · heavier Stinger warhead' },
+  { name: 'Seeker Upgrade', cost: 3400, summary: 'Longer lock range, faster reload' },
+  { name: 'CIWS Mount', cost: 7200, summary: 'Path A · Automated rotary cannon (Air only)' },
+  { name: 'Phalanx Drum', cost: 15500, summary: 'Path A · Higher rotary RPM' },
+  { name: 'Aegis CIWS', cost: 32000, summary: 'Path A · Maximum RPM + Hidden radar', grantsHidden: true },
 ];
 
 export const AA_GUNNER_BOTTOM_UPGRADES: UpgradeInfo[] = [
-  { name: 'Booster Fins', cost: 1500, summary: 'Unmanned AA Turret · Air Only · Low base ROF · Self-repairs up to 3×' },
-  { name: 'Warhead Refit', cost: 3400, summary: 'Heavier air-burst AA warheads & larger tube capacity' },
-  { name: 'Rocket Barrage Pod', cost: 7200, summary: 'Path B · Pure AA Rocket Barrage salvo (Air Only)' },
-  { name: 'Quad AA Salvo', cost: 15500, summary: 'Path B · 4-missile heavy AA barrage at long range' },
-  { name: 'Sky-Cleaner Barrage', cost: 32000, summary: 'Path B · 6-missile pure AA rocket barrage + Hidden', grantsHidden: true },
+  { name: 'Servo Calibration', cost: 1500, summary: 'MANPADS soldier · heavier Stinger warhead' },
+  { name: 'Seeker Upgrade', cost: 3400, summary: 'Longer lock range, faster reload' },
+  { name: 'Quad SAM', cost: 7200, summary: 'Path B · Hydraulic 4-missile launcher, heavy blast (Air only)' },
+  { name: 'Warhead Refit', cost: 15500, summary: 'Path B · Heavier warheads, longer range' },
+  { name: 'Octo SAM Barrage', cost: 32000, summary: 'Path B · 8-missile barrage + Hidden', grantsHidden: true },
 ];
 
 export interface AAGunnerStats {
@@ -2118,103 +2134,43 @@ export function getAAGunnerStats(top: number, bottom: number, tier6 = false): AA
       branchLabel: 'APEX · Aegis Sky-Fortress',
     };
   }
-  // Top Path Tiers 3–5: Homing SAM Missile Battery
+  const base: AAGunnerStats = {
+    damage: 0, fireRate: 1, range: 0, maxAmmo: 1, reloadTime: 2, flyingBonusMult: 1.5, armorBonusMult: 1,
+    splashRadius: 0, salvoCount: 1, salvoDelay: 0, isSam: false, isQuadTurret: false, isRadarFlak: false,
+    hasTwinRotary: false, hiddenDetection: false, flyingDetection: true, burnDps: 0, burnDuration: 0,
+    radarAuraRadius: 0, radarRangeBonus: 0, branchLabel: 'AA Soldier',
+  };
+  // Path A: automated CIWS rotary cannon
   if (top >= 3) {
-    const dmg = [0, 0, 0, 74, 112, 165];
-    const range = [0, 0, 0, 23.5, 30.0, 35.0];
-    const splash = [0, 0, 0, 3.0, 3.6, 4.2];
-    const salvo = [0, 0, 0, 2, 4, 6];
-    const reload = [0, 0, 0, 2.8, 3.1, 2.5];
-    const flyMult = [0, 0, 0, 2.1, 2.3, 2.5];
+    const i = Math.min(2, top - 3);
     return {
-      damage: dmg[top] + bottom * 14,
-      fireRate: salvo[top] / Math.max(1.4, reload[top] - bottom * 0.18),
-      range: range[top] + bottom * 1.4,
-      maxAmmo: salvo[top],
-      reloadTime: Math.max(1.6, reload[top] - bottom * 0.18),
-      flyingBonusMult: flyMult[top],
-      armorBonusMult: top >= 5 ? 1.45 : 1.0,
-      splashRadius: splash[top] + bottom * 0.2,
-      salvoCount: salvo[top],
-      salvoDelay: top >= 5 ? 0.14 : top >= 4 ? 0.18 : 0.24,
-      isSam: true,
-      isQuadTurret: top >= 4,
-      isRadarFlak: false,
-      hasTwinRotary: false,
-      hiddenDetection: top >= 5,
-      flyingDetection: true,
-      burnDps: 0,
-      burnDuration: 0,
-      radarAuraRadius: 0,
-      radarRangeBonus: 0,
-      branchLabel: top >= 5 ? 'Aegis SAM' : top >= 4 ? 'Quad SAM Pod' : 'SAM Launcher',
+      ...base,
+      damage: [22, 30, 40][i], fireRate: [8, 11, 14][i], range: [22, 24, 27][i],
+      maxAmmo: [60, 90, 120][i], reloadTime: 2.2, flyingBonusMult: [1.65, 1.75, 1.85][i],
+      hiddenDetection: top >= 5, branchLabel: ['CIWS', 'Phalanx CIWS', 'Aegis CIWS'][i],
     };
   }
-
-  // Bottom Path Tiers 3–5: Radar Flak & Dragon's Breath
+  // Path B: pure rocket barrage
   if (bottom >= 3) {
-    const dmg = [0, 0, 0, 26, 36, 48];
-    const rof = [0, 0, 0, 5.8, 7.8, 10.5];
-    const range = [0, 0, 0, 19.8, 22.0, 24.5];
-    const mag = [0, 0, 0, 24, 34, 48];
-    const reload = [0, 0, 0, 1.9, 1.75, 1.6];
-    const burnDps = [0, 0, 0, 32, 52, 82];
-    const burnDur = [0, 0, 0, 3.5, 4.2, 5.0];
-    const auraRad = [0, 0, 0, 12.5, 15.5, 18.5];
-    const flyMult = [0, 0, 0, 1.65, 1.75, 1.85];
+    const i = Math.min(2, bottom - 3);
+    const salvo = [4, 4, 8][i];
+    const reload = [3.4, 3.1, 3.0][i];
     return {
-      damage: dmg[bottom] + top * 7,
-      fireRate: rof[bottom] + top * 0.4,
-      range: range[bottom] + top * 1.1,
-      maxAmmo: mag[bottom] + top * 3,
-      reloadTime: Math.max(1.15, reload[bottom] - top * 0.1),
-      flyingBonusMult: flyMult[bottom],
-      armorBonusMult: 1.0,
-      splashRadius: 1.4,
-      salvoCount: 1,
-      salvoDelay: 0,
-      isSam: false,
-      isQuadTurret: false,
-      isRadarFlak: true,
-      hasTwinRotary: bottom >= 5,
-      hiddenDetection: true,
-      flyingDetection: true,
-      burnDps: burnDps[bottom],
-      burnDuration: burnDur[bottom],
-      radarAuraRadius: auraRad[bottom],
-      radarRangeBonus: bottom >= 5 ? 0.1 : 0,
-      branchLabel: bottom >= 5 ? 'Vulcan Sky-Sweeper' : bottom >= 4 ? 'Sky-Burner Flak' : 'Radar Flak',
+      ...base,
+      damage: [74, 112, 140][i], fireRate: salvo / reload, range: [23.5, 30, 35][i], maxAmmo: salvo,
+      reloadTime: reload, flyingBonusMult: [2.1, 2.3, 2.5][i], armorBonusMult: bottom >= 5 ? 1.45 : 1,
+      splashRadius: [3.0, 3.6, 4.2][i], salvoCount: salvo, salvoDelay: [0.22, 0.18, 0.12][i],
+      isSam: true, isQuadTurret: true, hiddenDetection: bottom >= 5,
+      branchLabel: ['Quad SAM', 'Heavy Quad SAM', 'Octo SAM'][i],
     };
   }
-
-  // Base & Tiers 1–2 on BOTH paths: Shoulder-mounted Flak Launcher stat upgrades ONLY
-  const baseDmg = [28, 38, 50];
-  const baseRof = [1.85, 2.1, 2.35];
-  const baseRange = [18.0, 19.6, 21.2];
-  const baseMag = [8, 10, 14];
-  const baseReload = [2.1, 1.95, 1.75];
+  // Levels 0-2: shoulder-fired MANPADS, one homing missile per tube
+  const i = Math.max(0, Math.min(2, Math.max(top, bottom)));
+  const reload = [1.9, 1.75, 1.6][i];
   return {
-    damage: baseDmg[top] + bottom * 8,
-    fireRate: baseRof[top] + bottom * 0.32,
-    range: baseRange[top] + bottom * 0.9,
-    maxAmmo: baseMag[top] + bottom * 4,
-    reloadTime: Math.max(1.25, baseReload[top] - bottom * 0.16),
-    flyingBonusMult: 1.5, // +50% bonus damage vs Flying targets
-    armorBonusMult: 1.0,
-    splashRadius: 0,
-    salvoCount: 1,
-    salvoDelay: 0,
-    isSam: false,
-    isQuadTurret: false,
-    isRadarFlak: false,
-    hasTwinRotary: false,
-    hiddenDetection: false,
-    flyingDetection: true,
-    burnDps: 0,
-    burnDuration: 0,
-    radarAuraRadius: 0,
-    radarRangeBonus: 0,
-    branchLabel: 'AA Gunner',
+    ...base,
+    damage: [110, 150, 200][i], fireRate: 1 / reload, range: [18, 19.6, 21.2][i], maxAmmo: 1,
+    reloadTime: reload, isSam: true,
   };
 }
 
@@ -4670,12 +4626,12 @@ export interface ReconSniperStats {
 }
 
 export function getReconSniperStats(top: number, bottom: number, tier6 = false): ReconSniperStats {
-  const maxTier = Math.max(top, bottom);
-  const revealAbilityKind: 'none' | 'flare' | 'radar' =
-    tier6 || maxTier >= 4 ? 'radar' : maxTier >= 3 ? 'flare' : 'none';
-  const revealAbilityDuration = revealAbilityKind === 'radar' ? 30 : revealAbilityKind === 'flare' ? 10 : 0;
-  const revealAbilityCooldown = revealAbilityKind === 'radar' ? 45 : revealAbilityKind === 'flare' ? 22 : 0;
-
+  const base: ReconSniperStats = {
+    damage: 0, fireRate: 0.55, range: 22.5, maxAmmo: 5, reloadTime: 2.4, hiddenDetection: true,
+    flyingDetection: true, pierceCount: 0, armorPiercing: false, revealDuration: 0, tagBonus: 0,
+    isAutoSniper: false, isAntiMateriel: false, hasNvg: false, revealAbilityKind: 'none',
+    revealAbilityDuration: 0, revealAbilityCooldown: 0, revealAbilityRadius: 0, branchLabel: 'Recon Sniper',
+  };
   if (tier6) {
     return {
       damage: 1180,
@@ -4699,70 +4655,30 @@ export function getReconSniperStats(top: number, bottom: number, tier6 = false):
       branchLabel: 'APEX · Ghost Marksman',
     };
   }
-  // Bottom Path Tiers 3–5: Controlled Semi-Auto Recon Rifle (~0.5s–0.6s between shots), reduced range & Recon Tag/Reveal (NO fire/burn!)
-  if (bottom >= 3) {
-    const dmgTable = [0, 0, 0, 72, 98, 134];
-    const rateTable = [0, 0, 0, 1.65, 1.82, 2.0]; // 0.61s / 0.55s / 0.50s between shots
-    const rangeTable = [0, 0, 0, 15.5, 16.2, 17.0];
-    const magTable = [5, 5, 5, 10, 12, 16];
-    const reloadTable = [2.4, 2.15, 1.95, 1.75, 1.65, 1.5];
-    const revealDurTable = [0, 0, 0, 5.0, 7.0, 9.0];
-    const tagBonusTable = [0, 0, 0, 0.2, 0.28, 0.38];
-    const effRange = rangeTable[bottom] + top * 1.2;
+  // Path A: Contract Killer, one slow and very heavy suppressed shot
+  if (top >= 3) {
+    const i = Math.min(2, top - 3);
     return {
-      damage: dmgTable[bottom] + top * 18,
-      fireRate: rateTable[bottom],
-      range: effRange,
-      maxAmmo: magTable[bottom],
-      reloadTime: reloadTable[bottom],
-      hiddenDetection: bottom >= 5, // Tiers 3-4 use active Flare (10s) / Radar (30s) ability!
-      flyingDetection: true,
-      pierceCount: 0,
-      armorPiercing: false,
-      revealDuration: revealDurTable[bottom],
-      tagBonus: tagBonusTable[bottom],
-      isAutoSniper: true,
-      isAntiMateriel: false,
-      hasNvg: false,
-      revealAbilityKind,
-      revealAbilityDuration,
-      revealAbilityCooldown,
-      revealAbilityRadius: revealAbilityKind === 'radar' ? Math.max(24, effRange + 6) : 13,
-      branchLabel: 'Recon Semi-Auto',
+      ...base,
+      damage: [900, 1800, 3400][i], fireRate: 0.25, range: [30, 33, 36][i], reloadTime: [2.3, 2.15, 2.0][i],
+      armorPiercing: true, isAntiMateriel: true, hasNvg: top >= 5, branchLabel: 'Contract Killer',
     };
   }
-
-  // Base + Tiers 1–2 on either path (no weapon swap / no gimmicks!) & Top Path Tiers 3–5 (Anti-Materiel)
-  const topDmg = [95, 130, 175, 260, 440, 780];
-  const topRate = [0.55, 0.58, 0.62, 0.52, 0.56, 0.62];
-  const topRange = [22.5, 24.0, 25.5, 27.5, 30.5, 34.0];
-  const topReload = [2.4, 2.2, 2.0, 2.35, 2.2, 2.05];
-  const pierceTable = [0, 0, 0, 2, 3, 4];
-  const bonusDmg = bottom * 24;
-  const bonusRange = bottom * 1.0;
-  const bonusReload = bottom * 0.16;
-  const effRange = topRange[top] + bonusRange;
-
+  // Path B: Spotter, semi-auto DMR plus a support aura (see getSpotterAuraRadius)
+  if (bottom >= 3) {
+    const i = Math.min(2, bottom - 3);
+    return {
+      ...base,
+      damage: [72, 98, 134][i], fireRate: [1.65, 1.82, 2.0][i], range: [20, 22, 24][i], maxAmmo: [10, 12, 16][i],
+      reloadTime: [1.75, 1.65, 1.5][i], revealDuration: [5, 7, 9][i], tagBonus: [0.2, 0.28, 0.38][i],
+      isAutoSniper: true, branchLabel: 'Spotter',
+    };
+  }
+  // Levels 0-2: bolt action with innate Hidden detection
+  const i = Math.max(0, Math.min(2, Math.max(top, bottom)));
   return {
-    damage: topDmg[top] + bonusDmg,
-    fireRate: topRate[top] + bottom * 0.08,
-    range: effRange,
-    maxAmmo: 5,
-    reloadTime: Math.max(1.4, topReload[top] - bonusReload),
-    hiddenDetection: top >= 5, // Tiers 3-4 use active Flare (10s) / Radar (30s) ability!
-    flyingDetection: true,
-    pierceCount: pierceTable[top],
-    armorPiercing: top >= 4,
-    revealDuration: 0,
-    tagBonus: 0,
-    isAutoSniper: false,
-    isAntiMateriel: top >= 3,
-    hasNvg: top >= 5,
-    revealAbilityKind,
-    revealAbilityDuration,
-    revealAbilityCooldown,
-    revealAbilityRadius: revealAbilityKind === 'radar' ? Math.max(26, effRange) : 13,
-    branchLabel: top >= 5 ? 'NVG Elite Sniper' : top >= 3 ? 'Anti-Materiel' : 'Recon Sniper',
+    ...base,
+    damage: [95, 130, 175][i], fireRate: [0.55, 0.58, 0.62][i], range: [22.5, 24, 25.5][i], reloadTime: [2.4, 2.2, 2.0][i],
   };
 }
 
@@ -4804,56 +4720,34 @@ export function getRangerStats(top: number, bottom: number, tier6 = false): Rang
       branchLabel: 'APEX · Vanguard Commando',
     };
   }
-  if (bottom >= 3 || (bottom > top && bottom >= 1)) {
-    const damageTable = [18, 30, 48, 108, 185, 320];
-    const rateTable = [2.4, 2.2, 1.9, 1.65, 1.45, 1.35];
-    const rangeTable = [10.5, 12.0, 13.5, 15.8, 17.5, 19.8];
-    const magTable = [16, 12, 10, 8, 6, 5];
-    const reloadTable = [1.5, 1.45, 1.55, 1.65, 1.8, 1.7];
-    const bonusDmg = top * 6;
-    const bonusRate = top * 0.28;
-    const bonusMag = top * 3;
+  const base: RangerStats = {
+    damage: 18, fireRate: 2.4, range: 10.5, maxAmmo: 16, reloadTime: 1.5, hiddenDetection: false,
+    flyingDetection: true, rocketChance: 0, rocketDamage: 0, rocketSplash: 0, burnDps: 0, burnDuration: 0,
+    branchLabel: 'Rifleman',
+  };
+  // Path A: DMR Marksman
+  if (top >= 3) {
+    const i = Math.min(2, top - 3);
     return {
-      damage: damageTable[bottom] + bonusDmg,
-      fireRate: rateTable[bottom] + bonusRate,
-      range: rangeTable[bottom] + top * 0.5,
-      maxAmmo: magTable[bottom] + bonusMag,
-      reloadTime: reloadTable[bottom],
-      hiddenDetection: bottom >= 3,
-      flyingDetection: true,
-      rocketChance: 0,
-      rocketDamage: 0,
-      rocketSplash: 0,
-      burnDps: 0,
-      burnDuration: 0,
-      branchLabel: bottom >= 3 ? 'DMR Marksman' : 'Rifleman',
+      ...base,
+      damage: [108, 185, 320][i], fireRate: [1.65, 1.45, 1.35][i], range: [15.8, 17.5, 19.8][i],
+      maxAmmo: [8, 6, 5][i], reloadTime: [1.65, 1.8, 1.7][i], hiddenDetection: true, branchLabel: 'DMR Marksman',
     };
   }
-
-  const damageTable = [18, 22, 26, 33, 44, 60];
-  const rateTable = [2.4, 3.6, 5.2, 7.2, 9.5, 12.5];
-  const rangeTable = [10.5, 11.2, 12.0, 12.8, 13.6, 14.5];
-  const magTable = [16, 28, 45, 75, 110, 160];
-  const reloadTable = [1.5, 1.55, 1.65, 1.8, 1.95, 1.9];
-  const rChanceTable = [0, 0, 0, 0.14, 0.20, 0.26];
-  const rDmgTable = [0, 0, 0, 52, 85, 130];
-  const rSplashTable = [0, 0, 0, 2.8, 3.3, 3.8];
-  const bonusDmg = bottom * 10;
-  const bonusRange = bottom * 1.1;
+  // Path B: Machine Gunner
+  if (bottom >= 3) {
+    const i = Math.min(2, bottom - 3);
+    return {
+      ...base,
+      damage: [38, 52, 72][i], fireRate: [8.5, 11, 14][i], range: [12.8, 13.6, 14.5][i],
+      maxAmmo: [100, 150, 200][i], reloadTime: [1.8, 1.95, 1.9][i], branchLabel: 'Machine Gunner',
+    };
+  }
+  const i = Math.max(0, Math.min(2, Math.max(top, bottom)));
   return {
-    damage: damageTable[top] + bonusDmg,
-    fireRate: rateTable[top],
-    range: rangeTable[top] + bonusRange,
-    maxAmmo: magTable[top],
-    reloadTime: reloadTable[top],
-    hiddenDetection: false,
-    flyingDetection: true,
-    rocketChance: rChanceTable[top],
-    rocketDamage: rDmgTable[top],
-    rocketSplash: rSplashTable[top],
-    burnDps: 0,
-    burnDuration: 0,
-    branchLabel: top >= 3 ? 'Rocket Gunner' : 'Rifleman',
+    ...base,
+    damage: [18, 24, 32][i], fireRate: [2.4, 3.0, 3.6][i], range: [10.5, 11.5, 12.5][i],
+    maxAmmo: [16, 24, 30][i], reloadTime: [1.5, 1.5, 1.55][i],
   };
 }
 

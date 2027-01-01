@@ -60,6 +60,7 @@ import {
 import { GlobalCampaignModal } from './components/GlobalCampaignModal';
 import { ArmoryModBayModal } from './components/ArmoryModBayModal';
 import { hasModBay, type TowerModId } from './game/mods';
+import { getResolvedTowerDef } from './game/towers';
 import { CONTRACTS_LEVEL_REQ, FORGE_LEVEL_REQ } from './game/campaign';
 import type { LobbyActivePrompt, LobbyStationId } from './game/commandLobbyScene';
 import { TowerCompareModal } from './components/TowerCompareModal';
@@ -772,7 +773,7 @@ export default function App() {
                 <div className="flex items-center gap-1.5">
                   {Array.from({ length: MAX_EQUIPPED_TOWERS }).map((_, idx) => {
                     const tType = profile.equippedTowers[idx];
-                    const cfg = tType ? TOWER_CONFIGS[tType] : null;
+                    const cfg = tType ? getResolvedTowerDef(tType, profile.equippedMods?.[tType]) : null;
                     return (
                       <div key={idx} className="flex flex-col items-center">
                         <div
@@ -2062,7 +2063,7 @@ export default function App() {
                               </button>
                             );
                           }
-                          const cfg = TOWER_CONFIGS[tType];
+                          const cfg = getResolvedTowerDef(tType, profile.equippedMods?.[tType]);
                           return (
                             <div
                               key={`dep-${tType}`}
@@ -2175,7 +2176,7 @@ export default function App() {
                             </div>
                           );
                         }
-                        const cfg = TOWER_CONFIGS[tType];
+                        const cfg = getResolvedTowerDef(tType, profile.equippedMods?.[tType]);
                         return (
                           <button
                             key={`loadout-${tType}`}
@@ -2222,7 +2223,7 @@ export default function App() {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[45vh] overflow-y-auto pr-1">
                       {TOWER_LIST.filter((t) => profile.unlockedTowers.includes(t)).map((tType) => {
-                        const cfg = TOWER_CONFIGS[tType];
+                        const cfg = getResolvedTowerDef(tType, profile.equippedMods?.[tType]);
                         const shopMeta = TOWER_SHOP_ITEMS.find((i) => i.type === tType);
                         const equipped = profile.equippedTowers.includes(tType);
                         const loadoutFull = profile.equippedTowers.length >= MAX_EQUIPPED_TOWERS;
@@ -2362,7 +2363,7 @@ export default function App() {
                       const curMasteries = reqMasteries > 0 ? getMasteredTowerCount(profile) : 0;
                       const meetsMasteryGate = reqMasteries === 0 || curMasteries >= reqMasteries;
                       const canUnlock = canAfford && meetsMasteryGate;
-                      const cfg = TOWER_CONFIGS[item.type];
+                      const cfg = getResolvedTowerDef(item.type, profile.equippedMods?.[item.type]);
                       const placementLabel =
                         cfg.placement === 'cliff'
                           ? 'Cliff Only'
@@ -2470,7 +2471,7 @@ export default function App() {
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {UNOBTAINABLE_TOWERS.map((entry) => {
-                          const cfg = TOWER_CONFIGS[entry.type];
+                          const cfg = getResolvedTowerDef(entry.type, profile.equippedMods?.[entry.type]);
                           const placementLabel =
                             cfg.placement === 'cliff'
                               ? 'Cliff Only'
@@ -4063,6 +4064,7 @@ export default function App() {
           {/* Tower Comparison Modal */}
           {showCompare && (
             <TowerCompareModal
+              equippedMods={profile.equippedMods}
               onClose={() => setShowCompare(false)}
               renderIcon={(t) => towerIcon(t)}
             />
@@ -4074,7 +4076,7 @@ export default function App() {
       {snap && snap.phase === 'playing' && (
         <>
           {/* Subtle Tactical Drone Sight Overlay (matte coyote/cream, no neon cyan) */}
-          {!snap.ac130?.active && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
+          {!snap.ac130?.active && !snap.vtol?.gunner && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
           <div className="pointer-events-none absolute inset-0 z-[5]">
             <div className="absolute left-1/2 top-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2 opacity-35">
               <span className="absolute left-0 top-1/2 h-px w-2.5 -translate-y-1/2 bg-[#c2ac7c]" />
@@ -4098,7 +4100,7 @@ export default function App() {
           )}
 
           {/* Top FOB Command Bar — Grouped Wave / Segmented Base HP / Amber Cash + Full Controls */}
-          <header className={`${snap.ac130?.active || snap.saviorCutscene?.active || snap.detour?.cutsceneActive ? 'hidden ' : ''}fob-panel hud-slide-down pointer-events-auto absolute left-2 right-2 top-2 z-20 flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 sm:left-3 sm:right-3 sm:top-2.5 sm:gap-2 xl:flex-nowrap xl:gap-3 xl:px-3.5`}>
+          <header className={`${snap.ac130?.active || snap.vtol?.gunner || snap.saviorCutscene?.active || snap.detour?.cutsceneActive ? 'hidden ' : ''}fob-panel hud-slide-down pointer-events-auto absolute left-2 right-2 top-2 z-20 flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 sm:left-3 sm:right-3 sm:top-2.5 sm:gap-2 xl:flex-nowrap xl:gap-3 xl:px-3.5`}>
             {/* Grouped Combat Status Block */}
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
               <span className="font-stencil hidden shrink-0 whitespace-nowrap text-xl leading-none font-extrabold text-[#ede7d5] xl:inline">
@@ -4316,7 +4318,7 @@ export default function App() {
           </header>
 
           {/* Radio-style wave & boss warning message (cleanly offset below top HUD) */}
-          {waveRadio && !snap.ac130?.active && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
+          {waveRadio && !snap.ac130?.active && !snap.vtol?.gunner && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
             <div className="pointer-events-none absolute inset-x-0 top-[106px] z-20 px-3 sm:top-[68px]">
               <RadioWaveBanner
                 message={waveRadio.message}
@@ -4327,7 +4329,7 @@ export default function App() {
           )}
 
           {/* Skip Bonus & Material Recovery Toasts — stacked cleanly below COMMS banner */}
-          {(skipToast || matToast) && !snap.ac130?.active && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
+          {(skipToast || matToast) && !snap.ac130?.active && !snap.vtol?.gunner && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
             <div className="pointer-events-none absolute left-1/2 top-[158px] z-20 flex -translate-x-1/2 flex-col items-center gap-1 sm:top-[116px]">
               {skipToast && (
                 <span
@@ -4571,7 +4573,7 @@ export default function App() {
           )}
 
           {/* Tower Inspector Panel (right edge, clear of center battlefield) */}
-          {sel && !snap.ac130?.active && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
+          {sel && !snap.ac130?.active && !snap.vtol?.gunner && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
             <aside
               key={sel.id}
               className={`inspector-slide-in absolute bottom-24 left-2 right-2 md:left-auto md:bottom-24 md:right-3 z-20 md:w-80 max-h-[calc(100vh-145px)] overflow-y-auto bg-slate-900/95 border rounded-[3px] shadow-2xl p-2.5 sm:p-3.5 pointer-events-auto ${
@@ -4595,6 +4597,8 @@ export default function App() {
                         ? ONE_BASED_LEVEL_TOWERS.has(sel.type)
                           ? `Lv.${sel.topTier + 1}/${(sel.maxTier ?? 4) + 1}`
                           : `Lv.${sel.topTier}/${sel.maxTier ?? 5}`
+                        : sel.branchState
+                        ? `Lv.${Math.max(sel.topTier, sel.bottomTier)}/5`
                         : `${sel.topTier}-${sel.bottomTier}`}
                     </span>
                   </div>
@@ -4662,6 +4666,8 @@ export default function App() {
                         ? ONE_BASED_LEVEL_TOWERS.has(sel.type)
                           ? `UPGRADED · LV.${sel.topTier + 1}/${(sel.maxTier ?? 4) + 1}`
                           : `UPGRADED · LV.${sel.topTier}/${sel.maxTier ?? 5}`
+                        : sel.branchState
+                        ? `UPGRADED · LV.${Math.max(sel.topTier, sel.bottomTier)}/5`
                         : `UPGRADED · ${sel.topTier}-${sel.bottomTier}`}
                     </span>
                     <span className="text-emerald-300">READY</span>
@@ -6025,10 +6031,10 @@ export default function App() {
                     </div>
                   )}
 
-                  {sel.isOnePath ? (
+                  {sel.isOnePath || sel.branchState === 'linear' ? (
                     <UpgradeButton
                       towerType={sel.type}
-                      label={sel.type === 'barracks' ? 'Barracks Level' : 'Upgrade Path'}
+                      label={sel.type === 'barracks' ? 'Barracks Level' : sel.branchState ? 'Upgrade' : 'Upgrade Path'}
                       hotkey="E"
                       tier={sel.topTier}
                       maxTier={sel.maxTier ?? 5}
@@ -6042,10 +6048,10 @@ export default function App() {
                   ) : (
                     <>
                       {/* Top Path (keep visible when opposite path is T5 so 1-5 / 2-5 remain buyable) */}
-                      {(!sel.nextTier6 || sel.topTier < 5) && (
+                      {sel.branchState !== 'b' && (!sel.nextTier6 || sel.topTier < 5) && (
                         <UpgradeButton
                           towerType={sel.type}
-                          label="Top Path"
+                          label={sel.branchState ? 'Path A' : 'Top Path'}
                           hotkey="E / Ctrl+E Max"
                           tier={sel.topTier}
                           locked={sel.topLocked}
@@ -6056,10 +6062,10 @@ export default function App() {
                         />
                       )}
                       {/* Bottom Path (keep visible when opposite path is T5 so 5-1 / 5-2 remain buyable) */}
-                      {(!sel.nextTier6 || sel.bottomTier < 5) && (
+                      {sel.branchState !== 'a' && (!sel.nextTier6 || sel.bottomTier < 5) && (
                         <UpgradeButton
                           towerType={sel.type}
-                          label="Bottom Path"
+                          label={sel.branchState ? 'Path B' : 'Bottom Path'}
                           hotkey="R / Ctrl+R Max"
                           tier={sel.bottomTier}
                           locked={sel.bottomLocked}
@@ -6090,7 +6096,7 @@ export default function App() {
           )}
 
           {/* Bottom Hotbar Dock */}
-          <div className={`${snap.ac130?.active || snap.saviorCutscene?.active || snap.detour?.cutsceneActive ? 'hidden ' : ''}absolute bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1.5 pointer-events-none max-w-[98vw] sm:max-w-[97vw]`}>
+          <div className={`${snap.ac130?.active || snap.vtol?.gunner || snap.saviorCutscene?.active || snap.detour?.cutsceneActive ? 'hidden ' : ''}absolute bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1.5 pointer-events-none max-w-[98vw] sm:max-w-[97vw]`}>
             <div className="fob-panel pointer-events-auto flex max-w-full items-stretch gap-1 overflow-x-auto p-1.5 touch-pan-x sm:gap-1.5">
               {(snap.detour?.active
                 ? snap.unlockedTowers
@@ -6098,7 +6104,7 @@ export default function App() {
                 ? TOWER_LIST.filter((t) => snap.activeChallenge!.allowedTowers.includes(t))
                 : TOWER_LIST.filter((t) => (snap.equippedTowers ?? profile.equippedTowers).includes(t))
               ).map((type, idx) => {
-                const cfg = TOWER_CONFIGS[type];
+                const cfg = getResolvedTowerDef(type, profile.equippedMods?.[type]);
                 const placed = snap.counts[type];
                 const unlocked = snap.detour?.active
                   ? snap.unlockedTowers.includes(type)
@@ -6373,25 +6379,57 @@ export default function App() {
             </div>
           )}
 
-          {/* JTAC Controllable VTOL Top HUD Strip */}
+          {/* VTOL: status strip, plus the first-person gunner sight */}
           {snap.vtol?.active && (
-            <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-2 rounded-[2px] bg-[#1a1f19]/94 border border-[#9a8458]/70 shadow-lg pointer-events-auto">
-              <Plane className="w-4 h-4 text-[#c2ac7c]" />
-              <span className="font-mono text-xs font-bold tracking-wider uppercase text-[#c2ac7c] tabular-nums">
-                VTOL ACTIVE · WASD TO FLY · {snap.vtol.remaining.toFixed(1)}s
-              </span>
-              <button
-                onClick={() => engineRef.current?.dismissVtol()}
-                className="px-2.5 py-1 rounded bg-[#282f28] hover:bg-[#374037] border border-[#5d685f] text-[11px] font-bold uppercase text-[#ede7d5] flex items-center gap-1 cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-                Exit
-              </button>
-            </div>
+            <>
+              {snap.vtol.gunner && (
+                <div className="absolute inset-0 z-10 pointer-events-none select-none shadow-[inset_0_0_170px_rgba(0,0,0,0.82)]">
+                  <div className="absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#bfd9a0]/90">
+                    <span className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#bfd9a0]" />
+                    <span className="absolute -left-4 top-1/2 w-4 border-t-2 border-[#bfd9a0]" />
+                    <span className="absolute -right-4 top-1/2 w-4 border-t-2 border-[#bfd9a0]" />
+                    <span className="absolute -bottom-4 left-1/2 h-4 border-l-2 border-[#bfd9a0]" />
+                  </div>
+                  <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
+                    <button
+                      onPointerDown={() => engineRef.current?.fireVtolMissile()}
+                      disabled={snap.vtol.rocketCd > 0}
+                      className="pointer-events-auto min-h-[48px] rounded-[2px] border border-[#d99026] bg-[#2a2216]/95 px-6 font-mono text-xs font-bold uppercase tracking-widest text-[#f0ad42] disabled:opacity-45 cursor-pointer"
+                    >
+                      {snap.vtol.rocketCd > 0 ? `Missile ${snap.vtol.rocketCd.toFixed(1)}s` : 'Fire missile'}
+                    </button>
+                    <div className="rounded bg-[#090d12]/80 px-3 py-0.5 font-mono text-[11px] text-[#dfd8c4]/85 whitespace-nowrap">
+                      Move to aim · Hold to fire 25mm · Space / Right-click missile · V leave seat
+                    </div>
+                  </div>
+                </div>
+              )}
+              <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-2 rounded-[2px] bg-[#1a1f19]/94 border border-[#9a8458]/70 shadow-lg pointer-events-auto whitespace-nowrap">
+                <Plane className="w-4 h-4 text-[#c2ac7c]" />
+                <span className="font-mono text-xs font-bold tracking-wider uppercase text-[#c2ac7c] tabular-nums">
+                  VTOL {snap.vtol.phase === 'inbound' ? 'attack run' : snap.vtol.phase === 'hover' ? 'on station' : 'egress'} · {snap.vtol.remaining.toFixed(0)}s
+                </span>
+                {snap.vtol.phase === 'hover' && (
+                  <button
+                    onClick={() => engineRef.current?.setGunnerView(snap.vtol?.gunner ? null : 'vtol')}
+                    className="px-2.5 py-1 rounded-[2px] bg-[#3a4a2c] hover:bg-[#48602f] border border-[#7c9e59] text-[11px] font-bold uppercase text-[#ede7d5] cursor-pointer"
+                  >
+                    {snap.vtol.gunner ? 'Leave seat' : 'Gunner view [V]'}
+                  </button>
+                )}
+                <button
+                  onClick={() => engineRef.current?.dismissVtol()}
+                  className="px-2.5 py-1 rounded-[2px] bg-[#282f28] hover:bg-[#374037] border border-[#5d685f] text-[11px] font-bold uppercase text-[#ede7d5] flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                  Dismiss
+                </button>
+              </div>
+            </>
           )}
 
           {/* AC-130 Gun-Operator Fullscreen HUD */}
-          {snap.ac130?.active && (() => {
+          {snap.ac130?.active && !snap.vtol?.gunner && (() => {
             const ac = snap.ac130!;
             const optic = ac.optic;
             const tintClass =
@@ -6471,12 +6509,18 @@ export default function App() {
                       />
                     </div>
                     <span className={`font-mono text-xs font-bold tabular-nums w-9 text-right ${ac.sortieRemaining < 6 ? 'text-[#d96963]' : 'text-white'}`}>
-                      {ac.sortieRemaining.toFixed(1)}s
+                      {Math.floor(ac.sortieRemaining / 60)}:{String(Math.floor(ac.sortieRemaining % 60)).padStart(2, '0')}
                     </span>
                   </div>
 
                   {/* Optic & Exit Controls */}
                   <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => engineRef.current?.setGunnerView(ac.gunner ? null : 'ac130')}
+                      className="px-2.5 py-1 rounded border border-[#7c9e59] bg-[#3a4a2c]/90 hover:bg-[#48602f] text-[#ede7d5] font-mono text-[11px] font-semibold tracking-wide cursor-pointer transition-colors"
+                    >
+                      {ac.gunner ? 'Tactical view' : 'Gunner view'} <span className="text-[#9a927d]">[V]</span>
+                    </button>
                     <button
                       onClick={() => engineRef.current?.cycleAc130Optic()}
                       className="px-2.5 py-1 rounded border border-[#5d685f] bg-[#1a1f19]/90 hover:bg-[#282f28] text-[#ede7d5] font-mono text-[11px] font-semibold tracking-wide cursor-pointer transition-colors"
@@ -6542,11 +6586,6 @@ export default function App() {
                   <div className="flex items-stretch gap-2 p-1.5 rounded-[2px] bg-[#090d12]/92 border border-[#4c564e]/85 shadow-2xl pointer-events-auto">
                     {ac.weapons.map((w, idx) => {
                       const active = ac.weapon === w.id;
-                      const ammoPct = w.reloading
-                        ? Math.max(0, Math.min(100, w.reloadProgress * 100))
-                        : w.maxAmmo > 0
-                        ? Math.max(0, Math.min(100, (w.ammo / w.maxAmmo) * 100))
-                        : 0;
                       return (
                         <button
                           key={w.id}
@@ -6568,25 +6607,17 @@ export default function App() {
                             <span className="font-mono text-[10px] text-[#9a927d] shrink-0">[{idx + 1}]</span>
                           </div>
                           <div className="flex items-center justify-between text-[10px] font-mono tabular-nums mb-1">
-                            <span className={w.reloading ? 'text-[#f0ad42] font-bold' : 'text-[#dfd8c4]'}>
-                              {w.reloading ? 'RELOAD' : `${w.ammo}/${w.maxAmmo}`}
-                            </span>
+                            <span className="text-[#dfd8c4]">∞ AMMO</span>
                             <span className="text-[#9a927d]">
                               {w.id === 'gatling_25' ? 'FAST' : w.id === 'bofors_40' ? 'AP' : 'SPLASH'}
                             </span>
-                          </div>
-                          <div className="h-1.5 w-full rounded-sm bg-[#282f28] overflow-hidden">
-                            <div
-                              className={`h-full transition-all duration-75 ${w.reloading ? 'bg-[#f0ad42]' : barAccent}`}
-                              style={{ width: `${ammoPct}%` }}
-                            />
                           </div>
                         </button>
                       );
                     })}
                   </div>
                   <div className="text-[11px] font-mono text-[#dfd8c4]/85 bg-[#090d12]/80 px-3 py-0.5 rounded whitespace-nowrap">
-                    WASD Fly Orbit · Mouse Aim · Hold LMB Fire · 1/2/3 Weapon · T Optic · Esc Exit
+                    WASD Fly Orbit · Move to aim · Hold to fire · 1/2/3 Weapon · V View · T Optic · Esc Exit
                   </div>
                 </div>
               </div>
