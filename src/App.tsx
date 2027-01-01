@@ -293,7 +293,7 @@ export default function App() {
   const lastMatIdRef = useRef<number>(0);
   const [fabNotice, setFabNotice] = useState<string>('');
   const [selectedFab, setSelectedFab] = useState<'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker'>('cobalt_9');
-  const [modBayTower, setModBayTower] = useState<'starbreaker' | 'cobalt_9' | null>(null);
+  const [modBayTower, setModBayTower] = useState<'starbreaker' | 'cobalt_9' | 'vanguard_mech' | null>(null);
   const [barracksTab, setBarracksTab] = useState<string>('all');
   const [showAudioModal, setShowAudioModal] = useState(false);
   const [openTablet, setOpenTablet] = useState<'drone' | 'jtac' | null>(null);
@@ -980,21 +980,25 @@ export default function App() {
               towerKills={
                 modBayTower === 'starbreaker'
                   ? (profile.starbreakerKills ?? 0)
-                  : (profile.cobalt9Kills ?? 0)
+                  : modBayTower === 'cobalt_9'
+                  ? (profile.cobalt9Kills ?? 0)
+                  : (profile.vanguardMechKills ?? 0)
               }
               towerWins={
                 modBayTower === 'starbreaker'
                   ? (profile.starbreakerWins ?? 0)
-                  : (profile.cobalt9Wins ?? 0)
+                  : modBayTower === 'cobalt_9'
+                  ? (profile.cobalt9Wins ?? 0)
+                  : (profile.vanguardMechWins ?? 0)
               }
               unlockedMods={profile.unlockedMods?.[modBayTower] ?? ['default']}
               equippedModId={profile.equippedMods?.[modBayTower] ?? 'default'}
-              onUnlockMod={(tower, modId: TowerModId) => {
+              onUnlockMod={(tower: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId) => {
                 const ok = engineRef.current?.unlockTowerMod(tower, modId) ?? false;
                 if (ok) engineRef.current?.playUiClick();
                 return ok;
               }}
-              onEquipMod={(tower, modId: TowerModId) => {
+              onEquipMod={(tower: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId) => {
                 const ok = engineRef.current?.equipTowerMod(tower, modId) ?? false;
                 if (ok) engineRef.current?.playUiClick();
                 return ok;
@@ -6648,7 +6652,7 @@ export default function App() {
                   [EXIT PILOT MODE (ESC)]
                 </button>
               </div>
-              <div className="pointer-events-auto fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[94vw] max-w-md border border-[#38bdf8]/70 bg-[#0b1820]/95 p-3 shadow-2xl">
+              <div className="pointer-events-auto fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[94vw] max-w-md bg-transparent border-0 p-3">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-2">
                   <Cpu className="w-4 h-4 text-[#38bdf8]" />
@@ -6698,8 +6702,16 @@ export default function App() {
                     : 'FIRE SALVO [RMB]'}
                 </button>
               </div>
+              <div className="mt-2 flex items-center justify-center gap-2 text-[9px] font-mono uppercase tracking-wider text-cyan-200">
+                <span>LEG</span>
+                <div className="relative h-1 w-28 overflow-hidden border border-cyan-400/60 bg-transparent">
+                  <div className="absolute left-1/2 top-0 h-full w-px bg-amber-300" />
+                  <div className="absolute left-[46%] top-0 h-full w-[8%] bg-cyan-300" />
+                </div>
+                <span>CAMERA</span>
+              </div>
               <div className="text-center font-mono text-[9px] text-[#94b4c4] uppercase tracking-wider">
-                WASD Move · Mouse Aim · LMB Autocannons · RMB Rocket Salvo · Esc Exit
+                WASD · A/D Steer · W/S Walk · LMB Fire · RMB Align Legs · F / FIRE SALVO · Esc Exit
               </div>
             </div>
           </>

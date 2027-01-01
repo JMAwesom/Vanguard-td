@@ -154,7 +154,7 @@ import {
   HERO_IK_TOWERS,
   HeroIKState,
 } from './hybridAnim';
-import { isStanceSettled, rigMotionBegin, rigMotionEnd, solidStanceApply, stanceApply, stanceRestore, strideFreq } from './rigMotion';
+import { isStanceSettled, rigMotionBegin, rigMotionEnd, solidStanceApply, stanceApply, stanceRestore, strideFreq, yawDelta } from './rigMotion';
 import {
   AOE_CORE_RADIUS,
   applyBlastFalloff,
@@ -370,6 +370,7 @@ interface TowerEntity {
   contractorEnforcerTimer?: number;
   stance?: TacticalStance;
   onCliff?: boolean;
+  mechAlignLegsYaw?: number;
   totalInvested: number;
   priority: TargetPriority;
   kills: number;
@@ -1758,6 +1759,8 @@ export class VanguardEngine {
     if (this.mechPilotTowerId !== null && this.mechPilotState === 'active') {
       if (e.code === 'KeyP') {
         this.togglePause();
+      } else if (e.code === 'KeyF') {
+        this.fireMechRocketSalvo();
       }
       return;
     }
@@ -2019,10 +2022,10 @@ export class VanguardEngine {
     if (this.mechPilotTowerId !== null && this.mechPilotState === 'active') {
       // Mouse look for first-person cockpit camera (when pointer locked)
       if (document.pointerLockElement) {
-        const dx = e.movementX * 0.003;
-        const dy = e.movementY * 0.003;
+        const dx = e.movementX * 0.004;
+        const dy = e.movementY * 0.004;
         this.mechPilotCamYaw -= dx;
-        this.mechPilotCamPitch = THREE.MathUtils.clamp(this.mechPilotCamPitch - dy, -1.1, 1.1);
+        this.mechPilotCamPitch = THREE.MathUtils.clamp(this.mechPilotCamPitch - dy, THREE.MathUtils.degToRad(-65), THREE.MathUtils.degToRad(55));
       }
       this.updateNdc(e);
       this.raycaster.setFromCamera(this.ndc, this.camera);
@@ -2100,10 +2103,11 @@ export class VanguardEngine {
     }
     if (e.button === 2) {
       if (this.mechPilotTowerId !== null && this.mechPilotState === 'active') {
-        this.updateNdc(e);
-        this.raycaster.setFromCamera(this.ndc, this.camera);
-        this.raycaster.ray.intersectPlane(_groundPlane, this.mechPilotAim);
-        this.fireMechRocketSalvo();
+        // Right-Click aligns lower legs to current upper-torso/camera yaw
+        const tw = this.towers.find((x) => x.id === this.mechPilotTowerId);
+        if (tw) {
+          tw.mechAlignLegsYaw = this.mechPilotCamYaw;
+        }
         return;
       }
       if (this.airstrikeTargeting) {
@@ -4702,30 +4706,38 @@ export class VanguardEngine {
     }
   }
 
-  // ── Armory // Mod Bay (Starbreaker + Cobalt-9) ───────────────────────────
+  // ── Armory // Mod Bay (Starbreaker + Cobalt-9 + Vanguard Mech) ───────────────────────────
 
-  public getEquippedMod(towerType: 'starbreaker' | 'cobalt_9'): TowerModId {
+  public getEquippedMod(towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech'): TowerModId {
     return (this.profile.equippedMods?.[towerType] as TowerModId | undefined) ?? 'default';
   }
 
-  public isModUnlocked(towerType: 'starbreaker' | 'cobalt_9', modId: TowerModId): boolean {
+  public isModUnlocked(towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId): boolean {
     if (modId === 'default') return true;
     return !!(this.profile.unlockedMods?.[towerType] ?? []).includes(modId);
   }
 
-  public unlockTowerMod(towerType: 'starbreaker' | 'cobalt_9', modId: TowerModId): boolean {
+  public unlockTowerMod(towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId): boolean {
     if (modId === 'default') return true;
     const def = getModDef(towerType, modId);
     if (this.isModUnlocked(towerType, modId)) return true;
     const lvl = getLevelFromXp(this.profile.xp).level;
-    const kills = towerType === 'starbreaker' ? (this.profile.starbreakerKills ?? 0) : (this.profile.cobalt9Kills ?? 0);
-    const wins = towerType === 'starbreaker' ? (this.profile.starbreakerWins ?? 0) : (this.profile.cobalt9Wins ?? 0);
+    const kills = towerType === 'starbreaker'
+      ? (this.profile.starbreakerKills ?? 0)
+      : towerType === 'cobalt_9'
+      ? (this.profile.cobalt9Kills ?? 0)
+      : (this.profile.vanguardMechKills ?? 0);
+    const wins = towerType === 'starbreaker'
+      ? (this.profile.starbreakerWins ?? 0)
+      : towerType === 'cobalt_9'
+      ? (this.profile.cobalt9Wins ?? 0)
+      : (this.profile.vanguardMechWins ?? 0);
     if (lvl < def.unlock.accountLevel || kills < def.unlock.kills || wins < def.unlock.wins || this.profile.credits < def.unlock.credits) {
       return false;
     }
     this.profile.credits -= def.unlock.credits;
     if (!this.profile.unlockedMods) {
-      this.profile.unlockedMods = { starbreaker: ['default'], cobalt_9: ['default'] };
+      this.profile.unlockedMods = { starbreaker: ['default'], cobalt_9: ['default'], vanguard_mech: ['default'] };
     }
     const list = this.profile.unlockedMods[towerType] ?? ['default'];
     if (!list.includes(modId)) list.push(modId);
@@ -4735,10 +4747,10 @@ export class VanguardEngine {
     return true;
   }
 
-  public equipTowerMod(towerType: 'starbreaker' | 'cobalt_9', modId: TowerModId): boolean {
+  public equipTowerMod(towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId): boolean {
     if (!this.isModUnlocked(towerType, modId)) return false;
     if (!this.profile.equippedMods) {
-      this.profile.equippedMods = { starbreaker: 'default', cobalt_9: 'default' };
+      this.profile.equippedMods = { starbreaker: 'default', cobalt_9: 'default', vanguard_mech: 'default' };
     }
     this.profile.equippedMods[towerType] = modId;
     this.persistProfile();
@@ -5899,12 +5911,12 @@ export class VanguardEngine {
     if (gated && path === 'top' && t.bottomTier > 0) return 0;
     if (path === 'top') {
       const effMax = hasModBay(t.type)
-        ? Math.max(0, getModDef(t.type, t.activeModId ?? 'default').levels.length - 1)
+        ? Math.max(0, getModDef(t.type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', t.activeModId ?? 'default').levels.length - 1)
         : getMaxTowerLevel(t.type);
       if (t.topTier >= effMax) return 0;
       if (!isOnePathTower(t.type) && t.bottomTier > 2 && t.topTier >= 2) return 0;
       const list = hasModBay(t.type)
-        ? getModDef(t.type, t.activeModId ?? 'default').upgrades
+        ? getModDef(t.type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', t.activeModId ?? 'default').upgrades
         : this.getUpgradeList(t.type, 'top');
       const info = list[t.topTier];
       if (!info) return 0;
@@ -6828,7 +6840,7 @@ export class VanguardEngine {
     const check = this.getPlacementCheck(type, x, z);
     if (!check.ok) return;
     const cfg = TOWER_CONFIGS[type];
-    const basePlaceCost = hasModBay(type) ? getModDef(type, this.getEquippedMod(type)).placeCost : cfg.cost;
+    const basePlaceCost = hasModBay(type) ? getModDef(type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', this.getEquippedMod(type)).placeCost : cfg.cost;
     const placeCost = Math.round(basePlaceCost * this.getTowerCostMult());
     this.cash -= placeCost;
 
@@ -6967,7 +6979,7 @@ export class VanguardEngine {
       group.add(rig.rootPivot);
       entity.scoutRig = rig;
     } else if (type === 'vanguard_mech') {
-      const rig = createVanguardMechModel(0, false);
+      const rig = createVanguardMechModel(0, false, entity.activeModId ?? 'default');
       group.add(rig.rootPivot);
       entity.vanguardMechRig = rig;
       entity.mechRocketCooldown = 1.5;
@@ -7548,7 +7560,7 @@ export class VanguardEngine {
         t.group.remove(t.vanguardMechRig.rootPivot);
         disposeObject3D(t.vanguardMechRig.rootPivot);
       }
-      const rig = createVanguardMechModel(vTop, !!t.tier6);
+      const rig = createVanguardMechModel(vTop, !!t.tier6, t.activeModId ?? 'default');
       rig.torsoPivot.rotation.y = t.angleY;
       t.group.add(rig.rootPivot);
       t.vanguardMechRig = rig;
@@ -8453,6 +8465,8 @@ export class VanguardEngine {
             this.profile.starbreakerKills = (this.profile.starbreakerKills ?? 0) + 1;
           } else if (owner.type === 'cobalt_9') {
             this.profile.cobalt9Kills = (this.profile.cobalt9Kills ?? 0) + 1;
+          } else if (owner.type === 'vanguard_mech') {
+            this.profile.vanguardMechKills = (this.profile.vanguardMechKills ?? 0) + 1;
           }
         }
         if (owner.type === 'headhunter') {
@@ -9534,13 +9548,15 @@ export class VanguardEngine {
       return;
     }
     this.phase = 'victory';
-    // Track Starbreaker / Cobalt-9 match wins for Armory Mod Bay unlock milestones
+    // Track Mod Bay match wins for unlock milestones
     if (!this.isSandbox) {
       const usedStarbreaker = this.towers.some((t) => t.type === 'starbreaker') || this.profile.equippedTowers.includes('starbreaker');
       const usedCobalt9 = this.towers.some((t) => t.type === 'cobalt_9') || this.profile.equippedTowers.includes('cobalt_9');
+      const usedVanguard = this.towers.some((t) => t.type === 'vanguard_mech') || this.profile.equippedTowers.includes('vanguard_mech');
       if (usedStarbreaker) this.profile.starbreakerWins = (this.profile.starbreakerWins ?? 0) + 1;
       if (usedCobalt9) this.profile.cobalt9Wins = (this.profile.cobalt9Wins ?? 0) + 1;
-      if (usedStarbreaker || usedCobalt9) this.persistProfile();
+      if (usedVanguard) this.profile.vanguardMechWins = (this.profile.vanguardMechWins ?? 0) + 1;
+      if (usedStarbreaker || usedCobalt9 || usedVanguard) this.persistProfile();
     }
     this.handleCampaignVictory();
     this.camShake = 0.9;
@@ -15692,16 +15708,18 @@ export class VanguardEngine {
       this.mechPilotCamPos.lerp(this.mechPilotCamSavedPos, alpha);
       this.mechPilotCamLook.lerp(this.mechPilotCamSavedTarget, alpha);
     } else {
-      // First-person cockpit camera: fixed at y +2.6 above mech, mouse look controls yaw/pitch
+      // First-person cockpit camera: flush with the front visor / +1.35m forward
       const rig = t.vanguardMechRig;
-      // Hide cockpit/head back-faces so they don't block first-person view
-      if (rig?.headPivot) {
-        rig.headPivot.visible = false;
-      }
-      // Keep autocannon arms visible at lower screen edges
-      const desiredCamX = t.x;
-      const desiredCamY = t.y + 2.6;
-      const desiredCamZ = t.z + 0.3;
+      // Hide cockpit/head/chest/canopy meshes while piloting
+      if (rig?.headPivot) rig.headPivot.visible = false;
+      if (rig?.torsoPivot) rig.torsoPivot.visible = false;
+      if (rig?.cockpitCanopy) rig.cockpitCanopy.visible = false;
+      // Keep weapon arms visible in the lower screen edges
+      const forwardX = -Math.sin(this.mechPilotCamYaw);
+      const forwardZ = -Math.cos(this.mechPilotCamYaw);
+      const desiredCamX = t.x + forwardX * 1.35;
+      const desiredCamY = t.y + 2.65;
+      const desiredCamZ = t.z + forwardZ * 1.35;
       // Apply mouse look: yaw around Y, pitch around X
       const yaw = this.mechPilotCamYaw;
       const pitch = this.mechPilotCamPitch;
@@ -15751,8 +15769,10 @@ export class VanguardEngine {
       }
       rig.visorMat.emissiveIntensity = THREE.MathUtils.lerp(3.2, 1.5, p);
       if (p >= 1) {
-        // Restore cockpit/head visibility after exiting pilot mode
+        // Restore cockpit/head/torso/canopy visibility after exiting pilot mode
         if (rig?.headPivot) rig.headPivot.visible = true;
+        if (rig?.torsoPivot) rig.torsoPivot.visible = true;
+        if (rig?.cockpitCanopy) rig.cockpitCanopy.visible = true;
         this.cleanupMechPilotDrone();
         this.mechPilotTowerId = null;
         this.mechPilotState = 'idle';
@@ -15769,24 +15789,33 @@ export class VanguardEngine {
       this.mechPilotDroneGroup.rotation.y = t.angleY;
     }
 
-    // WASD Movement across valid land/road (blocked by water, cliffs, and map bounds)
-    let moveX = 0;
-    let moveZ = 0;
-    if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) moveZ += 1;
-    if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) moveZ -= 1;
-    if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) moveX += 1;
-    if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) moveX -= 1;
-    if (moveX !== 0 || moveZ !== 0) {
-      const len = Math.hypot(moveX, moveZ);
-      moveX /= len;
-      moveZ /= len;
-      // Move relative to Mech facing direction
+    // WASD: A/D steer chassis, W/S walk strictly along chassis heading
+    let steering = 0;
+    if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) steering += 1;
+    if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) steering -= 1;
+    if (steering !== 0) {
+      t.angleY = lerpAngle(t.angleY, t.angleY + steering * 1.35 * dt, 1);
+      t.mechAlignLegsYaw = undefined;
+    }
+
+    if (t.mechAlignLegsYaw !== undefined) {
+      const target = t.mechAlignLegsYaw;
+      const diff = yawDelta(target, t.angleY);
+      const step = Math.sign(diff) * Math.min(Math.abs(diff), 2.40 * dt);
+      t.angleY += step;
+      if (Math.abs(diff) < 0.01) t.mechAlignLegsYaw = undefined;
+    }
+
+    let walk = 0;
+    if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) walk += 1;
+    if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) walk -= 1;
+
+    if (walk !== 0) {
+      // Move strictly along lower legs / chassis heading
       const fwdX = Math.sin(t.angleY);
       const fwdZ = Math.cos(t.angleY);
-      const rightX = -fwdZ;
-      const rightZ = fwdX;
-      const worldVx = (fwdX * moveZ + rightX * moveX) * 6.8;
-      const worldVz = (fwdZ * moveZ + rightZ * moveX) * 6.8;
+      const worldVx = fwdX * walk * 6.8;
+      const worldVz = fwdZ * walk * 6.8;
       const nx = THREE.MathUtils.clamp(t.x + worldVx * dt, -26, 26);
       const nz = THREE.MathUtils.clamp(t.z + worldVz * dt, -19, 19);
       const inWater = this.builtMap.isWaterPlaceable(nx, nz, 0.75);
@@ -19051,7 +19080,7 @@ export class VanguardEngine {
       : (this.isSandbox ? this.sandboxAllowTier6 : this.profile.unlockedTier6.includes(t.type));
     const apexLimitReached = !isTier6 && this.hasApexOfType(t.type, t.id);
     const maxTier = hasModBay(t.type)
-      ? Math.max(0, getModDef(t.type, t.activeModId ?? 'default').levels.length - 1)
+      ? Math.max(0, getModDef(t.type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', t.activeModId ?? 'default').levels.length - 1)
       : getMaxTowerLevel(t.type);
     const nextTier6 = !isTier6 && (t.topTier >= maxTier || t.bottomTier >= 5) ? t6Info : null;
     const isOnePath = isOnePathTower(t.type);
@@ -19065,7 +19094,7 @@ export class VanguardEngine {
       ? undefined
       : t.bottomTier >= 3 ? 'b' : t.topTier >= 3 ? 'a' : t.topTier === 2 ? 'choice' : 'linear';
     const topList = hasModBay(t.type)
-      ? getModDef(t.type, t.activeModId ?? 'default').upgrades
+      ? getModDef(t.type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', t.activeModId ?? 'default').upgrades
       : this.getUpgradeList(t.type, 'top');
     const bottomList = this.getUpgradeList(t.type, 'bottom');
     const costMult = this.getTowerCostMult();

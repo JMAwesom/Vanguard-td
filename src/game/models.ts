@@ -8679,10 +8679,17 @@ export interface VanguardMechRig extends R6Rig {
   recoilL: THREE.Group;
   recoilR: THREE.Group;
   recoilRail: THREE.Group;
+  cockpitCanopy?: THREE.Mesh;
 }
 
-export function createVanguardMechModel(topTier = 0, isTier6 = false): VanguardMechRig {
+export function createVanguardMechModel(topTier = 0, isTier6 = false, modId: string = 'default'): VanguardMechRig {
   const rootPivot = new THREE.Group();
+  rootPivot.userData.modVariant = modId;
+  if (modId === 'titan') {
+    topTier = Math.max(topTier, 4);
+  } else if (modId === 'rail_mech') {
+    topTier = Math.max(topTier, 5);
+  }
   const basePlateMat = sMat(0x2d353e, 0.78, 0.35);
   const hullMat = sMat(0x3f4c58, 0.56, 0.44);
   const armorMat = sMat(0x52606d, 0.52, 0.48);

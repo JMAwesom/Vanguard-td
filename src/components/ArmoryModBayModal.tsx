@@ -3,19 +3,19 @@ import * as THREE from 'three';
 import { X, Lock, Check, Shield, Crosshair, Zap, Award } from 'lucide-react';
 import { TOWER_MODS, TowerModDef, TowerModId, getModDef } from '../game/mods';
 import { DAMAGE_TYPE_META } from '../game/combatRules';
-import { createCobalt9Model, createStarbreakerModel, disposeObject3D } from '../game/models';
+import { createCobalt9Model, createStarbreakerModel, createVanguardMechModel, disposeObject3D } from '../game/models';
 import { TOWER_CONFIGS } from '../game/types';
 
 interface ArmoryModBayModalProps {
-  towerType: 'starbreaker' | 'cobalt_9';
+  towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech';
   accountLevel: number;
   credits: number;
   towerKills: number;
   towerWins: number;
   unlockedMods: string[];
   equippedModId: string;
-  onUnlockMod: (towerType: 'starbreaker' | 'cobalt_9', modId: TowerModId) => boolean;
-  onEquipMod: (towerType: 'starbreaker' | 'cobalt_9', modId: TowerModId) => boolean;
+  onUnlockMod: (towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId) => boolean;
+  onEquipMod: (towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId) => boolean;
   onClose: () => void;
 }
 
@@ -142,6 +142,8 @@ export const ArmoryModBayModal: React.FC<ArmoryModBayModalProps> = ({
     const rig =
       towerType === 'starbreaker'
         ? createStarbreakerModel(0, 0, selectedModId)
+        : towerType === 'vanguard_mech'
+        ? createVanguardMechModel(0, false, selectedModId)
         : createCobalt9Model(0, 0, selectedModId);
     const obj = rig.rootPivot;
     obj.rotation.y = -0.45;

@@ -6,7 +6,9 @@ export type TowerModId =
   | 'compact'
   | 'disruptor'
   | 'rotary_minigun'
-  | 'heavy_laser_sniper';
+  | 'heavy_laser_sniper'
+  | 'titan'
+  | 'rail_mech';
 
 export interface ModUnlockRequirement {
   accountLevel: number;
@@ -32,7 +34,7 @@ export interface ModLevelRow {
 
 export interface TowerModDef {
   id: TowerModId;
-  towerType: 'starbreaker' | 'cobalt_9';
+  towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech';
   slot: 'default' | 'branch_a' | 'branch_b';
   name: string;
   shortLabel: string;
@@ -54,9 +56,10 @@ export interface TowerModDef {
 export const MOD_BAY_ENABLED_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
   'starbreaker',
   'cobalt_9',
+  'vanguard_mech',
 ]);
 
-export function hasModBay(type: TowerType): type is 'starbreaker' | 'cobalt_9' {
+export function hasModBay(type: TowerType): type is 'starbreaker' | 'cobalt_9' | 'vanguard_mech' {
   return MOD_BAY_ENABLED_TOWERS.has(type);
 }
 
@@ -328,6 +331,67 @@ export const STARBREAKER_DISRUPTOR_LEVELS: ModLevelRow[] = [
 // COBALT-9 (Default + Rotary Plasma Minigun + Heavy Laser Sniper)
 // ---------------------------------------------------------------------------
 
+export const VANGUARD_MECH_DEFAULT_LEVELS: ModLevelRow[] = [
+  {
+    level: 0,
+    name: 'Standard Vanguard Mech',
+    cost: 12000,
+    damage: 28,
+    cooldown: 0.12,
+    range: 26,
+    accuracy: 88,
+    damageType: 'bullet',
+    pierce: 1,
+    hidden: false,
+    air: true,
+    special: 'Balanced twin rotary autocannons with shoulder rocket pods',
+  },
+];
+
+export const VANGUARD_TITAN_LEVELS: ModLevelRow[] = [
+  {
+    level: 0,
+    name: 'Titan',
+    cost: 14500,
+    damage: 28,
+    cooldown: 0.10,
+    range: 22,
+    accuracy: 84,
+    damageType: 'bullet',
+    pierce: 1,
+    hidden: false,
+    air: true,
+    special: 'Quad rotary miniguns · 8-rocket rapid burst',
+  },
+  { level: 1, name: 'Dual Feed Drums', cost: 3600, damage: 34, cooldown: 0.095, range: 22, accuracy: 84, damageType: 'bullet', pierce: 1, hidden: false, air: true, special: 'Balanced quad-feed ammunition system' },
+  { level: 2, name: 'Reinforced Titan Plating', cost: 7200, damage: 42, cooldown: 0.09, range: 23, accuracy: 85, damageType: 'bullet', pierce: 1, hidden: false, air: true, special: 'Broadened armor and sustained fire' },
+  { level: 3, name: 'Thermal Barrel Shrouds', cost: 13500, damage: 52, cooldown: 0.085, range: 24, accuracy: 86, damageType: 'bullet', pierce: 1, hidden: true, air: true, special: 'Hidden detection · thermal barrel shrouds' },
+  { level: 4, name: '16-Tube Salvo Rack', cost: 24000, damage: 64, cooldown: 0.08, range: 25, accuracy: 87, damageType: 'bullet', pierce: 1, hidden: true, air: true, special: '16-tube burst rocket rack' },
+  { level: 5, name: 'Apex Juggernaut Overdrive', cost: 42000, damage: 80, cooldown: 0.08, range: 26, accuracy: 88, damageType: 'bullet', pierce: 1, hidden: true, air: true, special: 'Apex Titan overdrive · relentless suppression' },
+];
+
+export const VANGUARD_RAIL_MECH_LEVELS: ModLevelRow[] = [
+  {
+    level: 0,
+    name: 'Rail Mech',
+    cost: 16000,
+    damage: 620,
+    cooldown: 3.4,
+    range: 44,
+    accuracy: 98,
+    damageType: 'heavy_laser',
+    pierce: 3,
+    hidden: true,
+    air: true,
+    special: 'Twin magnetic railguns · 12s linked beam secondary',
+  },
+  { level: 1, name: 'Extended Accelerator Rails', cost: 5500, damage: 850, cooldown: 3.3, range: 46, accuracy: 98, damageType: 'heavy_laser', pierce: 3, hidden: true, air: true, special: 'Longer accelerator rails' },
+  { level: 2, name: 'Dorsal Fire-Control Radar', cost: 11000, damage: 1150, cooldown: 3.1, range: 48, accuracy: 98, damageType: 'heavy_laser', pierce: 3, hidden: true, air: true, special: 'Dorsal radar · Hidden + Air detection' },
+  { level: 3, name: 'Sub-Zero Capacitor Coils', cost: 18000, damage: 1550, cooldown: 2.9, range: 50, accuracy: 99, damageType: 'heavy_laser', pierce: 4, hidden: true, air: true, special: 'Sub-zero capacitor coils' },
+  { level: 4, name: 'Piercing Sabot Slugs', cost: 32000, damage: 2100, cooldown: 2.7, range: 52, accuracy: 99, damageType: 'heavy_laser', pierce: 5, hidden: true, air: true, special: 'Piercing sabot slugs · +2 pierce' },
+  { level: 5, name: 'Orbital Lance Synchronizer', cost: 58000, damage: 2850, cooldown: 2.5, range: 54, accuracy: 99, damageType: 'heavy_laser', pierce: 5, hidden: true, air: true, special: 'Orbital Lance Synchronizer · MAX TIER' },
+];
+
 export const COBALT9_DEFAULT_LEVELS: ModLevelRow[] = [
   {
     level: 0,
@@ -588,7 +652,69 @@ function rowsToUpgrades(rows: ModLevelRow[]): UpgradeInfo[] {
   }));
 }
 
-export const TOWER_MODS: Record<'starbreaker' | 'cobalt_9', TowerModDef[]> = {
+export const TOWER_MODS: Record<'starbreaker' | 'cobalt_9' | 'vanguard_mech', TowerModDef[]> = {
+  vanguard_mech: [
+    {
+      id: 'default',
+      towerType: 'vanguard_mech',
+      slot: 'default',
+      name: 'Standard Vanguard Mech',
+      shortLabel: 'DEFAULT',
+      tagline: 'Balanced Bipedal Assault Walker',
+      summary: 'Balanced bipedal assault walker armed with twin rotary autocannons and shoulder rocket pods.',
+      damageType: 'bullet',
+      unlimitedAmmo: false,
+      placeCost: 12000,
+      baseDamage: 28,
+      baseCooldown: 0.12,
+      baseRange: 26,
+      baseAccuracy: 88,
+      basePierce: 1,
+      unlock: { accountLevel: 75, kills: 0, wins: 0, credits: 0 },
+      levels: VANGUARD_MECH_DEFAULT_LEVELS,
+      upgrades: rowsToUpgrades(VANGUARD_MECH_DEFAULT_LEVELS),
+    },
+    {
+      id: 'titan',
+      towerType: 'vanguard_mech',
+      slot: 'branch_a',
+      name: 'Titan',
+      shortLabel: 'MOD A · TITAN',
+      tagline: 'Quad Miniguns · Burst Rocket Juggernaut',
+      summary: 'Strips long-range optics for oversized reinforced armor plating, four high-RPM rotary miniguns, and rapid multi-tube burst rocket pods.',
+      damageType: 'bullet',
+      unlimitedAmmo: false,
+      placeCost: 14500,
+      baseDamage: 28,
+      baseCooldown: 0.10,
+      baseRange: 22,
+      baseAccuracy: 84,
+      basePierce: 1,
+      unlock: { accountLevel: 135, kills: 4000, wins: 10, credits: 55000 },
+      levels: VANGUARD_TITAN_LEVELS,
+      upgrades: rowsToUpgrades(VANGUARD_TITAN_LEVELS),
+    },
+    {
+      id: 'rail_mech',
+      towerType: 'vanguard_mech',
+      slot: 'branch_b',
+      name: 'Rail Mech',
+      shortLabel: 'MOD B · RAIL MECH',
+      tagline: 'Extreme-Range Dual Railgun Artillery Walker',
+      summary: 'Replaces rotary cannons and rocket pods with twin long-barrel magnetic railguns and a dorsal targeting radar.',
+      damageType: 'heavy_laser',
+      unlimitedAmmo: true,
+      placeCost: 16000,
+      baseDamage: 620,
+      baseCooldown: 3.4,
+      baseRange: 44,
+      baseAccuracy: 98,
+      basePierce: 3,
+      unlock: { accountLevel: 165, kills: 5000, wins: 12, credits: 65000 },
+      levels: VANGUARD_RAIL_MECH_LEVELS,
+      upgrades: rowsToUpgrades(VANGUARD_RAIL_MECH_LEVELS),
+    },
+  ],
   starbreaker: [
     {
       id: 'default',
@@ -721,13 +847,13 @@ export const TOWER_MODS: Record<'starbreaker' | 'cobalt_9', TowerModDef[]> = {
   ],
 };
 
-export function getModDef(towerType: 'starbreaker' | 'cobalt_9', modId?: string | null): TowerModDef {
+export function getModDef(towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId?: string | null): TowerModDef {
   const list = TOWER_MODS[towerType];
   return list.find((m) => m.id === modId) ?? list[0];
 }
 
 export function getModLevelRow(
-  towerType: 'starbreaker' | 'cobalt_9',
+  towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech',
   modId: string | undefined | null,
   tier: number
 ): ModLevelRow {

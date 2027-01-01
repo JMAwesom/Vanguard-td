@@ -23,7 +23,7 @@ export function getResolvedTowerDef(towerId: TowerType, equippedModId?: string |
   if (!hasModBay(towerId)) {
     return { ...cfg, damageType: getTowerDamageType(towerId, 0, 0, false), description: cfg.summary };
   }
-  const mod = getModDef(towerId, equippedModId);
+  const mod = getModDef(towerId as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', equippedModId);
   const isDefault = mod.id === 'default';
   return {
     ...cfg,
@@ -35,6 +35,6 @@ export function getResolvedTowerDef(towerId: TowerType, equippedModId?: string |
     modName: isDefault ? undefined : mod.name,
     damageType: mod.damageType,
     upgrades: mod.upgrades,
-    levelRow: (tier) => getModLevelRow(towerId, mod.id, tier),
+    levelRow: (tier) => getModLevelRow(towerId as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', mod.id, tier),
   };
 }

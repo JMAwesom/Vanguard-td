@@ -325,6 +325,8 @@ export interface PlayerProfile {
   starbreakerWins?: number;
   cobalt9Kills?: number;
   cobalt9Wins?: number;
+  vanguardMechKills?: number;
+  vanguardMechWins?: number;
   unlockedMods?: Partial<Record<TowerType, string[]>>;
   equippedMods?: Partial<Record<TowerType, string>>;
   voidMinerContractsDone?: boolean;
@@ -2058,8 +2060,10 @@ export function createDefaultProfile(): PlayerProfile {
     starbreakerWins: 0,
     cobalt9Kills: 0,
     cobalt9Wins: 0,
-    unlockedMods: { starbreaker: ['default'], cobalt_9: ['default'] },
-    equippedMods: { starbreaker: 'default', cobalt_9: 'default' },
+    vanguardMechKills: 0,
+    vanguardMechWins: 0,
+    unlockedMods: { starbreaker: ['default'], cobalt_9: ['default'], vanguard_mech: ['default'] },
+    equippedMods: { starbreaker: 'default', cobalt_9: 'default', vanguard_mech: 'default' },
     voidMinerContractsDone: false,
     voidMinerCutsceneSeen: false,
     voidMinerUnlocked: false,
@@ -2088,20 +2092,22 @@ export function createDefaultProfile(): PlayerProfile {
   };
 }
 
-export function getLevelFromXp(xp: number): { level: number; currentXp: number; nextLevelXp: number; progress: number } {
-  let level = 1;
+export const MAX_ACCOUNT_LEVEL = 225;
+
+export function getLevelFromXp(xp: number): { level: number; currentXp: number; nextLevelXp: number; progress: number } {  let level = 1;
   let remaining = Math.max(0, Math.floor(xp));
   let needed = 200;
-  while (remaining >= needed) {
+  while (level < 225 && remaining >= needed) {
     remaining -= needed;
     level += 1;
-    needed = Math.round(200 + (level - 1) * 90);
+    needed = level >= 225 ? 0 : Math.round(200 + (level - 1) * 90);
   }
+  const capped = level >= 225;
   return {
     level,
-    currentXp: remaining,
-    nextLevelXp: needed,
-    progress: Math.max(0, Math.min(1, remaining / needed)),
+    currentXp: capped ? 0 : remaining,
+    nextLevelXp: capped ? 0 : needed,
+    progress: capped ? 1 : Math.max(0, Math.min(1, remaining / needed)),
   };
 }
 
@@ -2128,7 +2134,7 @@ export function getXpForLevel(targetLevel: number): number {
 }
 
 export function applyAdminUnlockAll(profile: PlayerProfile, extraCampaignNodeKeys?: string[]): void {
-  const minAdminXp = getXpForLevel(150);
+  const minAdminXp = getXpForLevel(225);
   if (profile.xp < minAdminXp) profile.xp = minAdminXp;
   if (profile.credits < 999999) profile.credits = 999999;
 
@@ -2165,14 +2171,18 @@ export function applyAdminUnlockAll(profile: PlayerProfile, extraCampaignNodeKey
   profile.starbreakerWins = Math.max(profile.starbreakerWins ?? 0, 20);
   profile.cobalt9Kills = Math.max(profile.cobalt9Kills ?? 0, 5000);
   profile.cobalt9Wins = Math.max(profile.cobalt9Wins ?? 0, 20);
+  profile.vanguardMechKills = Math.max(profile.vanguardMechKills ?? 0, 5000);
+  profile.vanguardMechWins = Math.max(profile.vanguardMechWins ?? 0, 20);
   profile.unlockedMods = {
     ...(profile.unlockedMods ?? {}),
     starbreaker: ['default', 'compact', 'disruptor'],
     cobalt_9: ['default', 'rotary_minigun', 'heavy_laser_sniper'],
+    vanguard_mech: ['default', 'titan', 'rail_mech'],
   };
   if (!profile.equippedMods) profile.equippedMods = {};
   if (!profile.equippedMods.starbreaker) profile.equippedMods.starbreaker = 'default';
   if (!profile.equippedMods.cobalt_9) profile.equippedMods.cobalt_9 = 'default';
+  if (!profile.equippedMods.vanguard_mech) profile.equippedMods.vanguard_mech = 'default';
 
   for (const id of ALL_FABRICATION_MATERIAL_IDS) {
     profile.materials[id] = Math.max(profile.materials[id] ?? 0, 999);
@@ -2313,13 +2323,17 @@ export function loadProfile(): PlayerProfile {
       starbreakerWins: Math.max(0, Math.floor(parsed.starbreakerWins ?? 0)),
       cobalt9Kills: Math.max(0, Math.floor(parsed.cobalt9Kills ?? parsed.towerKills?.cobalt_9 ?? 0)),
       cobalt9Wins: Math.max(0, Math.floor(parsed.cobalt9Wins ?? 0)),
+      vanguardMechKills: Math.max(0, Math.floor(parsed.vanguardMechKills ?? parsed.towerKills?.vanguard_mech ?? 0)),
+      vanguardMechWins: Math.max(0, Math.floor(parsed.vanguardMechWins ?? 0)),
       unlockedMods: {
         starbreaker: Array.from(new Set(['default', ...(parsed.unlockedMods?.starbreaker ?? [])])),
         cobalt_9: Array.from(new Set(['default', ...(parsed.unlockedMods?.cobalt_9 ?? [])])),
+        vanguard_mech: Array.from(new Set(['default', ...(parsed.unlockedMods?.vanguard_mech ?? [])])),
       },
       equippedMods: {
         starbreaker: parsed.equippedMods?.starbreaker ?? 'default',
         cobalt_9: parsed.equippedMods?.cobalt_9 ?? 'default',
+        vanguard_mech: parsed.equippedMods?.vanguard_mech ?? 'default',
       },
       voidMinerContractsDone: !!parsed.voidMinerContractsDone,
       voidMinerCutsceneSeen: !!parsed.voidMinerCutsceneSeen,
