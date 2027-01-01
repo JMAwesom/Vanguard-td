@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { R6Rig } from './models';
+import { getToonMaterial } from './materialKit';
 
 const _vGeoCache = new Map<string, THREE.BufferGeometry>();
-const _vMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
 function vBox(w: number, h: number, d: number): THREE.BoxGeometry {
   const k = `b_${w.toFixed(3)}_${h.toFixed(3)}_${d.toFixed(3)}`;
@@ -28,24 +28,12 @@ function vCyl(rt: number, rb: number, h: number, seg = 8): THREE.CylinderGeometr
 
 function vMat(
   color: number,
-  roughness = 0.65,
-  metalness = 0.15,
-  emissive = 0,
-  emissiveIntensity = 0
-): THREE.MeshStandardMaterial {
-  const k = `m_${color}_${roughness.toFixed(2)}_${metalness.toFixed(2)}_${emissive}_${emissiveIntensity.toFixed(2)}`;
-  let m = _vMatCache.get(k);
-  if (!m) {
-    m = new THREE.MeshStandardMaterial({
-      color,
-      roughness,
-      metalness,
-      ...(emissive ? { emissive, emissiveIntensity } : {}),
-    });
-    m.userData.shared = true;
-    _vMatCache.set(k, m);
-  }
-  return m;
+  _roughness = 0.65,
+  _metalness = 0.15,
+  _emissive = 0,
+  _emissiveIntensity = 0
+): THREE.MeshToonMaterial {
+  return getToonMaterial({ color });
 }
 
 function addBox(

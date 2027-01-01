@@ -130,6 +130,8 @@ import {
   getSupplyLineStats,
 } from './types';
 import { createProceduralTextures, ProceduralTextures } from './textures';
+import { materialKit, createExtrudedOutlineGeometry, mergeOutlineGeometries } from './materialKit';
+import { RenderDebugOverlay } from './renderDebugOverlay';
 import { DeploymentFx } from './deployFx';
 import { applyTowerMotion } from './towerMotion';
 import {
@@ -467,6 +469,7 @@ interface TowerEntity {
   jtacWaypoint?: { x: number; z: number } | null;
   jtacSelectedStrike?: 'a10' | 'f16' | 'ac130' | 'vtol';
   shadowMesh: THREE.Mesh;
+  shadowInstanceIdx: number;
   // Combat state
   angleY: number;
   cooldown: number;
@@ -626,6 +629,7 @@ interface EnemyEntity {
   hitRadius: number;
   rig: R6Rig;
   shadowMesh: THREE.Mesh;
+  shadowInstanceIdx: number;
   walkPhase: number;
   shootCooldown: number;
   shootRecoil?: number;
@@ -697,6 +701,7 @@ interface UnitEntity {
   damage: number;
   rig: R6Rig;
   shadowMesh: THREE.Mesh;
+  shadowInstanceIdx: number;
   walkPhase: number;
   attackCooldown: number;
   burstRemaining: number;
@@ -945,6 +950,18 @@ export class VanguardEngine {
   private rocketMat = new THREE.MeshStandardMaterial({ color: 0xc9382e, emissive: 0xff6b00, emissiveIntensity: 0.7 });
   private shadowGeo = new THREE.PlaneGeometry(1, 1);
 
+  // Checkpoint 1: Shared instanced contact-shadow decal system (1 draw call total)
+  private shadowInstancedMesh: THREE.InstancedMesh | null = null;
+  private shadowInstanceCapacity = 512;
+  private shadowInstanceCount = 0;
+  private shadowInstanceEntityMap = new Map<object, number>(); // entity -> instance index
+  private shadowInstanceFreeList: number[] = [];
+  private shadowDummy = new THREE.Object3D();
+  private shadowScaleByEntity = new Map<object, number>();
+
+  // Checkpoint 1: [F3] render debug overlay
+  private debugOverlay: RenderDebugOverlay | null = null;
+
   // Camera state (Commander Drone observer with smooth inertia & banking)
   private camTarget = new THREE.Vector3(0, 0, 0);
   private camTargetGoal = new THREE.Vector3(0, 0, 0);
@@ -1132,6 +1149,9 @@ export class VanguardEngine {
   private mechPilotCamSavedTarget = new THREE.Vector3();
   private mechPilotCamPos = new THREE.Vector3();
   private mechPilotCamLook = new THREE.Vector3();
+  // First-person cockpit camera mouse look (independent of chassis heading)
+  private mechPilotCamYaw = 0;
+  private mechPilotCamPitch = 0;
   private saviorCutsceneActive = false;
   private saviorCutsceneElapsed = 0;
   private readonly saviorCutsceneDuration = 11.8;
@@ -1357,13 +1377,13 @@ export class VanguardEngine {
 
     this.camera = new THREE.PerspectiveCamera(45, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 0.5, 220);
 
-    // Balanced 3-point warm/cool outdoor rig
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x57534e, 0.82);
+    // Checkpoint 1: Warm sun / cool shadow lighting & atmospheric haze
+    const hemi = new THREE.HemisphereLight(0x7c93a8, 0x3a3f45, 0.85);
     hemi.position.set(0, 60, 0);
     this.scene.add(hemi);
     this.hemiLight = hemi;
 
-    const sun = new THREE.DirectionalLight(0xfff1d6, 1.85);
+    const sun = new THREE.DirectionalLight(0xfff0d6, 1.8);
     sun.position.set(28, 46, 26);
     sun.castShadow = !this.isSoftwareGl && this.effectsQuality === 'high';
     sun.shadow.mapSize.width = 2048;
@@ -1385,7 +1405,28 @@ export class VanguardEngine {
     this.scene.add(rim);
     this.rimLight = rim;
 
+    // Checkpoint 1: Horizon fog matching the cool slate palette
+    this.scene.fog = new THREE.FogExp2(0x7c8790, 0.0085);
+
     this.textures = createProceduralTextures(this.renderer);
+
+    // Checkpoint 2: Shared instanced contact-shadow decal (Y = 0.02, opacity 0.24, wider falloff, 1 draw call)
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: this.textures.contactShadow,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.24,
+    });
+    this.shadowInstancedMesh = new THREE.InstancedMesh(this.shadowGeo, shadowMat, this.shadowInstanceCapacity);
+    this.shadowInstancedMesh.rotation.x = -Math.PI / 2;
+    this.shadowInstancedMesh.position.y = 0.02;
+    this.shadowInstancedMesh.count = 0;
+    this.shadowInstancedMesh.frustumCulled = true;
+    this.shadowInstancedMesh.name = 'contact_shadow_instanced';
+    this.scene.add(this.shadowInstancedMesh);
+
+    // Checkpoint 1: [F3] render debug overlay
+    this.debugOverlay = new RenderDebugOverlay(this.renderer, this.container);
 
     // Ghost & Range rings
     this.ghostGroup.visible = false;
@@ -1487,6 +1528,66 @@ export class VanguardEngine {
     this.emitSnapshot(true);
     this.lastFrameMs = performance.now();
     this.scheduleNextFrame();
+  }
+
+  // ------------------------------------------------------------------
+  // Checkpoint 1: Instanced contact-shadow management (1 draw call total)
+  // ------------------------------------------------------------------
+
+  private allocateShadowInstance(entity: object, scale: number): number {
+    let idx: number;
+    if (this.shadowInstanceFreeList.length > 0) {
+      idx = this.shadowInstanceFreeList.pop()!;
+    } else {
+      idx = this.shadowInstanceCount;
+      this.shadowInstanceCount += 1;
+    }
+    this.shadowInstanceEntityMap.set(entity, idx);
+    this.shadowScaleByEntity.set(entity, scale);
+    return idx;
+  }
+
+  private releaseShadowInstance(entity: object): void {
+    const idx = this.shadowInstanceEntityMap.get(entity);
+    if (idx === undefined) return;
+    this.shadowInstanceEntityMap.delete(entity);
+    this.shadowScaleByEntity.delete(entity);
+    this.shadowInstanceFreeList.push(idx);
+  }
+
+  private updateShadowInstanceMatrix(entity: object, x: number, z: number): void {
+    const mesh = this.shadowInstancedMesh;
+    if (!mesh) return;
+    const idx = this.shadowInstanceEntityMap.get(entity);
+    if (idx === undefined) return;
+    const scale = this.shadowScaleByEntity.get(entity) ?? 1;
+    this.shadowDummy.position.set(x, 0.02, z);
+    this.shadowDummy.scale.setScalar(scale);
+    this.shadowDummy.rotation.x = -Math.PI / 2;
+    this.shadowDummy.updateMatrix();
+    mesh.setMatrixAt(idx, this.shadowDummy.matrix);
+  }
+
+  private updateAllShadowInstances(): void {
+    const mesh = this.shadowInstancedMesh;
+    if (!mesh) return;
+    // Update towers
+    for (const t of this.towers) {
+      if (t.hp <= 0) continue;
+      this.updateShadowInstanceMatrix(t, t.x, t.z);
+    }
+    // Update units
+    for (const u of this.units) {
+      if (u.hp <= 0) continue;
+      this.updateShadowInstanceMatrix(u, u.x, u.z);
+    }
+    // Update enemies
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      this.updateShadowInstanceMatrix(e, e.x, e.z);
+    }
+    mesh.count = this.shadowInstanceCount;
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   private applyMapAtmosphere() {
@@ -1916,6 +2017,13 @@ export class VanguardEngine {
     this.ac130AimScreenX = THREE.MathUtils.clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
     this.ac130AimScreenY = THREE.MathUtils.clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
     if (this.mechPilotTowerId !== null && this.mechPilotState === 'active') {
+      // Mouse look for first-person cockpit camera (when pointer locked)
+      if (document.pointerLockElement) {
+        const dx = e.movementX * 0.003;
+        const dy = e.movementY * 0.003;
+        this.mechPilotCamYaw -= dx;
+        this.mechPilotCamPitch = THREE.MathUtils.clamp(this.mechPilotCamPitch - dy, -1.1, 1.1);
+      }
       this.updateNdc(e);
       this.raycaster.setFromCamera(this.ndc, this.camera);
       this.raycaster.ray.intersectPlane(_groundPlane, this.mechPilotAim);
@@ -2967,9 +3075,8 @@ export class VanguardEngine {
       }
       this.spawnBurstParticles(u.x, 0.8, u.z, 0x38bdf8, 6, 3.5);
       this.scene.remove(u.rig.rootPivot);
-      this.scene.remove(u.shadowMesh);
+      this.releaseShadowInstance(u);
       disposeObject3D(u.rig.rootPivot);
-      (u.shadowMesh.material as THREE.Material).dispose();
       if (u.laserLine) this.scene.remove(u.laserLine);
     }
     this.units = survivingBoats;
@@ -5257,11 +5364,9 @@ export class VanguardEngine {
         if (t.supplyDeckMesh) t.supplyDeckMesh.visible = true;
         t.y = Math.max(t.y, deckY);
         t.group.position.y = t.y;
-        if (t.shadowMesh) t.shadowMesh.position.y = t.y + 0.04;
       } else if (t.type === 'first_responders') {
         t.y = Math.max(t.y, deckY);
         t.group.position.y = t.y;
-        if (t.shadowMesh) t.shadowMesh.position.y = t.y + 0.04;
       } else if (
         !this.isSpawnerTowerType(t.type) &&
         t.type !== 'gunboat' &&
@@ -5270,7 +5375,6 @@ export class VanguardEngine {
       ) {
         t.y = Math.max(t.y, deckY);
         t.group.position.y = t.y;
-        if (t.shadowMesh) t.shadowMesh.position.y = t.y + 0.04;
       }
     }
   }
@@ -6732,14 +6836,10 @@ export class VanguardEngine {
     const group = new THREE.Group();
     group.position.set(x, placeY, z);
 
-    const shadowMesh = new THREE.Mesh(
-      this.shadowGeo,
-      new THREE.MeshBasicMaterial({ map: this.textures.contactShadow, transparent: true, depthWrite: false, opacity: type === 'gunboat' ? 0.25 : 0.45 })
-    );
+    // Checkpoint 1: Instanced contact shadow instead of per-tower mesh (1 draw call total)
     const shScale = type === 'barracks' ? 5.2 : type === 'pmc_base' ? 6.0 : type === 'gunboat' ? 4.4 : 2.5;
-    shadowMesh.scale.setScalar(shScale);
-    shadowMesh.position.y = type === 'gunboat' ? 0.04 : 0.05;
-    group.add(shadowMesh);
+    // Shadow is positioned at world (x, 0.02, z) by the instanced system; group position handles local offset
+    const shadowInstanceIdx = this.allocateShadowInstance(group, shScale);
 
     const hitGeo = new THREE.BoxGeometry(cfg.footprint * 2.1, 3.6, cfg.footprint * 2.1);
     const hitProxy = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ visible: false }));
@@ -6769,7 +6869,8 @@ export class VanguardEngine {
       hp: initMaxHp,
       maxHp: initMaxHp,
       group,
-      shadowMesh,
+      shadowMesh: null as unknown as THREE.Mesh,
+      shadowInstanceIdx,
       angleY: 0,
       cooldown: 0,
       ammo:
@@ -7019,7 +7120,6 @@ export class VanguardEngine {
       entity.pmcBaseRig = rig;
       const nearest = this.findNearestRoadPoint(x, z);
       group.rotation.y = Math.atan2(nearest.x - x, nearest.z - z);
-      shadowMesh.rotation.y = -group.rotation.y;
     } else if (type === 'droid_station') {
       const dg = createDroidStationModel(0);
       group.add(dg);
@@ -7027,7 +7127,6 @@ export class VanguardEngine {
       entity.droidStationTimers = {};
       const nearest = this.findNearestRoadPoint(x, z);
       group.rotation.y = Math.atan2(nearest.x - x, nearest.z - z);
-      shadowMesh.rotation.y = -group.rotation.y;
     } else if (type === 'supply_line') {
       const sg = createSupplyLineModel(0);
       group.add(sg);
@@ -7040,7 +7139,6 @@ export class VanguardEngine {
       // Rotate barracks door toward nearest road point
       const nearest = this.findNearestRoadPoint(x, z);
       group.rotation.y = Math.atan2(nearest.x - x, nearest.z - z);
-      shadowMesh.rotation.y = -group.rotation.y;
     }
 
     if (this.effectsQuality === 'low') applyLowDetailVisibility(group, true);
@@ -7694,13 +7792,9 @@ export class VanguardEngine {
     rig.rootPivot.rotation.y = Math.atan2(_vecB.x, _vecB.z);
     this.scene.add(rig.rootPivot);
 
-    const shadowMesh = new THREE.Mesh(
-      this.shadowGeo,
-      new THREE.MeshBasicMaterial({ map: this.textures.contactShadow, transparent: true, depthWrite: false, opacity: st.flying ? 0.28 : 0.44 })
-    );
-    shadowMesh.scale.setScalar(isBigBoss ? 4.6 : type === 'pmc_apc' ? 4.5 : type === 'armored_truck' ? 3.8 : isExo ? 3.0 : 1.7);
-    shadowMesh.position.set(x, 0.08, z);
-    this.scene.add(shadowMesh);
+    // Checkpoint 1: Instanced contact shadow (1 draw call total)
+    const shadowScale = isBigBoss ? 4.6 : type === 'pmc_apc' ? 4.5 : type === 'armored_truck' ? 3.8 : isExo ? 3.0 : 1.7;
+    const shadowInstanceIdx = this.allocateShadowInstance(rig.rootPivot, shadowScale);
 
     const bossVariant = isBigBoss ? resolveBossVariant(this.difficulty) : null;
     const mods = this.getEffectiveModifiers();
@@ -7744,7 +7838,8 @@ export class VanguardEngine {
       flying: !!st.flying,
       hitRadius: st.hitRadius,
       rig,
-      shadowMesh,
+      shadowMesh: null as unknown as THREE.Mesh,
+      shadowInstanceIdx,
       walkPhase: Math.random() * Math.PI * 2,
       shootCooldown: 0.6 + Math.random() * 0.5,
       flashTimer: 0,
@@ -7902,10 +7997,7 @@ export class VanguardEngine {
     rig.rootPivot.rotation.y = faceAngle;
     this.scene.add(rig.rootPivot);
 
-    const shadowMesh = new THREE.Mesh(
-      this.shadowGeo,
-      new THREE.MeshBasicMaterial({ map: this.textures.contactShadow, transparent: true, depthWrite: false, opacity: 0.42 })
-    );
+    // Checkpoint 1: Instanced contact shadow (1 draw call total)
     const shScale =
       type === 'scrap_warrig' ? 4.4 :
       type === 'pmc_heavy_tank' ? 3.8 :
@@ -7913,9 +8005,7 @@ export class VanguardEngine {
       type === 'police_car' || type === 'scrap_truck' || type === 'response_boat' ? 2.8 :
       type === 'scrap_buggy' || type === 'strike_mech' ? 2.4 :
       type === 'railtrooper' ? 2.1 : 1.6;
-    shadowMesh.scale.setScalar(shScale);
-    shadowMesh.position.set(x, y + 0.08, z);
-    this.scene.add(shadowMesh);
+    const shadowInstanceIdx = this.allocateShadowInstance(rig.rootPivot, shScale);
 
     let laserLine: THREE.Line | undefined;
     if (type === 'railtrooper') {
@@ -7963,7 +8053,8 @@ export class VanguardEngine {
       range: st.range,
       damage: st.damage + dmgBonus,
       rig,
-      shadowMesh,
+      shadowMesh: null as unknown as THREE.Mesh,
+      shadowInstanceIdx,
       waterStationX,
       waterStationZ,
       waterPatrolAx,
@@ -8598,13 +8689,8 @@ export class VanguardEngine {
     rig.rootPivot.rotation.y = u.rig.rootPivot.rotation.y + Math.PI;
     this.scene.add(rig.rootPivot);
 
-    const shadowMesh = new THREE.Mesh(
-      this.shadowGeo,
-      new THREE.MeshBasicMaterial({ map: this.textures.contactShadow, transparent: true, depthWrite: false, opacity: 0.44 })
-    );
-    shadowMesh.scale.setScalar(1.7);
-    shadowMesh.position.set(u.x, 0.08, u.z);
-    this.scene.add(shadowMesh);
+    // Checkpoint 1: Instanced contact shadow (1 draw call total)
+    const shadowInstanceIdx = this.allocateShadowInstance(rig.rootPivot, 1.7);
 
     const maxHp = Math.max(st.hp, Math.round(u.maxHp));
     const currentHp = Math.max(60, Math.round(u.hp));
@@ -8626,7 +8712,8 @@ export class VanguardEngine {
       flying: false,
       hitRadius: st.hitRadius,
       rig,
-      shadowMesh,
+      shadowMesh: null as unknown as THREE.Mesh,
+      shadowInstanceIdx,
       walkPhase: u.walkPhase,
       shootCooldown: 0.45,
       flashTimer: 0,
@@ -9062,6 +9149,8 @@ export class VanguardEngine {
     }
 
     this.renderer.render(this.scene, this.camera);
+    this.updateAllShadowInstances();
+    this.debugOverlay?.tick();
     this.renderOverlay();
 
     if (now - this.lastSnapshotMs > 120) {
@@ -10840,7 +10929,7 @@ export class VanguardEngine {
     t.bobPhase += dt;
     rig.capePivot.rotation.x = 0.08 + Math.sin(t.bobPhase * 2.2) * 0.08;
     const baseGlow = t.topTier >= 5 ? 2.4 : t.topTier >= 3 ? 1.9 : t.topTier >= 1 ? 1.5 : 1.3;
-    rig.bladeGlowMat.emissiveIntensity = baseGlow + Math.min(1.4, stacks * 0.03);
+    (rig.bladeGlowMat as THREE.MeshToonMaterial).emissiveIntensity = baseGlow + Math.min(1.4, stacks * 0.03);
 
     // Animate weighty two-handed horizontal/diagonal cleave swing & dual-tone crescent slash arc
     const arcMat = rig.slashArc.material as THREE.MeshBasicMaterial;
@@ -15503,11 +15592,17 @@ export class VanguardEngine {
     this.mechPilotCamSavedPos.copy(this.camera.position);
     this.mechPilotCamSavedTarget.copy(this.camTarget);
     this.mechPilotCamPos.copy(this.camera.position);
-    this.mechPilotCamLook.set(t.x, t.y + 2.4, t.z);
+    // First-person cockpit camera: y +2.6 above ground, slightly forward of torso
+    this.mechPilotCamLook.set(t.x, t.y + 2.6, t.z + 0.3);
+    this.mechPilotCamPos.set(t.x, t.y + 2.6, t.z + 0.3);
+    this.mechPilotCamYaw = t.angleY;
+    this.mechPilotCamPitch = 0;
     this.mechPilotAim.set(t.x + Math.sin(t.angleY) * 12, 0, t.z + Math.cos(t.angleY) * 12);
     this.createMechPilotDrone(t.x, t.y + 11.5, t.z);
     this.audio.playPlace();
     this.emitSnapshot(true);
+    // Request pointer lock for first-person mouse look
+    this.renderer.domElement.requestPointerLock?.();
     return true;
   }
 
@@ -15517,6 +15612,10 @@ export class VanguardEngine {
     this.mechPilotState = 'undocking';
     this.mechPilotDockTimer = 0;
     this.mechPilotFiring = false;
+    // Release pointer lock if active
+    if (document.pointerLockElement) {
+      document.exitPointerLock();
+    }
     this.emitSnapshot(true);
   }
 
@@ -15588,22 +15687,34 @@ export class VanguardEngine {
       this.updateCamera(dt);
       return;
     }
-    const backX = -Math.sin(t.angleY);
-    const backZ = -Math.cos(t.angleY);
-    const rightX = Math.cos(t.angleY);
-    const rightZ = -Math.sin(t.angleY);
-    const desiredCamX = t.x + backX * 10.5 + rightX * 2.2;
-    const desiredCamY = t.y + 6.8;
-    const desiredCamZ = t.z + backZ * 10.5 + rightZ * 2.2;
     const alpha = 1 - Math.exp(-7.5 * dt);
     if (this.mechPilotState === 'undocking') {
       this.mechPilotCamPos.lerp(this.mechPilotCamSavedPos, alpha);
       this.mechPilotCamLook.lerp(this.mechPilotCamSavedTarget, alpha);
     } else {
-      _vecA.set(desiredCamX, desiredCamY, desiredCamZ);
-      this.mechPilotCamPos.lerp(_vecA, alpha);
-      _vecB.set(t.x - backX * 5.0, t.y + 2.4, t.z - backZ * 5.0);
-      this.mechPilotCamLook.lerp(_vecB, alpha);
+      // First-person cockpit camera: fixed at y +2.6 above mech, mouse look controls yaw/pitch
+      const rig = t.vanguardMechRig;
+      // Hide cockpit/head back-faces so they don't block first-person view
+      if (rig?.headPivot) {
+        rig.headPivot.visible = false;
+      }
+      // Keep autocannon arms visible at lower screen edges
+      const desiredCamX = t.x;
+      const desiredCamY = t.y + 2.6;
+      const desiredCamZ = t.z + 0.3;
+      // Apply mouse look: yaw around Y, pitch around X
+      const yaw = this.mechPilotCamYaw;
+      const pitch = this.mechPilotCamPitch;
+      _vecA.set(
+        -Math.sin(yaw) * Math.cos(pitch),
+        Math.sin(pitch),
+        -Math.cos(yaw) * Math.cos(pitch)
+      );
+      this.mechPilotCamPos.set(desiredCamX, desiredCamY, desiredCamZ);
+      _vecB.copy(this.mechPilotCamPos).add(_vecA);
+      this.mechPilotCamLook.copy(_vecB);
+      // Aim target for projectiles follows camera look direction
+      this.mechPilotAim.copy(_vecB);
     }
     this.camera.position.copy(this.mechPilotCamPos);
     this.camera.lookAt(this.mechPilotCamLook);
@@ -15640,6 +15751,8 @@ export class VanguardEngine {
       }
       rig.visorMat.emissiveIntensity = THREE.MathUtils.lerp(3.2, 1.5, p);
       if (p >= 1) {
+        // Restore cockpit/head visibility after exiting pilot mode
+        if (rig?.headPivot) rig.headPivot.visible = true;
         this.cleanupMechPilotDrone();
         this.mechPilotTowerId = null;
         this.mechPilotState = 'idle';
@@ -15700,14 +15813,16 @@ export class VanguardEngine {
       rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(rig.torsoPivot.rotation.z, 0, 1 - Math.exp(-10 * dt));
     }
 
-    // Track cursor aim on upper torso & arms
+    // Track cursor aim on upper torso & arms — independent of chassis heading in first-person mode
     const aimDx = this.mechPilotAim.x - t.x;
     const aimDz = this.mechPilotAim.z - t.z;
     if (Math.hypot(aimDx, aimDz) > 0.4) {
       const desiredYaw = Math.atan2(aimDx, aimDz);
-      t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-12 * dt));
+      // Torso aims independently; chassis angleY stays for WASD movement
+      rig.torsoPivot.rotation.y = lerpAngle(rig.torsoPivot.rotation.y, desiredYaw, 1 - Math.exp(-10 * dt));
+    } else {
+      rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(rig.torsoPivot.rotation.y, t.angleY, 1 - Math.exp(-10 * dt));
     }
-    rig.torsoPivot.rotation.y = t.angleY;
     rig.leftArmPivot.rotation.x = -0.05;
     rig.rightArmPivot.rotation.x = -0.05;
 
@@ -16569,7 +16684,7 @@ export class VanguardEngine {
             u.rig.turretPivot.rotation.y = lerpAngle(u.rig.turretPivot.rotation.y, 0, 1 - Math.exp(-5 * dt));
           }
           u.rig.torsoPivot.position.y = 0.55 + Math.sin(this.simTime * 22 + u.id) * 0.015;
-          u.shadowMesh.position.set(u.x, 0.08, u.z);
+    
           continue;
         }
         const target = this.findTarget(u.x, u.z, u.range, 'first', st.hiddenDetection, st.flyingDetection);
@@ -16687,7 +16802,7 @@ export class VanguardEngine {
             }
           }
         }
-        u.shadowMesh.position.set(u.x, 0.08, u.z);
+  
         continue;
       }
 
@@ -16741,7 +16856,7 @@ export class VanguardEngine {
 
         // Smoothly blended R6 retreat jog OR rolling wheels for vehicles
         applyCrowdUnitClipBlend(u, dt, this.effectsQuality, isDistantUnit);
-        u.shadowMesh.position.set(u.x, 0.08, u.z);
+  
         continue;
       }
 
@@ -16785,7 +16900,7 @@ export class VanguardEngine {
           u.y = floatY;
           u.rig.rootPivot.position.set(u.x, floatY + Math.sin(this.simTime * 3.0 + u.id) * 0.08, u.z);
           u.rig.torsoPivot.rotation.z = Math.sin(this.simTime * 2.2 + u.id) * 0.04;
-          u.shadowMesh.position.set(u.x, floatY + 0.02, u.z);
+    
         } else {
           // Road vehicle (Police Car / Ambulance): drives on the road to mid-map, stays flat, spins wheels!
           const vehLane = u.lane ?? 0;
@@ -16821,7 +16936,7 @@ export class VanguardEngine {
             u.y = 0;
             u.rig.rootPivot.position.set(u.x, 0, u.z);
           }
-          u.shadowMesh.position.set(u.x, 0.04, u.z);
+
         }
 
         // Mid-map boat heals damaged towers & allies if on Healer path!
@@ -17084,7 +17199,7 @@ export class VanguardEngine {
         this.followLaneSmooth(u, _vecA.x + rightX * u.lateralOffset, _vecA.z + rightZ * u.lateralOffset, dt);
         u.y = hoverY;
         u.rig.rootPivot.position.set(u.x, hoverY, u.z);
-        u.shadowMesh.position.set(u.x, 0.08, u.z);
+  
 
         const moveAngle = Math.atan2(-_vecB.x, -_vecB.z);
         u.rig.rootPivot.rotation.y = lerpAngle(u.rig.rootPivot.rotation.y, moveAngle, 1 - Math.exp(-10 * dt));
@@ -17096,7 +17211,7 @@ export class VanguardEngine {
       } else if (target) {
         u.y = hoverY;
         u.rig.rootPivot.position.set(u.x, hoverY, u.z);
-        u.shadowMesh.position.set(u.x, 0.08, u.z);
+  
         u.noTargetTimer = 0;
         if (u.aimState === 'idle') {
           u.aimState = 'aiming';
@@ -17117,7 +17232,7 @@ export class VanguardEngine {
 
         if (u.aimState !== 'ready') {
           if (u.laserLine) u.laserLine.visible = false;
-          u.shadowMesh.position.set(u.x, 0.08, u.z);
+    
           continue;
         }
 
@@ -17210,7 +17325,7 @@ export class VanguardEngine {
         }
       }
 
-      u.shadowMesh.position.set(u.x, 0.08, u.z);
+
     }
 
     // Pairwise 2D circle separation pass (separately for ground vs air planes), clamped to road curbs
@@ -17256,7 +17371,7 @@ export class VanguardEngine {
         a.z = _vecA.z + aRightZ * aLat;
         a.rig.rootPivot.position.x = a.x;
         a.rig.rootPivot.position.z = a.z;
-        a.shadowMesh.position.set(a.x, 0.08, a.z);
+
 
         this.builtMap.getPointAtDistanceLane(b.lane ?? 0, b.dist, _vecA, _vecB);
         const bRightX = -_vecB.z;
@@ -17271,7 +17386,7 @@ export class VanguardEngine {
         b.z = _vecA.z + bRightZ * bLat;
         b.rig.rootPivot.position.x = b.x;
         b.rig.rootPivot.position.z = b.z;
-        b.shadowMesh.position.set(b.x, 0.08, b.z);
+
       }
     }
   }
@@ -17578,7 +17693,7 @@ export class VanguardEngine {
       e.x = _vecA.x + rightX * e.lateralOffset;
       e.z = _vecA.z + rightZ * e.lateralOffset;
       e.rig.rootPivot.position.set(e.x, 0, e.z);
-      e.shadowMesh.position.set(e.x, 0.08, e.z);
+
 
       const moveYaw = Math.atan2(_vecB.x, _vecB.z);
       e.rig.rootPivot.rotation.y = lerpAngle(e.rig.rootPivot.rotation.y, moveYaw, 1 - Math.exp(-10 * dt));
@@ -17975,12 +18090,12 @@ export class VanguardEngine {
         }
         if (e.skipDeathAnim) {
           this.scene.remove(e.rig.rootPivot);
-          this.scene.remove(e.shadowMesh);
+          this.releaseShadowInstance(e);
           disposeObject3D(e.rig.rootPivot);
-          (e.shadowMesh.material as THREE.Material).dispose();
         } else {
           const kind: DeathKind = e.rig.rotors ? 'aircraft' : e.rig.wheels ? 'vehicle' : 'soldier';
-          this.deathFx.spawn(this.scene, e.rig.rootPivot, e.shadowMesh, kind, this.effectsQuality, e.rig, e.hitFromYaw);
+          this.releaseShadowInstance(e);
+          this.deathFx.spawn(this.scene, e.rig.rootPivot, null, kind, this.effectsQuality, e.rig, e.hitFromYaw);
         }
         this.enemies.splice(i, 1);
       }
@@ -18001,12 +18116,12 @@ export class VanguardEngine {
         }
         if (u.skipDeathAnim) {
           this.scene.remove(u.rig.rootPivot);
-          this.scene.remove(u.shadowMesh);
+          this.releaseShadowInstance(u);
           disposeObject3D(u.rig.rootPivot);
-          (u.shadowMesh.material as THREE.Material).dispose();
         } else {
           const kind: DeathKind = u.rig.isTank || u.rig.wheels ? 'vehicle' : u.rig.rotors ? 'aircraft' : 'soldier';
-          this.deathFx.spawn(this.scene, u.rig.rootPivot, u.shadowMesh, kind, this.effectsQuality, u.rig, u.hitFromYaw);
+          this.releaseShadowInstance(u);
+          this.deathFx.spawn(this.scene, u.rig.rootPivot, null, kind, this.effectsQuality, u.rig, u.hitFromYaw);
         }
         this.units.splice(i, 1);
       }
@@ -18100,14 +18215,14 @@ export class VanguardEngine {
 
     for (const e of this.enemies) {
       this.scene.remove(e.rig.rootPivot);
-      this.scene.remove(e.shadowMesh);
+      this.releaseShadowInstance(e);
       disposeObject3D(e.rig.rootPivot);
     }
     this.enemies = [];
 
     for (const u of this.units) {
       this.scene.remove(u.rig.rootPivot);
-      this.scene.remove(u.shadowMesh);
+      this.releaseShadowInstance(u);
       disposeObject3D(u.rig.rootPivot);
       if (u.laserLine) this.scene.remove(u.laserLine);
     }
@@ -20960,6 +21075,14 @@ export class VanguardEngine {
     this.mortarShellGeo.dispose();
     this.particleGeo.dispose();
     this.shadowGeo.dispose();
+    if (this.shadowInstancedMesh) {
+      this.scene.remove(this.shadowInstancedMesh);
+      this.shadowInstancedMesh.geometry.dispose();
+      (this.shadowInstancedMesh.material as THREE.Material).dispose();
+      this.shadowInstancedMesh = null;
+    }
+    this.debugOverlay?.dispose();
+    this.debugOverlay = null;
     this.bulletMatFriendly.dispose();
     this.bulletMatEnemy.dispose();
     this.rocketMat.dispose();

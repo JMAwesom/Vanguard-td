@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getToonMaterial } from './materialKit';
 
 /**
  * Multi-part, real-world-proportioned weapon meshes for every humanoid rig.
@@ -36,7 +37,6 @@ export type WeaponKind =
   | 'heavy_cannon';
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
-const matCache = new Map<string, THREE.MeshStandardMaterial>();
 
 function boxGeo(w: number, h: number, d: number): THREE.BufferGeometry {
   const k = `b${w}_${h}_${d}`;
@@ -78,20 +78,8 @@ function torusGeo(r: number, t: number): THREE.BufferGeometry {
   }
   return g;
 }
-function m(color: number, rough = 0.6, metal = 0.2, emissive = 0, ei = 0): THREE.MeshStandardMaterial {
-  const k = `${color}_${rough}_${metal}_${emissive}_${ei}`;
-  let x = matCache.get(k);
-  if (!x) {
-    x = new THREE.MeshStandardMaterial({
-      color,
-      roughness: rough,
-      metalness: metal,
-      ...(emissive ? { emissive, emissiveIntensity: ei } : {}),
-    });
-    x.userData.shared = true;
-    matCache.set(k, x);
-  }
-  return x;
+function m(color: number, _rough = 0.6, _metal = 0.2, _emissive = 0, _ei = 0): THREE.MeshToonMaterial {
+  return getToonMaterial({ color });
 }
 
 // Palette (kept dark and matte: grounded military look)

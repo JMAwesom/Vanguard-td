@@ -6063,7 +6063,7 @@ export default function App() {
                         />
                       )}
                       {/* Bottom Path (keep visible when opposite path is T5 so 5-1 / 5-2 remain buyable) */}
-                      {sel.branchState !== 'a' && (!sel.nextTier6 || sel.bottomTier < 5) && (
+                      {!sel.isOnePath && sel.branchState !== 'a' && (!sel.nextTier6 || sel.bottomTier < 5) && (
                         <UpgradeButton
                           towerType={sel.type}
                           label={sel.branchState ? 'Path B' : 'Bottom Path'}
@@ -6638,7 +6638,17 @@ export default function App() {
 
           {/* Vanguard Mech Manual Pilot HUD */}
           {snap.mechPilot && (
-            <div className="pointer-events-auto fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[94vw] max-w-md border border-[#38bdf8]/70 bg-[#0b1820]/95 p-3 shadow-2xl">
+            <>
+              {/* Persistent Exit Pilot Mode button pinned top-center */}
+              <div className="pointer-events-auto fixed top-1/4 left-1/2 -translate-x-1/2 z-50">
+                <button
+                  onClick={() => engineRef.current?.exitMechPilotMode()}
+                  className="px-4 py-2 border border-[#f0b4b0]/60 bg-[#9e2a24]/90 text-white font-stencil text-xs font-bold uppercase tracking-[0.14em] cursor-pointer shadow-[0_0_20px_rgba(158,42,36,0.6)] hover:bg-[#b5332c] transition-colors"
+                >
+                  [EXIT PILOT MODE (ESC)]
+                </button>
+              </div>
+              <div className="pointer-events-auto fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[94vw] max-w-md border border-[#38bdf8]/70 bg-[#0b1820]/95 p-3 shadow-2xl">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-2">
                   <Cpu className="w-4 h-4 text-[#38bdf8]" />
@@ -6692,6 +6702,7 @@ export default function App() {
                 WASD Move · Mouse Aim · LMB Autocannons · RMB Rocket Salvo · Esc Exit
               </div>
             </div>
+          </>
           )}
 
           {/* Missing Cave Proximity / Active Anomaly HUD Prompts */}

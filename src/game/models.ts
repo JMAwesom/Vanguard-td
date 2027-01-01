@@ -15,6 +15,7 @@ import {
   createScrapWarRigModel,
   createStrikeTurretTruckModel,
 } from './vehicleModels';
+import { getToonMaterial } from './materialKit';
 
 export interface R6Rig {
   rootPivot: THREE.Group;
@@ -40,7 +41,7 @@ export interface R6Rig {
   altWeaponMesh?: THREE.Object3D;
   coaxMuzzle?: THREE.Object3D;
   knifeMesh?: THREE.Object3D;
-  cloakMaterials?: THREE.MeshStandardMaterial[];
+  cloakMaterials?: THREE.Material[];
   groundOffsetY?: number;
   primaryGrip?: THREE.Object3D;
   supportGrip?: THREE.Object3D;
@@ -239,8 +240,15 @@ export interface AAGunnerRig {
 export const SNIPER_TORSO_X = Math.PI / 2 - 0.16;
 export const SNIPER_ARM_BASE_X = -Math.PI / 2 - SNIPER_TORSO_X;
 
-function mat(color: number, roughness = 0.65, metalness = 0.1, extra?: Partial<THREE.MeshStandardMaterialParameters>) {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+function mat(color: number, _roughness = 0.65, _metalness = 0.1, extra?: Partial<THREE.MeshToonMaterialParameters>) {
+  const { emissive, emissiveIntensity, ...rest } = extra ?? {};
+  const e = emissive !== undefined ? (emissive as number) : 0;
+  const ei = emissiveIntensity ?? 0;
+  return getToonMaterial({
+    ...rest,
+    color,
+    ...(e ? { emissive: e, emissiveIntensity: ei } : {}),
+  });
 }
 
 function addShadow(mesh: THREE.Mesh, cast = true, receive = true) {
@@ -287,24 +295,12 @@ function sTorus(r: number, tube: number, radialSeg = 6, tubSeg = 12): THREE.Toru
 
 function sMat(
   color: number,
-  roughness = 0.65,
-  metalness = 0.1,
+  _roughness = 0.65,
+  _metalness = 0.1,
   emissive = 0,
   emissiveIntensity = 0
-): THREE.MeshStandardMaterial {
-  const key = `m_${color}_${roughness.toFixed(2)}_${metalness.toFixed(2)}_${emissive}_${emissiveIntensity.toFixed(2)}`;
-  let m = _sMatCache.get(key);
-  if (!m) {
-    m = new THREE.MeshStandardMaterial({
-      color,
-      roughness,
-      metalness,
-      ...(emissive ? { emissive, emissiveIntensity } : {}),
-    });
-    m.userData.shared = true;
-    _sMatCache.set(key, m);
-  }
-  return m;
+): THREE.MeshToonMaterial {
+  return getToonMaterial({ color, ...(emissive ? { emissive, emissiveIntensity } : {}) });
 }
 
 function markDetail<T extends THREE.Object3D>(obj: T): T {
@@ -4924,11 +4920,11 @@ function attachBarrelSuppressor(weaponPivot: THREE.Group, zPos: number, length: 
 }
 
 function applyCloakShimmer(rig: R6Rig, opacity: number) {
-  const mats: THREE.MeshStandardMaterial[] = [];
+  const mats: THREE.Material[] = [];
   rig.rootPivot.traverse((child) => {
     const m = child as THREE.Mesh;
     if (!m.isMesh || m === rig.muzzleFlash) return;
-    if (m.material instanceof THREE.MeshStandardMaterial) {
+    if (m.material instanceof THREE.MeshStandardMaterial || m.material instanceof THREE.MeshToonMaterial) {
       const cloned = m.material.clone();
       cloned.transparent = true;
       cloned.opacity = opacity;
@@ -6323,7 +6319,7 @@ export function createCobalt9Model(topTier = 0, bottomTier = 0, modId?: string):
 
 export interface StarbreakerRig extends R6Rig {
   modVariant: 'default' | 'compact' | 'disruptor';
-  capacitorGlowMat: THREE.MeshStandardMaterial;
+  capacitorGlowMat: THREE.Material;
 }
 
 /**
@@ -6541,7 +6537,7 @@ export function createStarbreakerModel(topTier = 0, _bottomTier = 0, modId?: str
 
 export interface HeadhunterRig extends R6Rig {
   slashArc: THREE.Mesh;
-  bladeGlowMat: THREE.MeshStandardMaterial;
+  bladeGlowMat: THREE.Material;
   capePivot: THREE.Group;
 }
 

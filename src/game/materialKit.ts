@@ -54,13 +54,21 @@ function markShared<T extends THREE.Material | THREE.Texture>(asset: T): T {
 }
 
 /**
+ * Checkpoint 1 tuning values for the cel-shaded industrial aesthetic.
+ * All values are procedural — zero external asset dependencies.
+ */
+export const TOON_RAMP_STEPS = new Uint8Array([72, 176, 255]); // shadow / midtone / lit
+export const OUTLINE_WIDTH = 0.018; // meters, physical ink-line thickness
+export const OUTLINE_COLOR = 0x1e1b18; // dark charcoal
+export const OUTLINE_MIN_SIZE = 0.08; // meters — sub-parts below this size get no outline
+
+/**
  * Shared 3-step cel-shading gradient map using NearestFilter for crisp military
  * stylized bands (shadow / midtone / lit) with zero extra texture lookups.
  */
 export function getToonGradientTexture(): THREE.DataTexture {
   if (!_toonGradientTex) {
-    // 3 discrete luminance steps: deep shadow, midtone, full key light
-    const steps = new Uint8Array([82, 172, 255]);
+    const steps = TOON_RAMP_STEPS;
     const tex = new THREE.DataTexture(steps, 3, 1, THREE.RedFormat);
     tex.minFilter = THREE.NearestFilter;
     tex.magFilter = THREE.NearestFilter;
@@ -159,9 +167,9 @@ export function getToonMaterial(opts: ToonMaterialOptions): THREE.MeshToonMateri
 
 /**
  * Shared `BackSide` unlit material for lightweight inverted-hull outlines.
- * Keep draw calls low by applying only to major character/enemy silhouettes.
+ * Charcoal `#1e1b18` by default. Shared across all outlines so draw calls stay low.
  */
-export function getOutlineMaterial(color = 0x101418): THREE.MeshBasicMaterial {
+export function getOutlineMaterial(color = OUTLINE_COLOR): THREE.MeshBasicMaterial {
   const key = `out_${color}`;
   let mat = _outlineMatCache.get(key);
   if (!mat) {
@@ -178,31 +186,142 @@ export function getOutlineMaterial(color = 0x101418): THREE.MeshBasicMaterial {
 }
 
 /**
- * Adds a lightweight inverted-hull outline child sharing the target mesh's
- * geometry and a singleton `BackSide` `MeshBasicMaterial`.
+ * Cache of extruded outline geometries keyed by source geometry uid + width.
+ * Avoids rebuilding the same offset geometry for repeated tower/unit/vehicle types.
+ */
+const _outlineGeoCache = new Map<string, THREE.BufferGeometry>();
+
+/**
+ * Creates an extruded outline geometry by offsetting each vertex along its
+ * normal: `position += normal * outlineWidth`. Produces a crisp ink-line shell
+ * suitable for `THREE.BackSide` rendering.
+ */
+export function createExtrudedOutlineGeometry(
+  geometry: THREE.BufferGeometry,
+  outlineWidth = OUTLINE_WIDTH
+): THREE.BufferGeometry {
+  const cacheKey = `${geometry.id}_${outlineWidth.toFixed(4)}`;
+  const cached = _outlineGeoCache.get(cacheKey);
+  if (cached) return cached;
+
+  const posAttr = geometry.attributes.position;
+  const normalAttr = geometry.attributes.normal;
+  if (!posAttr || !normalAttr) {
+    const fallback = geometry.clone();
+    _outlineGeoCache.set(cacheKey, fallback);
+    return fallback;
+  }
+
+  const count = posAttr.count;
+  const positions = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+
+  const position = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+
+  for (let i = 0; i < count; i++) {
+    position.fromBufferAttribute(posAttr, i);
+    normal.fromBufferAttribute(normalAttr, i);
+    position.addScaledVector(normal, outlineWidth);
+
+    positions[i * 3] = position.x;
+    positions[i * 3 + 1] = position.y;
+    positions[i * 3 + 2] = position.z;
+
+    normals[i * 3] = normal.x;
+    normals[i * 3 + 1] = normal.y;
+    normals[i * 3 + 2] = normal.z;
+  }
+
+  const extrudedGeo = geometry.clone();
+  extrudedGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  extrudedGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  extrudedGeo.attributes.position.needsUpdate = true;
+  extrudedGeo.attributes.normal.needsUpdate = true;
+  extrudedGeo.computeBoundingBox();
+  extrudedGeo.computeBoundingSphere();
+
+  _outlineGeoCache.set(cacheKey, extrudedGeo);
+  return extrudedGeo;
+}
+
+/**
+ * Merges multiple outline geometries into a single BufferGeometry for static
+ * tower outlines, reducing draw calls. All source geometries must use the same
+ * outline width and material.
+ */
+export function mergeOutlineGeometries(
+  geometries: THREE.BufferGeometry[],
+  outlineWidth = OUTLINE_WIDTH
+): THREE.BufferGeometry {
+  const merged = new THREE.BufferGeometry();
+  const positions: number[] = [];
+  const normals: number[] = [];
+
+  const position = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+
+  for (const geo of geometries) {
+    const posAttr = geo.attributes.position;
+    const norAttr = geo.attributes.normal;
+    if (!posAttr || !norAttr) continue;
+
+    for (let i = 0; i < posAttr.count; i++) {
+      position.fromBufferAttribute(posAttr, i);
+      normal.fromBufferAttribute(norAttr, i);
+      position.addScaledVector(normal, outlineWidth);
+
+      positions.push(position.x, position.y, position.z);
+      normals.push(normal.x, normal.y, normal.z);
+    }
+  }
+
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/**
+ * Adds a lightweight inverted-hull outline child to `mesh`. The outline shell is
+ * built by extruding vertex positions along normals by `outlineWidth` meters and
+ * rendering with `THREE.BackSide` + shared charcoal `MeshBasicMaterial`.
  *
- * Intended strictly for major character/enemy silhouette meshes (torso, hull,
- * head/helmet) so total draw calls stay low and steady at 60 FPS.
+ * Intended for major silhouettes (towers, vehicles, units) so total draw calls
+ * stay low. Outline geometry is cached per source geometry + width.
  */
 export function addInvertedHullOutline(
   mesh: THREE.Mesh,
-  thicknessScale = 1.055,
-  color = 0x101418
-): THREE.Mesh {
+  outlineWidth = OUTLINE_WIDTH,
+  color = OUTLINE_COLOR
+): THREE.Mesh | null {
   const existing = mesh.children.find((c) => c.userData?.isOutlineHull) as THREE.Mesh | undefined;
   if (existing) {
-    existing.scale.setScalar(thicknessScale);
-    return existing;
+    if (existing.userData.outlineWidth === outlineWidth) return existing;
+    mesh.remove(existing);
+    existing.geometry.dispose();
   }
 
-  const hull = new THREE.Mesh(mesh.geometry, getOutlineMaterial(color));
+  // Exclude tiny sub-parts (< OUTLINE_MIN_SIZE m) from outlines to keep draw calls low
+  const geo = mesh.geometry;
+  if (geo.boundingBox) {
+    const size = new THREE.Vector3();
+    geo.boundingBox.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z);
+    if (maxDim < OUTLINE_MIN_SIZE) return null;
+  }
+
+  const outlineGeo = createExtrudedOutlineGeometry(mesh.geometry, outlineWidth);
+  const hull = new THREE.Mesh(outlineGeo, getOutlineMaterial(color));
   hull.name = `${mesh.name || 'silhouette'}_outline`;
-  hull.scale.setScalar(thicknessScale);
+  hull.scale.setScalar(1);
   hull.castShadow = false;
   hull.receiveShadow = false;
   hull.userData.isOutlineHull = true;
   hull.userData.ignoreGroundBounds = true;
   hull.userData.lowDetail = true;
+  hull.userData.outlineWidth = outlineWidth;
   mesh.add(hull);
   return hull;
 }
@@ -211,14 +330,63 @@ export function addInvertedHullOutline(
 export function createOutlinedMesh(
   geometry: THREE.BufferGeometry,
   material: THREE.Material,
-  thicknessScale = 1.055,
-  outlineColor = 0x101418
+  outlineWidth = OUTLINE_WIDTH,
+  outlineColor = OUTLINE_COLOR
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  addInvertedHullOutline(mesh, thicknessScale, outlineColor);
+  addInvertedHullOutline(mesh, outlineWidth, outlineColor);
   return mesh;
+}
+
+/**
+ * Merges all inverted-hull outline children of a root group into a single mesh,
+ * replacing per-sub-part outline draw calls with one draw call per tower/vehicle root.
+ * Excludes sub-parts below OUTLINE_MIN_SIZE automatically (they were already skipped
+ * by addInvertedHullOutline).
+ */
+export function mergeTowerOutlines(root: THREE.Group, outlineWidth = OUTLINE_WIDTH): THREE.Mesh | null {
+  const outlines: THREE.Mesh[] = [];
+  root.traverse((child) => {
+    if (child.userData?.isOutlineHull && 'isMesh' in child && child.isMesh) {
+      outlines.push(child as THREE.Mesh);
+    }
+  });
+
+  if (outlines.length === 0) return null;
+  if (outlines.length === 1) return outlines[0];
+
+  // Remove individual outline children
+  outlines.forEach((o) => {
+    const parent = o.parent as THREE.Group;
+    if (parent) parent.remove(o);
+  });
+
+  // Merge geometries
+  const mergedGeo = mergeOutlineGeometries(
+    outlines.map((o) => o.geometry),
+    outlineWidth
+  );
+
+  const merged = new THREE.Mesh(mergedGeo, getOutlineMaterial(OUTLINE_COLOR));
+  merged.name = `${root.name || 'root'}_merged_outline`;
+  merged.castShadow = false;
+  merged.receiveShadow = false;
+  merged.userData.isOutlineHull = true;
+  merged.userData.ignoreGroundBounds = true;
+  merged.userData.lowDetail = true;
+  merged.userData.outlineWidth = outlineWidth;
+  merged.userData.isMergedOutline = true;
+  root.add(merged);
+
+  // Dispose individual geometries that are no longer used
+  outlines.forEach((o) => {
+    if (o.geometry.userData.shared !== true) o.geometry.dispose();
+    (o.material as THREE.Material).dispose();
+  });
+
+  return merged;
 }
 
 /** Pre-built PBR preset lookup for Vanguard TD's grounded military-realism palette. */
@@ -317,6 +485,9 @@ export const materialKit = {
   getOutlineMaterial,
   addInvertedHullOutline,
   createOutlinedMesh,
+  createExtrudedOutlineGeometry,
+  mergeOutlineGeometries,
+  mergeTowerOutlines,
 } as const;
 
 /** Explicitly disposes every cached shared material and gradient texture. */
@@ -327,6 +498,8 @@ export function disposeMaterialKit(): void {
   _toonCache.clear();
   _outlineMatCache.forEach((m) => m.dispose());
   _outlineMatCache.clear();
+  _outlineGeoCache.forEach((g) => g.dispose());
+  _outlineGeoCache.clear();
   if (_toonGradientTex) {
     _toonGradientTex.dispose();
     _toonGradientTex = null;

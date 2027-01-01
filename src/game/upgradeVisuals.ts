@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { TowerType } from './types';
 import type { R6Rig } from './models';
+import { getToonMaterial } from './materialKit';
 
 const _uGeoCache = new Map<string, THREE.BufferGeometry>();
-const _uMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
 function uBox(w: number, h: number, d: number): THREE.BoxGeometry {
   const k = `b_${w.toFixed(3)}_${h.toFixed(3)}_${d.toFixed(3)}`;
@@ -29,24 +29,12 @@ function uCyl(rt: number, rb: number, h: number, seg = 8): THREE.CylinderGeometr
 
 function uMat(
   color: number,
-  roughness = 0.62,
-  metalness = 0.22,
+  _roughness = 0.62,
+  _metalness = 0.22,
   emissive = 0,
   emissiveIntensity = 0
-): THREE.MeshStandardMaterial {
-  const k = `m_${color}_${roughness.toFixed(2)}_${metalness.toFixed(2)}_${emissive}_${emissiveIntensity.toFixed(2)}`;
-  let m = _uMatCache.get(k);
-  if (!m) {
-    m = new THREE.MeshStandardMaterial({
-      color,
-      roughness,
-      metalness,
-      ...(emissive ? { emissive, emissiveIntensity } : {}),
-    });
-    m.userData.shared = true;
-    _uMatCache.set(k, m);
-  }
-  return m;
+): THREE.MeshToonMaterial {
+  return getToonMaterial({ color, ...(emissive ? { emissive, emissiveIntensity } : {}) });
 }
 
 function addBox(

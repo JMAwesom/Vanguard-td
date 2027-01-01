@@ -412,7 +412,7 @@ export type DeathKind = 'soldier' | 'vehicle' | 'aircraft';
 
 interface ActiveDeath {
   root: THREE.Object3D;
-  shadow: THREE.Mesh;
+  shadow: THREE.Mesh | null;
   kind: DeathKind;
   elapsed: number;
   duration: number;
@@ -436,7 +436,7 @@ export class DeathFxManager {
   spawn(
     scene: THREE.Scene,
     root: THREE.Object3D,
-    shadow: THREE.Mesh,
+    shadow: THREE.Mesh | null,
     kind: DeathKind,
     quality: EffectsQuality,
     rig?: R6Rig,
@@ -509,7 +509,7 @@ export class DeathFxManager {
         d.root.position.y = Math.max(-0.9, d.startY + (quality === 'low' ? -p * 3.2 : -p * p * 4.1));
       }
 
-      const shMat = d.shadow.material as THREE.MeshBasicMaterial;
+      const shMat = d.shadow?.material as THREE.MeshBasicMaterial | undefined;
       if (shMat && 'opacity' in shMat) {
         shMat.opacity = Math.max(0, 0.42 * (1 - p));
       }
@@ -528,9 +528,11 @@ export class DeathFxManager {
 
   private cleanupOne(d: ActiveDeath): void {
     this.scene?.remove(d.root);
-    this.scene?.remove(d.shadow);
+    if (d.shadow) {
+      this.scene?.remove(d.shadow);
+      (d.shadow.material as THREE.Material).dispose();
+    }
     disposeObject3D(d.root);
-    (d.shadow.material as THREE.Material).dispose();
   }
 }
 

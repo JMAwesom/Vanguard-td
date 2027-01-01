@@ -37,7 +37,10 @@ export function selectSpawnerLane(
   return lane;
 }
 
-/** Physical road collision radius per unit archetype (in world units). */
+/** Physical road collision radius per unit archetype (in world units).
+ * Vehicles use capsule width/2 as radius so infantry properly avoid them.
+ * width: 1.5 m (light vehicles) to 3.6 m (heavy vehicles), length: 2.8–3.6 m.
+ */
 export function getUnitCollisionRadius(
   unitType: string,
   isTank = false,
@@ -53,7 +56,7 @@ export function getUnitCollisionRadius(
     unitType === 'destroyer_x' ||
     unitType === 'juggernaut'
   ) {
-    return 1.35;
+    return 1.8; // heavy vehicle: width ~3.6 m capsule
   }
   if (
     isVehicle ||
@@ -67,9 +70,9 @@ export function getUnitCollisionRadius(
     unitType === 'scrap_guntruck' ||
     unitType === 'response_boat'
   ) {
-    return 0.95;
+    return 0.75; // light vehicle: width 1.5 m capsule
   }
-  return 0.45;
+  return 0.45; // infantry
 }
 
 /** Staggered spawn-exit lateral offset cycle so squads enter in natural columns. */
@@ -81,7 +84,7 @@ export function getSpawnLateralStagger(seqIndex: number): number {
 }
 
 export const ROAD_CURB_HALF_WIDTH = 1.1;
-export const OVERTAKE_MAX_LATERAL = 0.85;
+export const OVERTAKE_MAX_LATERAL = 0.9; // meters — infantry shift around vehicles
 
 export interface FollowCandidate {
   id: number;

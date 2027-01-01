@@ -32,6 +32,11 @@ export interface ProceduralTextures {
   water: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
   stripe: THREE.CanvasTexture;
+  // Weathered industrial textures (Checkpoint 1)
+  concretePanels: THREE.CanvasTexture;      // concrete with panel seams + rivets
+  rainStreaks: THREE.CanvasTexture;         // vertical water-stain streaks
+  rivetedMetal: THREE.CanvasTexture;        // riveted metal plate texture
+  aoGrime: THREE.CanvasTexture;             // darker grime near bottom (Y=0)
   dispose: () => void;
 }
 
@@ -141,11 +146,11 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   }
   const water = finalizeTexture(wCanvas, 6, 1.5, maxAniso);
 
-  // Radial contact shadow
+  // Radial contact shadow — wider, softer falloff (Checkpoint 2)
   const [shCanvas, shCtx] = makeCanvas(128);
-  const grad = shCtx.createRadialGradient(64, 64, 8, 64, 64, 60);
+  const grad = shCtx.createRadialGradient(64, 64, 6, 64, 64, 64);
   grad.addColorStop(0, 'rgba(0,0,0,0.52)');
-  grad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+  grad.addColorStop(0.35, 'rgba(0,0,0,0.22)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   shCtx.fillStyle = grad;
   shCtx.fillRect(0, 0, 128, 128);
@@ -168,6 +173,132 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
   }
   const stripe = finalizeTexture(stCanvas, 2, 1, maxAniso);
 
+  // ------------------------------------------------------------------
+  // Weathered industrial textures (Checkpoint 1) — 100% procedural CanvasTexture
+  // ------------------------------------------------------------------
+
+  // Concrete with panel seams + rivets — large concrete wall/foundation plates
+  const [cpCanvas, cpCtx] = makeCanvas(256);
+  cpCtx.fillStyle = '#7a8288';
+  cpCtx.fillRect(0, 0, 256, 256);
+  // Base concrete noise
+  for (let i = 0; i < 1200; i++) {
+    cpCtx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.07)';
+    cpCtx.fillRect(Math.random() * 256, Math.random() * 256, 6, 6);
+  }
+  // Panel seams — grid of 4 panels (128x128 each)
+  cpCtx.strokeStyle = 'rgba(15,20,25,0.45)';
+  cpCtx.lineWidth = 4;
+  for (let i = 0; i <= 256; i += 128) {
+    cpCtx.beginPath();
+    cpCtx.moveTo(i, 0);
+    cpCtx.lineTo(i, 256);
+    cpCtx.moveTo(0, i);
+    cpCtx.lineTo(256, i);
+    cpCtx.stroke();
+  }
+  // Rivet dots along seams
+  cpCtx.fillStyle = 'rgba(40,45,52,0.75)';
+  for (let i = 16; i < 256; i += 32) {
+    cpCtx.beginPath(); cpCtx.arc(i, 0, 2.5, 0, Math.PI * 2); cpCtx.fill();
+    cpCtx.beginPath(); cpCtx.arc(i, 256, 2.5, 0, Math.PI * 2); cpCtx.fill();
+    cpCtx.beginPath(); cpCtx.arc(0, i, 2.5, 0, Math.PI * 2); cpCtx.fill();
+    cpCtx.beginPath(); cpCtx.arc(256, i, 2.5, 0, Math.PI * 2); cpCtx.fill();
+  }
+  // Interior rivet grid
+  cpCtx.fillStyle = 'rgba(35,40,47,0.55)';
+  for (let y = 40; y < 256; y += 40) {
+    for (let x = 40; x < 256; x += 40) {
+      cpCtx.beginPath(); cpCtx.arc(x, y, 2, 0, Math.PI * 2); cpCtx.fill();
+    }
+  }
+  const concretePanels = finalizeTexture(cpCanvas, 4, 4, maxAniso);
+
+  // Vertical rain / water-stain streaks — for weathered concrete and metal
+  const [rsCanvas, rsCtx] = makeCanvas(256);
+  rsCtx.fillStyle = '#6e757b';
+  rsCtx.fillRect(0, 0, 256, 256);
+  // Subtle base noise
+  for (let i = 0; i < 600; i++) {
+    rsCtx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+    rsCtx.fillRect(Math.random() * 256, Math.random() * 256, 4, 4);
+  }
+  // Vertical streaks — darker water stains running down from top
+  rsCtx.strokeStyle = 'rgba(18,24,30,0.5)';
+  rsCtx.lineWidth = 2;
+  for (let i = 0; i < 20; i++) {
+    const sx = Math.random() * 256;
+    const len = 60 + Math.random() * 120;
+    const sy = Math.random() * 40;
+    rsCtx.beginPath();
+    rsCtx.moveTo(sx, sy);
+    rsCtx.lineTo(sx + (Math.random() - 0.5) * 6, sy + len);
+    rsCtx.stroke();
+    // Fade the streak toward bottom
+    rsCtx.strokeStyle = 'rgba(18,24,30,0.3)';
+    rsCtx.beginPath();
+    rsCtx.moveTo(sx + (Math.random() - 0.5) * 6, sy + len);
+    rsCtx.lineTo(sx + (Math.random() - 0.5) * 6, sy + len + 30);
+    rsCtx.stroke();
+    rsCtx.strokeStyle = 'rgba(18,24,30,0.5)';
+  }
+  const rainStreaks = finalizeTexture(rsCanvas, 2, 2, maxAniso);
+
+  // Riveted metal plates — industrial steel sheet with rivet grid
+  const [rmCanvas, rmCtx] = makeCanvas(256);
+  rmCtx.fillStyle = '#4a525a';
+  rmCtx.fillRect(0, 0, 256, 256);
+  // Metal grain noise
+  for (let i = 0; i < 1000; i++) {
+    rmCtx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
+    rmCtx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+  }
+  // Plate border lines
+  rmCtx.strokeStyle = 'rgba(10,14,18,0.7)';
+  rmCtx.lineWidth = 3;
+  rmCtx.strokeRect(4, 4, 248, 248);
+  rmCtx.strokeRect(64, 64, 128, 128);
+  // Rivet grid — raised circular fasteners
+  rmCtx.fillStyle = 'rgba(20,26,32,0.85)';
+  for (let y = 24; y < 256; y += 32) {
+    for (let x = 24; x < 256; x += 32) {
+      rmCtx.beginPath(); rmCtx.arc(x, y, 2.5, 0, Math.PI * 2); rmCtx.fill();
+      // Rivet highlight
+      rmCtx.fillStyle = 'rgba(120,130,140,0.35)';
+      rmCtx.beginPath(); rmCtx.arc(x - 0.5, y - 0.5, 1, 0, Math.PI * 2); rmCtx.fill();
+      rmCtx.fillStyle = 'rgba(20,26,32,0.85)';
+    }
+  }
+  const rivetedMetal = finalizeTexture(rmCanvas, 2, 2, maxAniso);
+
+  // AO grime — darker near bottom (Y=0), fades upward. For ground-contact wear.
+  const [agCanvas, agCtx] = makeCanvas(256);
+  agCtx.fillStyle = '#5c6268';
+  agCtx.fillRect(0, 0, 256, 256);
+  // Vertical gradient: dark at bottom, lighter at top
+  const grimeGrad = agCtx.createLinearGradient(0, 256, 0, 0);
+  grimeGrad.addColorStop(0, 'rgba(15,20,25,0.75)');   // bottom: dark grime
+  grimeGrad.addColorStop(0.5, 'rgba(40,48,58,0.35)'); // mid: moderate
+  grimeGrad.addColorStop(1, 'rgba(70,80,90,0.12)');   // top: subtle
+  agCtx.fillStyle = grimeGrad;
+  agCtx.fillRect(0, 0, 256, 256);
+  // Bottom edge dirt band
+  agCtx.fillStyle = 'rgba(8,12,16,0.55)';
+  agCtx.fillRect(0, 200, 256, 56);
+  // Scuff marks
+  agCtx.strokeStyle = 'rgba(0,0,0,0.3)';
+  agCtx.lineWidth = 2;
+  for (let i = 0; i < 40; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const len = 10 + Math.random() * 40;
+    agCtx.beginPath();
+    agCtx.moveTo(x, y);
+    agCtx.lineTo(x + len * Math.cos(i), y + len * Math.sin(i));
+    agCtx.stroke();
+  }
+  const aoGrime = finalizeTexture(agCanvas, 2, 2, maxAniso);
+
   return {
     grass,
     sand,
@@ -177,6 +308,10 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
     water,
     contactShadow,
     stripe,
+    concretePanels,
+    rainStreaks,
+    rivetedMetal,
+    aoGrime,
     dispose: () => {
       grass.dispose();
       sand.dispose();
@@ -186,6 +321,10 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Procedu
       water.dispose();
       contactShadow.dispose();
       stripe.dispose();
+      concretePanels.dispose();
+      rainStreaks.dispose();
+      rivetedMetal.dispose();
+      aoGrime.dispose();
     },
   };
 }

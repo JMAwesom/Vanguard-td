@@ -217,16 +217,22 @@ function buildBridge(x: number, z: number, width: number, length: number, angleY
     group.add(ramp);
   }
 
-  // Concrete support piers descending into riverbed
+  // Concrete support piers descending into riverbed — batched via InstancedMesh (1 draw call)
+  const pierGeo = new THREE.BoxGeometry(0.55, 0.34, 0.55);
+  const pierCount = 4; // 2 x 2 grid
+  const pierInstanced = new THREE.InstancedMesh(pierGeo, pierMat, pierCount);
+  const pierDummy = new THREE.Object3D();
+  let pi = 0;
   for (const pz of [-length * 0.28, length * 0.28]) {
     for (const px of [-width * 0.36, width * 0.36]) {
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.34, 0.55), pierMat);
-      pier.position.set(px, 0.02, pz);
-      pier.receiveShadow = true;
-      pier.castShadow = true;
-      group.add(pier);
+      pierDummy.position.set(px, 0.02, pz);
+      pierDummy.updateMatrix();
+      pierInstanced.setMatrixAt(pi++, pierDummy.matrix);
     }
   }
+  pierInstanced.castShadow = true;
+  pierInstanced.receiveShadow = true;
+  group.add(pierInstanced);
 
   for (const side of [-1, 1]) {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.92, length), steelMat);
@@ -238,12 +244,21 @@ function buildBridge(x: number, z: number, width: number, length: number, angleY
     rail.position.set(side * (width * 0.5 - 0.18), 1.2, 0);
     group.add(rail);
 
-    for (let k = -1; k <= 1; k++) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.38, 0.38), steelMat);
-      post.position.set(side * (width * 0.5 - 0.18), 0.65, k * (length * 0.34));
-      post.castShadow = true;
-      group.add(post);
+    // Batch bridge side posts via InstancedMesh (1 draw call per side)
+    const postGeo = new THREE.BoxGeometry(0.38, 1.38, 0.38);
+    const postInstanced = new THREE.InstancedMesh(postGeo, steelMat, 6);
+    const postDummy = new THREE.Object3D();
+    let pidx = 0;
+    for (const side of [-1, 1]) {
+      for (let k = -1; k <= 1; k++) {
+        postDummy.position.set(side * (width * 0.5 - 0.18), 0.65, k * (length * 0.34));
+        postDummy.updateMatrix();
+        postInstanced.setMatrixAt(pidx++, postDummy.matrix);
+      }
     }
+    postInstanced.castShadow = true;
+    postInstanced.receiveShadow = true;
+    group.add(postInstanced);
   }
 
   return group;
@@ -284,19 +299,23 @@ function buildCliffZone(
     cap.receiveShadow = true;
     g.add(cap);
 
-    // Corner cliff boulders for organic blocky silhouette
+    // Corner cliff boulders for organic blocky silhouette — batched via InstancedMesh (1 draw call)
     const boulderGeo = new THREE.DodecahedronGeometry(0.65, 0);
+    const boulderInstanced = new THREE.InstancedMesh(boulderGeo, rockDark, 4);
+    const boulderDummy = new THREE.Object3D();
+    let bi = 0;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const b = new THREE.Mesh(boulderGeo, rockDark);
-        b.position.set(sx * (w * 0.5 + 0.28), 0.35, sz * (d * 0.5 + 0.24));
-        b.scale.set(1.15, 0.72, 1.0);
-        b.rotation.set(sx * 0.4, sz * 0.7, 0.2);
-        b.castShadow = true;
-        b.receiveShadow = true;
-        g.add(b);
+        boulderDummy.position.set(sx * (w * 0.5 + 0.28), 0.35, sz * (d * 0.5 + 0.24));
+        boulderDummy.scale.set(1.15, 0.72, 1.0);
+        boulderDummy.rotation.set(sx * 0.4, sz * 0.7, 0.2);
+        boulderDummy.updateMatrix();
+        boulderInstanced.setMatrixAt(bi++, boulderDummy.matrix);
       }
     }
+    boulderInstanced.castShadow = true;
+    boulderInstanced.receiveShadow = true;
+    g.add(boulderInstanced);
   } else if (shape === 'mesa') {
     const strata1 = new THREE.MeshStandardMaterial({ color: 0x9b5a36, roughness: 0.95, metalness: 0.02 });
     const strata2 = new THREE.MeshStandardMaterial({ color: 0xb77045, roughness: 0.94, metalness: 0.02 });
