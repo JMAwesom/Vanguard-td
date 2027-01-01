@@ -1930,14 +1930,14 @@ export class VanguardEngine {
       }
     }
 
-    // Core hotkeys ONLY: 1–7 (loadout slots), E (Primary / Path A), R (Path B on branching towers), X (Sell), Esc (cancel), Tab (cycle priority), Space (pause/resume)
-    const digitMatch = /^Digit([1-7])$/.exec(e.code);
+    // Core hotkeys: 1–5 (fixed equipped loadout slots), 6–7 empty, Q (cancel/deselect), E/R, X, Tab, Space.
+    const digitMatch = /^Digit([1-5])$/.exec(e.code);
     if (digitMatch) {
       if (this.isDetour && this.detourWeaponMode === 'rifle') return;
       const slotIdx = parseInt(digitMatch[1], 10) - 1;
-      const visible = this.getVisibleHotbarTowers();
-      if (slotIdx >= 0 && slotIdx < visible.length) {
-        const towerType = visible[slotIdx];
+      const equipped = this.profile.equippedTowers;
+      const towerType = equipped[slotIdx];
+      if (towerType) {
         this.airstrikeTargeting = false;
         this.airstrikePreviewGroup.visible = false;
         this.droneTaskingTowerId = null;
@@ -1947,7 +1947,11 @@ export class VanguardEngine {
       }
     }
 
-    if (e.code === 'Escape') {
+    if (/^Digit(6|7)$/.test(e.code)) {
+      return;
+    }
+
+    if (e.code === 'KeyQ' || e.code === 'Escape') {
       this.droneTaskingTowerId = null;
       this.jtacTaskingTowerId = null;
       this.airstrikeTargeting = false;
@@ -2200,11 +2204,7 @@ export class VanguardEngine {
     }
     if (e.button === 2) {
       if (this.mechPilotTowerId !== null && this.mechPilotState === 'active') {
-        // Right-Click aligns lower legs to current upper-torso/camera yaw
-        const tw = this.towers.find((x) => x.id === this.mechPilotTowerId);
-        if (tw) {
-          tw.mechAlignLegsYaw = this.mechPilotCamYaw;
-        }
+        // RMB is reserved/no-op in standard coupled FPS mode.
         return;
       }
       if (this.airstrikeTargeting) {
@@ -16616,9 +16616,9 @@ export class VanguardEngine {
       const pitch = this.mechPilotCamPitch;
       const forwardX = -Math.sin(yaw);
       const forwardZ = -Math.cos(yaw);
-      const desiredCamX = t.x + forwardX * 1.15;
-      const desiredCamY = t.y + 2.75;
-      const desiredCamZ = t.z + forwardZ * 1.15;
+      const desiredCamX = t.x + forwardX * 1.35;
+      const desiredCamY = t.y + 2.65;
+      const desiredCamZ = t.z + forwardZ * 1.35;
 
       _vecA.set(
         -Math.sin(yaw) * Math.cos(pitch),
@@ -16688,33 +16688,26 @@ export class VanguardEngine {
       this.mechPilotDroneGroup.rotation.y = t.angleY;
     }
 
-    // WASD: A/D steer chassis, W/S walk strictly along chassis heading
-    let steering = 0;
-    if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) steering += 1;
-    if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) steering -= 1;
-    if (steering !== 0) {
-      t.angleY = lerpAngle(t.angleY, t.angleY + steering * 1.35 * dt, 1);
-      t.mechAlignLegsYaw = undefined;
-    }
+    // Standard FPS movement: camera-relative W/A/S/D, with body/head/legs locked together.
+    const cameraForward = new THREE.Vector3();
+    this.camera.getWorldDirection(cameraForward);
+    cameraForward.y = 0;
+    cameraForward.normalize();
+    const cameraRight = new THREE.Vector3(cameraForward.z, 0, -cameraForward.x);
 
-    if (t.mechAlignLegsYaw !== undefined) {
-      const target = t.mechAlignLegsYaw;
-      const diff = yawDelta(target, t.angleY);
-      const step = Math.sign(diff) * Math.min(Math.abs(diff), 2.40 * dt);
-      t.angleY += step;
-      if (Math.abs(diff) < 0.01) t.mechAlignLegsYaw = undefined;
-    }
+    let moveForward = 0;
+    let moveRight = 0;
+    if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) moveForward += 1;
+    if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) moveForward -= 1;
+    if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) moveRight -= 1;
+    if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) moveRight += 1;
 
-    let walk = 0;
-    if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) walk += 1;
-    if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) walk -= 1;
-
-    if (walk !== 0) {
-      // Move strictly along lower legs / chassis heading
-      const fwdX = Math.sin(t.angleY);
-      const fwdZ = Math.cos(t.angleY);
-      const worldVx = fwdX * walk * 6.8;
-      const worldVz = fwdZ * walk * 6.8;
+    if (moveForward !== 0 || moveRight !== 0) {
+      // Move directly relative to the camera yaw while the entire mech faces that same yaw.
+      const worldVx = cameraForward.x * moveForward * 6.8 + cameraRight.x * moveRight * 6.8;
+      const worldVz = cameraForward.z * moveForward * 6.8 + cameraRight.z * moveRight * 6.8;
+      const desiredYaw = Math.atan2(cameraForward.x, cameraForward.z);
+      t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-12 * dt));
       const nx = THREE.MathUtils.clamp(t.x + worldVx * dt, -26, 26);
       const nz = THREE.MathUtils.clamp(t.z + worldVz * dt, -19, 19);
       const inWater = this.builtMap.isWaterPlaceable(nx, nz, 0.75);
@@ -16729,7 +16722,7 @@ export class VanguardEngine {
       this.mechPilotWalkPhase += dt * 7.8;
       rig.leftLegPivot.rotation.x = Math.sin(this.mechPilotWalkPhase) * 0.48;
       rig.rightLegPivot.rotation.x = -Math.sin(this.mechPilotWalkPhase) * 0.48;
-      rig.torsoPivot.rotation.z = Math.sin(this.mechPilotWalkPhase) * 0.055;
+      rig.torsoPivot.rotation.z = 0;
       this.mechPilotStepDustTimer -= dt;
       if (this.mechPilotStepDustTimer <= 0) {
         this.mechPilotStepDustTimer = 0.28;
@@ -16741,16 +16734,9 @@ export class VanguardEngine {
       rig.torsoPivot.rotation.z = THREE.MathUtils.lerp(rig.torsoPivot.rotation.z, 0, 1 - Math.exp(-10 * dt));
     }
 
-    // Track cursor aim on upper torso & arms — independent of chassis heading in first-person mode
-    const aimDx = this.mechPilotAim.x - t.x;
-    const aimDz = this.mechPilotAim.z - t.z;
-    if (Math.hypot(aimDx, aimDz) > 0.4) {
-      const desiredYaw = Math.atan2(aimDx, aimDz);
-      // Torso aims independently; chassis angleY stays for WASD movement
-      rig.torsoPivot.rotation.y = lerpAngle(rig.torsoPivot.rotation.y, desiredYaw, 1 - Math.exp(-10 * dt));
-    } else {
-      rig.torsoPivot.rotation.y = THREE.MathUtils.lerp(rig.torsoPivot.rotation.y, t.angleY, 1 - Math.exp(-10 * dt));
-    }
+    // Couple head/torso/legs together with camera look yaw for standard FPS movement.
+    rig.torsoPivot.rotation.y = lerpAngle(rig.torsoPivot.rotation.y, t.angleY, 1 - Math.exp(-12 * dt));
+    if (rig.headPivot) rig.headPivot.rotation.y = lerpAngle(rig.headPivot.rotation.y, 0, 1 - Math.exp(-12 * dt));
     rig.leftArmPivot.rotation.x = -0.05;
     rig.rightArmPivot.rotation.x = -0.05;
 

@@ -1420,7 +1420,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 10.5,
     footprint: 1.35,
-    summary: 'Rifleman · branches to DMR or Machine Gunner at Lv 3',
+    summary: 'Standard-issue infantry rifleman built for versatile fire support. Branches at Level 3 into a precision DMR Marksman or suppressing Machine Gunner.',
     hotkey: '1',
   },
   gunboat: {
@@ -1431,7 +1431,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'water',
     range: 13.5,
     footprint: 1.85,
-    summary: 'Water only · Linear patrol vessel (No Hidden / No Greek Fire)',
+    summary: 'Armored riverine patrol craft deployed on water channels. Delivers sustained twin-turret fire support along coastal and canal chokepoints.',
     hotkey: '2',
   },
   barracks: {
@@ -1442,7 +1442,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 5.5,
     footprint: 2.25,
-    summary: 'Spawns squads marching down path',
+    summary: 'Forward infantry assembly post spawning rusher, sniper, APC, and jet-trooper squads that march down the route as the barracks upgrades.',
     hotkey: '3',
   },
   recon_sniper: {
@@ -1453,7 +1453,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'cliff',
     range: 22.5,
     footprint: 1.4,
-    summary: 'Bolt-action · sees Hidden · Contract Killer or Spotter at Lv 3',
+    summary: 'Long-range overwatch specialist operating from concealed positions. Specializes into a Spotter recon post or heavy Contract Killer sniper.',
     hotkey: '4',
   },
   engineer: {
@@ -1464,7 +1464,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 10.0,
     footprint: 1.4,
-    summary: 'Land · Standalone DPS turrets · Self-only stealth · Repairs Supply Trucks',
+    summary: 'Combat field mechanic maintaining frontline vehicles and defensive emplacements while engaging light threats with a service carbine.',
     hotkey: '5',
   },
   mortar: {
@@ -1475,7 +1475,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 34.0,
     footprint: 1.85,
-    summary: 'Land · Linear long-range artillery → MLRS (No White Phosphorus)',
+    summary: 'Indirect-fire artillery crew lobbing high-explosive shells over cover. Upgrades into a multi-tube armored MLRS rocket battery.',
     hotkey: '6',
   },
   aa_gunner: {
@@ -1486,7 +1486,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 20.0,
     footprint: 1.5,
-    summary: 'Stinger soldier (Air only) · CIWS or SAM barrage at Lv 3',
+    summary: 'Air-defense specialist starting with a shoulder-fired MANPADS launcher before branching into an automated CIWS dome or SAM rocket pod.',
     hotkey: '7',
   },
   pmc_base: {
@@ -1497,7 +1497,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 5.5,
     footprint: 2.35,
-    summary: 'Land · 7-Level Combined-Arms · Conscripts, Abrams & Crimson Mech',
+    summary: 'Private military garrison deploying escalating strike teams, armored assault trucks, M1A2 Abrams MBTs, and Crimson Juggernaut mechs.',
     hotkey: '8',
   },
   gunslinger: {
@@ -1508,7 +1508,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 16.5,
     footprint: 1.25,
-    summary: 'Land · Weapon swap unlocked L0 · Bounty generation starts L3',
+    summary: 'Veteran frontier sharpshooter rotating between Dual Revolvers, Coach Shotgun, and Antique Lever-Sniper from a hitched warhorse.',
     hotkey: '9',
   },
   assassin: {
@@ -1519,7 +1519,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'both',
     range: 15.0,
     footprint: 1.25,
-    summary: 'Land & Cliff · No spawns · Stealth killer + Strongest damage-amp mark',
+    summary: 'Clandestine black-ops infiltrator firing target-amplifying mark darts from afar while executing close threats with a serrated combat blade.',
     hotkey: '0',
   },
   supply_truck: {
@@ -1530,7 +1530,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 13.5,
     footprint: 2.2,
-    summary: 'Land · High-HP buff vehicle (Engineer-repairable)',
+    summary: 'Armored logistics transport hauling munitions and field supplies to boost frontline reload cadence and generate wave dividends.',
     hotkey: '-',
   },
   jtac: {
@@ -1541,7 +1541,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'both',
     range: 14.5,
     footprint: 1.25,
-    summary: 'Tactical Tablet · L0–L4 A-10/F-16 Strikes · L5 unlocks AC-130 & VTOL',
+    summary: 'Joint Terminal Attack Controller directing tactical airstrikes via field tablet—escalating to manual AC-130 and VTOL gunship loiter support.',
     hotkey: '=',
   },
   drone_operator: {
@@ -1552,7 +1552,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'both',
     range: 15.0,
     footprint: 1.25,
-    summary: 'Land & Cliff · Tactical Tablet for manual drone assignment & control',
+    summary: 'Unmanned systems specialist tasking Recon Quadcopters, FPV strike drones, and Reaper gunships directly via tactical command tablet.',
     hotkey: '[',
   },
   cobalt_9: {
@@ -1563,7 +1563,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'both',
     range: 26.0,
     footprint: 1.35,
-    summary: 'Fabricated · Slow ROF, massive single-target DPS ($180k max upgrade)',
+    summary: 'Prototype magnetic railgun operator firing high-velocity plasma slugs that punch cleanly through heavy armor plating.',
     hotkey: ']',
   },
   headhunter: {
@@ -1574,7 +1574,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 7.0,
     footprint: 1.25,
-    summary: 'Close-range melee · Uncapped cleave, 35–50% slow, heavy swings',
+    summary: 'Close-quarters executioner wielding a cryo-kinetic cleaver that carves through entire enemy formations while slowing survivors.',
     hotkey: '\\',
   },
   leviathan: {
@@ -1585,7 +1585,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 30.0,
     footprint: 1.5,
-    summary: 'Challenge · Total cost $133,000 · Switchable Water, Fire & Metal beam',
+    summary: 'Super-heavy naval-grade siege juggernaut braced by hydraulic stabilizers, unleashing sustained dual-barrel autocannon barrages.',
     hotkey: ';',
   },
   scrapyard: {
@@ -1596,7 +1596,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 5.5,
     footprint: 2.35,
-    summary: 'Linear single-vehicle spawner · Fast Scrap Car → Armored Semi-Truck',
+    summary: 'Improvised wasteland motor pool welding armor plates onto scrap cars, AK-47 technicals, and a heavy M60 semi-truck.',
     hotkey: "'",
   },
   strike_team: {
@@ -1607,7 +1607,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 5.5,
     footprint: 2.55,
-    summary: 'Deploys elite modern fireteams, combat UGVs, Bradley IFVs & M1A2 Abrams MBTs.',
+    summary: 'Tier-1 combined-arms command post deploying Assaulters, Heavy Breachers, M110 Marksmen, Combat UGVs, Bradley IFVs, and Abrams MBTs.',
     hotkey: '/',
   },
   void_miner: {
@@ -1618,7 +1618,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 6.0,
     footprint: 1.3,
-    summary: 'Hard unlock · Concealed until Wave 11 · Void Essence sustain & cash',
+    summary: 'Subterranean crystal excavator armed with a seismic plasma drill—tapping deep-core energy veins from Wave 11 onward for massive credits.',
     hotkey: ',',
   },
   arbalist: {
@@ -1629,7 +1629,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'both',
     range: 24.0,
     footprint: 1.25,
-    summary: 'Endgame · Land & Cliff · Embeds heavy explosive bolts for chain detonation',
+    summary: 'Heavy tactical marksman operating a high-tension compound rail-crossbow loaded with explosive warhead bolts and 3-round max bursts.',
     hotkey: '.',
   },
   meltdown: {
@@ -1640,7 +1640,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 36.0,
     footprint: 1.55,
-    summary: 'Detour Good Ending · Shoulder mortar tube · Molten shells slow, ignite & cluster blast',
+    summary: 'Armored demolition trooper carrying a shoulder-mounted cluster mortar launcher that blankets chokepoints in secondary sub-munitions.',
     hotkey: 'M',
   },
   harvester: {
@@ -1651,7 +1651,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 23.0,
     footprint: 1.4,
-    summary: 'Expert · 4 floating laser turrets at max · Adopts nearby tower damage types',
+    summary: 'Experimental energy pylon harvesting ambient battlefield signatures to power four orbiting autonomous laser-turret pods.',
     hotkey: 'H',
   },
   contractor: {
@@ -1662,7 +1662,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 22.0,
     footprint: 1.35,
-    summary: 'Linear · Auto-9 pistol shooter + Prison Transport sequential spawner',
+    summary: 'Syndicate safehouse enforcer laying down Auto-9 machine pistol fire while releasing Crowbar Prisoners, Crooks, and Enforcers from a side cell.',
     hotkey: 'C',
   },
   sonic_soldier: {
@@ -1673,7 +1673,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 24.0,
     footprint: 1.25,
-    summary: 'Linear · Slow, infinite-pierce sonic waves with heavy slow',
+    summary: 'Acoustic warfare specialist projecting low-frequency shockwaves that stagger and heavily slow advancing enemy columns.',
     hotkey: 'V',
   },
   first_responders: {
@@ -1684,7 +1684,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'any',
     range: 22.0,
     footprint: 1.4,
-    summary: 'Linear · Medic, Police, SWAT & water-only Marine Patrol Boat',
+    summary: 'Municipal emergency response precinct deploying Combat Medics, Patrol Officers, SWAT teams, and waterborne Marine Patrol Boats.',
     hotkey: 'R',
   },
   marksman: {
@@ -1695,7 +1695,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'cliff',
     range: 26.0,
     footprint: 1.38,
-    summary: 'Linear 6-Level · Sniper → Laser → Nuclear Payload ($85k)',
+    summary: 'High-ground long-range sharpshooter armed with a heavy caliber rifle—authorized at Level 6 to deploy tactical nuclear payload rounds.',
     hotkey: 'X',
   },
   vanguard_mech: {
@@ -1706,7 +1706,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 17.5,
     footprint: 1.75,
-    summary: 'Fabrication · Limit 2 · Autocannons → Rockets → Dual Miniguns → Rail-Laser',
+    summary: 'Bipedal heavy assault walker armed with twin rotary autocannons and Shield Bash—supports direct First-Person Neural Pilot control.',
     hotkey: 'Z',
   },
   scout: {
@@ -1717,7 +1717,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'both',
     range: 11.5,
     footprint: 1.15,
-    summary: 'Linear · Fast early-game scout rifleman (Land & Cliff)',
+    summary: 'Forward recon rifleman trained for rapid perimeter security. Equips standard-issue NVGs and high-ground optics to spot cloaked hostiles.',
     hotkey: '',
   },
   droid_station: {
@@ -1728,7 +1728,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 10.5,
     footprint: 2.35,
-    summary: 'Late-game robotics spawner · Assault Droid → Rocket Bot → Railshot → Chainwalker → Destroyer X',
+    summary: 'Automated robotics foundry assembling sequential waves of Assault Droids, Rocket Bots, Railshot Commandos, Chainwalkers, and Destroyer X.',
     hotkey: '',
   },
   supply_line: {
@@ -1739,7 +1739,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 12.5,
     footprint: 1.85,
-    summary: 'Airdrop pad · Cargo plane drops wave-end cash, reload buffs & repairs',
+    summary: 'Forward tactical drop-zone coordinating end-of-wave cargo plane flyovers that parachute supply crates and reload buffs onto the flare.',
     hotkey: '',
   },
   starbreaker: {
@@ -1750,7 +1750,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 40.0,
     footprint: 1.48,
-    summary: 'Prototype Forge (Lv.75) · Heavy orbital rail-cannon trooper · Mod Bay enabled',
+    summary: 'Fabricated orbital rail-cannon specialist delivering devastating long-range laser strikes, customizable via the Armory Mod Bay.',
     hotkey: '',
   },
   shotgunner: {
@@ -1761,7 +1761,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 15.0,
     footprint: 1.05,
-    summary: 'Close-Quarters Breacher · Heavy Bullet pellets pierce ranks · Burn at Max Lv · Mod Bay enabled',
+    summary: 'Close-quarters breacher armed with a heavy-gauge tactical shotgun. Fires armor-piercing buckshot that ignites targets at max tier.',
     hotkey: '',
   },
 };

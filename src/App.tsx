@@ -2354,11 +2354,9 @@ export default function App() {
                                 {equipped ? 'Equipped' : loadoutFull ? 'Full' : 'Equip'}
                               </span>
                             </div>
-                            {shopMeta && (
-                              <p className="text-xs text-[#9a927d] leading-snug line-clamp-2">
-                                {shopMeta.tagline}
-                              </p>
-                            )}
+                            <p className="text-xs text-[#9a927d] leading-snug line-clamp-2">
+                              {cfg.description || shopMeta?.tagline || cfg.summary}
+                            </p>
                             <div className="mt-auto pt-1 flex items-center justify-between border-t border-white/5">
                               {modBayReady ? (
                                 <button
@@ -2489,7 +2487,7 @@ export default function App() {
                             )}
                           </div>
                           <p className="text-xs text-[#c9c0a8] leading-relaxed flex-1">
-                            {item.tagline}
+                            {cfg.description || item.tagline || cfg.summary}
                           </p>
                           {owned ? (
                             <button
@@ -3760,7 +3758,7 @@ export default function App() {
                   <div className="space-y-2.5">
                     <div>
                       <div className="text-[10px] font-mono uppercase tracking-wider text-[#9a927d] mb-1.5">
-                        Loadout Slots (1–7)
+                        Loadout Slots (1–5) · 6–7 Empty
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
                         {Array.from({ length: 7 }, (_, i) => {
@@ -3771,7 +3769,7 @@ export default function App() {
                               className="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-[2px] bg-[#161a15] border border-[#343b35]"
                             >
                               <span className="text-[11px] text-[#dfd8c4] truncate">
-                                {tType ? TOWER_CONFIGS[tType].name : `Slot ${i + 1}`}
+                                {tType && i < 5 ? TOWER_CONFIGS[tType].name : i >= 5 ? 'Empty' : `Slot ${i + 1}`}
                               </span>
                               <span className="px-1.5 py-0.5 rounded bg-[#222822] border border-[#5d685f] font-mono text-[10px] font-bold text-[#ede7d5] shrink-0">
                                 {i + 1}
@@ -3792,7 +3790,7 @@ export default function App() {
                           { label: 'Sell Tower', key: 'X' },
                           { label: 'Cycle Target', key: 'Tab' },
                           { label: 'Pause / Resume', key: 'Space' },
-                          { label: 'Cancel / Deselect', key: 'Esc' },
+                          { label: 'Cancel / Deselect', key: 'Q' },
                         ].map((act) => (
                           <div
                             key={act.label}
@@ -6201,7 +6199,7 @@ export default function App() {
                 const selected = snap.selectedBuild === type;
                 const rifleLocked = !!snap.detour?.active && snap.detour.weaponMode === 'rifle';
                 const disabled = !unlocked || atLimit || noWater || rifleLocked;
-                const slotKeyLabel = idx < 7 ? String(idx + 1) : '';
+                const slotKeyLabel = idx < 5 ? String(idx + 1) : '';
                 const placementTag =
                   cfg.placement === 'cliff' ? 'CLIFF' : cfg.placement === 'both' ? 'L/C' : cfg.placement === 'water' ? 'WATER' : null;
 
@@ -6320,7 +6318,7 @@ export default function App() {
               Drag to Pan · Pinch to Zoom · Tap Pad to Place · Tap Tower to Upgrade
             </div>
             <div className="hidden bg-[#141812]/85 px-3 py-0.5 font-mono text-[10px] tracking-wide text-[#c9c0a8] whitespace-nowrap lg:block">
-              WASD Pan · Scroll Zoom · Right-Drag Orbit · 1-7 Place · E/R Upgrade · X Sell · Tab Priority · Space Pause · Esc Cancel
+              WASD Pan · Scroll Zoom · 1-5 Place · 6-7 Empty · E/R Upgrade · X Sell · Tab Priority · Space Pause · Q Cancel
             </div>
           </div>
 
@@ -6811,7 +6809,7 @@ export default function App() {
                 <span>CAMERA</span>
               </div>
               <div className="text-center font-mono text-[9px] text-[#94b4c4] uppercase tracking-wider">
-                WASD · A/D Steer · W/S Walk · LMB Fire · RMB Align Legs · F / FIRE SALVO · Backspace Exit
+                WASD · A/S Back/Forward · A/D Strafe · Mouse Look · LMB Fire · F / FIRE SALVO · Backspace Exit
               </div>
             </div>
           </>
