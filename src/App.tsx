@@ -705,7 +705,7 @@ export default function App() {
           }`}
         >
           {/* Top-Left: Game Masthead, Fictional Unit Crest & Waving Pennant */}
-          <div className="pointer-events-auto fixed left-3 top-3 z-30 flex items-start gap-2.5">
+          <div className={`pointer-events-auto fixed left-3 top-3 z-30 flex items-start gap-2.5 ${lobbyPanelOpen ? 'short:hidden' : ''}`}>
             <div className="fob-panel-olive flex items-center gap-3 px-3.5 py-2">
               {/* Fictional 47th Tactical Defense pennant */}
               <div className="flex flex-col items-center">
@@ -727,7 +727,7 @@ export default function App() {
           </div>
 
           {/* Top-Right: Dog Tag Profile Card & Audio/Sandbox Controls */}
-          <div className="pointer-events-auto fixed right-3 top-3 z-30 flex flex-col items-end gap-2">
+          <div className={`pointer-events-auto fixed right-3 top-3 z-30 flex flex-col items-end gap-2 ${lobbyPanelOpen ? 'short:hidden' : ''}`}>
             <DogTagCard
               level={levelInfo.level}
               xp={levelInfo.currentXp}
@@ -1005,7 +1005,7 @@ export default function App() {
 
           {/* Unified FOB Steel Dossier Deck — opens when a nav button is clicked */}
           {lobbyPanelOpen && (
-            <div className="lobby-tab-enter relative z-25 mb-24 mt-20 flex max-h-[calc(100vh-170px)] w-full max-w-4xl flex-col pointer-events-auto md:mb-20 md:mt-14 md:max-h-[73vh]">
+            <div className="lobby-tab-enter relative z-25 mb-24 mt-20 flex max-h-[calc(100vh-170px)] w-full max-w-4xl flex-col pointer-events-auto md:mb-20 md:mt-14 md:max-h-[73vh] short:mt-1 short:mb-[68px] short:max-h-[calc(100vh-74px)]">
               {/* Stencilled Folder Header Tab */}
               <div className="flex items-end justify-between">
                 <div
@@ -1027,7 +1027,7 @@ export default function App() {
               </div>
 
               {/* Matte Painted Steel Body */}
-              <div className="fob-panel relative flex max-h-[65vh] w-full flex-col overflow-hidden">
+              <div className="fob-panel relative flex max-h-[65vh] w-full flex-col overflow-hidden short:max-h-none short:min-h-0 short:flex-1">
                 <div className="fob-hazard-muted h-1 w-full shrink-0" />
                 <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#4c564e] bg-[#1a1f19] px-4 py-1.5">
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#c2ac7c]">
@@ -4462,7 +4462,7 @@ export default function App() {
           )}
 
           {/* Sandbox Controls Bar */}
-          {snap.isSandbox && (
+          {snap.isSandbox && !snap.ac130?.active && !snap.vtol?.gunner && (
             <div className="hud-slide-down absolute top-[60px] left-3 z-10 flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] bg-[#0c131c]/95 border border-[#9a8458]/50 shadow-lg pointer-events-auto">
               <FlaskConical className="w-3.5 h-3.5 text-[#c2ac7c] mr-0.5" />
               <span className="text-[11px] font-mono text-[#c2ac7c] mr-1 hidden sm:inline">SANDBOX</span>
@@ -4576,7 +4576,7 @@ export default function App() {
           {sel && !snap.ac130?.active && !snap.vtol?.gunner && !snap.saviorCutscene?.active && !snap.detour?.cutsceneActive && (
             <aside
               key={sel.id}
-              className={`inspector-slide-in absolute bottom-24 left-2 right-2 md:left-auto md:bottom-24 md:right-3 z-20 md:w-80 max-h-[calc(100vh-145px)] overflow-y-auto bg-slate-900/95 border rounded-[3px] shadow-2xl p-2.5 sm:p-3.5 pointer-events-auto ${
+              className={`inspector-slide-in absolute bottom-24 left-2 right-2 md:left-auto md:bottom-24 md:right-3 z-20 md:w-80 max-h-[calc(100vh-145px)] overflow-y-auto bg-slate-900/95 border rounded-[3px] shadow-2xl p-2.5 sm:p-3.5 pointer-events-auto short:left-auto short:right-1 short:top-1 short:bottom-1 short:z-30 short:w-72 short:max-h-none short:p-2 ${
                 sel.isTier6 ? 'border-amber-400/90' : 'border-slate-500/75'
               }`}
             >
@@ -4655,7 +4655,7 @@ export default function App() {
 
               <div
                 key={`${sel.id}-${sel.topTier}-${sel.bottomTier}-${sel.isTier6 ? 'apex' : 'std'}-${sel.gunslingerWeapon ?? ''}`}
-                className="inspector-update-flash"
+                className="inspector-update-flash short:flex short:flex-col"
               >
                 {(sel.topTier > 0 || sel.bottomTier > 0 || sel.isTier6) && (
                   <div className="upgrade-banner-flash pointer-events-none mb-2 px-2.5 py-1 rounded-[2px] bg-amber-950/70 border border-amber-400/60 flex items-center justify-between text-[10px] font-mono font-bold text-amber-200">
@@ -5964,6 +5964,7 @@ export default function App() {
               )}
 
               {/* 2-Path Upgrades / Converged Tier 6 APEX Upgrade */}
+              <div className="short:-order-1">
               {sel.isTier6 ? (
                 <div className="mb-3 px-3 py-2.5 rounded-[2px] bg-gradient-to-r from-amber-500/20 via-yellow-500/18 to-amber-500/20 border border-[#d99026]/75 text-center apex-glow">
                   <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold tracking-wide text-[#e8c682] uppercase">
@@ -6079,6 +6080,7 @@ export default function App() {
                   )}
                 </div>
               )}
+              </div>
               </div>
 
               {/* Sell Button */}
@@ -6404,7 +6406,7 @@ export default function App() {
                   </div>
                 </div>
               )}
-              <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-2 rounded-[2px] bg-[#1a1f19]/94 border border-[#9a8458]/70 shadow-lg pointer-events-auto whitespace-nowrap">
+              <div className="absolute top-16 left-1/2 -translate-x-1/2 short:left-2 short:top-[98px] short:translate-x-0 short:gap-2 short:px-2 short:py-1 z-20 flex items-center gap-3 px-4 py-2 rounded-[2px] bg-[#1a1f19]/94 border border-[#9a8458]/70 shadow-lg pointer-events-auto whitespace-nowrap">
                 <Plane className="w-4 h-4 text-[#c2ac7c]" />
                 <span className="font-mono text-xs font-bold tracking-wider uppercase text-[#c2ac7c] tabular-nums">
                   VTOL {snap.vtol.phase === 'inbound' ? 'attack run' : snap.vtol.phase === 'hover' ? 'on station' : 'egress'} · {snap.vtol.remaining.toFixed(0)}s
@@ -7481,7 +7483,7 @@ function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, displayOff
     <button
       onClick={onBuy}
       disabled={!canBuy}
-      className={`w-full min-h-[38px] rounded-[3px] border p-2.5 text-left transition-colors ${
+      className={`w-full min-h-[38px] rounded-[3px] border p-2.5 text-left transition-colors short:p-2 ${
         locked
           ? 'border-slate-700 bg-slate-900/70 opacity-60 cursor-not-allowed'
           : !upgrade
@@ -7541,7 +7543,7 @@ function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, displayOff
               ))}
             </div>
           )}
-          <div className="mt-1 text-[11px] leading-snug text-slate-300 italic">
+          <div className="mt-1 text-[11px] leading-snug text-slate-300 italic short:hidden">
             {parsed ? parsed.lore : upgrade.summary}
           </div>
         </>

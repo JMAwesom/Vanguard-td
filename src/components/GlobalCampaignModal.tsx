@@ -100,25 +100,25 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
   };
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 md:p-6">
-      <div className="fob-panel relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden border border-[#9a8458]">
+    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 md:p-6 short:p-1">
+      <div className="fob-panel relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden border border-[#9a8458] short:max-h-full">
         <div className="fob-hazard-muted h-1.5 w-full shrink-0" />
 
         {/* Header */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#4c564e] bg-[#171c16] px-4 py-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#4c564e] bg-[#171c16] px-4 py-3 short:gap-1 short:px-2 short:py-1">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center border border-[#48d1e8]/60 bg-[#0d2228] text-[#48d1e8]">
+            <div className="flex h-9 w-9 items-center justify-center border border-[#48d1e8]/60 bg-[#0d2228] text-[#48d1e8] short:hidden">
               {mode === 'challenges' ? <Crown className="h-5 w-5 text-[#f0ad42]" /> : <Globe2 className="h-5 w-5" />}
             </div>
             <div>
-              <h2 className="font-stencil text-lg font-extrabold tracking-[0.14em] text-[#ede7d5] md:text-xl">
+              <h2 className="font-stencil text-lg font-extrabold tracking-[0.14em] text-[#ede7d5] md:text-xl short:text-sm">
                 {mode === 'challenges'
                   ? 'GLOBAL OPS · CHALLENGES'
                   : mode === 'events'
                   ? 'GLOBAL OPS · SPECIAL EVENTS'
                   : 'GLOBAL OPERATIONS MAP'}
               </h2>
-              <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#c2ac7c]">
+              <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#c2ac7c] short:hidden">
                 {mode === 'challenges'
                   ? `${profile.completedChallenges.length} / ${CHALLENGES.length} Challenges Cleared · Owned towers auto-equip on deploy`
                   : mode === 'events'

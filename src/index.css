@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Landscape phones: very little height */
+@custom-variant short (@media (max-height: 500px));
+
 @theme {
   --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-sans: "Barlow", system-ui, sans-serif;
