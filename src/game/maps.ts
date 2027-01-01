@@ -31,6 +31,7 @@ export interface BuiltMap {
   cumulativeLengths: number[];
   totalLength: number;
   secondaryTotalLength?: number;
+  tertiaryTotalLength?: number;
   waterMeshes: THREE.Mesh[];
   radarDishes: THREE.Object3D[];
   cliffZones: CliffZone[];
@@ -670,30 +671,38 @@ export function buildMap(
     if (def.secondaryWaypoints && def.secondaryWaypoints.length > 1) {
       drawLaneRoad(def.secondaryWaypoints);
     }
+    if (def.tertiaryWaypoints && def.tertiaryWaypoints.length > 1) {
+      drawLaneRoad(def.tertiaryWaypoints);
+    }
   } else {
-    // Wide scorched crash-skid corridor (NO road dashes — one giant breach lane for 3 enemies abreast!)
-    const craterMat = new THREE.MeshStandardMaterial({ color: 0x2a1b16, roughness: 0.96, metalness: 0.04 });
-    const skidMat = new THREE.MeshStandardMaterial({ color: 0x1a110e, roughness: 0.98, metalness: 0.02 });
-    const emberLineMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.35, depthWrite: false });
-    const len = 54;
-    const corridor = new THREE.Mesh(new THREE.BoxGeometry(len, 0.14, def.roadHalfWidth * 2), craterMat);
-    corridor.position.set(-2.5, 0.05, 0);
-    corridor.receiveShadow = true;
-    group.add(corridor);
-
-    // Parallel skid trenches left by the crashing shipping vessel
-    for (const sz of [-3.3, 0, 3.3]) {
-      const skid = new THREE.Mesh(new THREE.BoxGeometry(len - 4, 0.06, sz === 0 ? 1.15 : 0.85), skidMat);
-      skid.position.set(-2.5, 0.11, sz);
-      skid.receiveShadow = true;
-      group.add(skid);
+    // 3 converging flat alien paths leading toward the crashed Vanguard dropship
+    drawLaneRoad(def.waypoints);
+    if (def.secondaryWaypoints && def.secondaryWaypoints.length > 1) {
+      drawLaneRoad(def.secondaryWaypoints);
     }
-    // Glowing scorched lane borders so players clearly see the 3-wide attack corridor
-    for (const sz of [-def.roadHalfWidth, def.roadHalfWidth]) {
-      const border = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.35), emberLineMat);
-      border.position.set(-2.5, 0.13, sz);
-      group.add(border);
+    if (def.tertiaryWaypoints && def.tertiaryWaypoints.length > 1) {
+      drawLaneRoad(def.tertiaryWaypoints);
     }
+    const edgeGlowMat = new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.28, depthWrite: false });
+    const drawAlienLaneTrim = (pts: Vec2[]) => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        const angle = Math.atan2(b.z - a.z, b.x - a.x);
+        const nx = -(b.z - a.z) / Math.max(0.01, len);
+        const nz = (b.x - a.x) / Math.max(0.01, len);
+        for (const side of [-1, 1]) {
+          const trim = new THREE.Mesh(new THREE.BoxGeometry(len, 0.05, 0.16), edgeGlowMat);
+          trim.position.set((a.x + b.x) * 0.5 + nx * side * (def.roadHalfWidth + 0.1), 0.11, (a.z + b.z) * 0.5 + nz * side * (def.roadHalfWidth + 0.1));
+          trim.rotation.y = -angle;
+          group.add(trim);
+        }
+      }
+    };
+    drawAlienLaneTrim(def.waypoints);
+    if (def.secondaryWaypoints) drawAlienLaneTrim(def.secondaryWaypoints);
+    if (def.tertiaryWaypoints) drawAlienLaneTrim(def.tertiaryWaypoints);
   }
 
   // Add steel truss bridges on River Crossing where road crosses river
@@ -934,43 +943,45 @@ export function buildMap(
       shieldRing,
     };
 
-    // Uncharted hot-planet lava fissures & volcanic basalt spires framing the crash site
-    const lavaMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f, transparent: true, opacity: 0.78 });
-    const obsidianMat = new THREE.MeshStandardMaterial({ color: 0x241715, roughness: 0.94, metalness: 0.08 });
-    const fissureSpecs = [
-      { x: -24, z: -15, w: 9, d: 1.3, ry: 0.25 },
-      { x: -4, z: -18, w: 12, d: 1.5, ry: -0.18 },
-      { x: 18, z: -16, w: 10, d: 1.4, ry: 0.3 },
-      { x: -26, z: 18, w: 8, d: 1.2, ry: -0.32 },
-      { x: 14, z: 20, w: 11, d: 1.4, ry: 0.14 },
+    // Strange alien world: glowing bioluminescent flora, energy barrier beacons & jagged purple spires outside barrier
+    const floraGlowMat = new THREE.MeshStandardMaterial({ color: 0xd946ef, emissive: 0xa21caf, emissiveIntensity: 1.4, roughness: 0.25 });
+    const floraAmberMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 1.15, roughness: 0.3 });
+    const spireMat = new THREE.MeshStandardMaterial({ color: 0x261433, roughness: 0.9, metalness: 0.14 });
+    // Glowing alien flora clusters outside lanes
+    const floraCoords = [
+      { x: -18, z: -6.5 }, { x: -8, z: -6.2 }, { x: 4, z: -5.5 }, { x: -15, z: 6.5 },
+      { x: -2, z: 6.8 }, { x: 7, z: 6.5 }, { x: -20, z: -18.5 }, { x: 8, z: -17.5 },
+      { x: -19, z: 18.5 }, { x: 9, z: 17.5 }, { x: 18, z: -13 }, { x: 18, z: 13 },
     ];
-    fissureSpecs.forEach((f) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(f.w, 0.08, f.d), lavaMat);
-      m.position.set(f.x, 0.06, f.z);
-      m.rotation.y = f.ry;
-      group.add(m);
+    floraCoords.forEach((fc, idx) => {
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 1.3 + (idx % 3) * 0.35, 6), spireMat);
+      stem.position.set(fc.x, 0.65, fc.z);
+      const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.42 + (idx % 2) * 0.18, 0), idx % 2 === 0 ? floraGlowMat : floraAmberMat);
+      cap.position.set(fc.x, 1.45 + (idx % 3) * 0.32, fc.z);
+      group.add(stem, cap);
     });
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 28; i++) {
       const r1 = Math.abs(Math.sin(i * 12.9898 + 1.3) * 43758.5453) % 1;
       const r2 = Math.abs(Math.sin(i * 78.233 + 2.7) * 24634.6345) % 1;
       const r3 = Math.abs(Math.sin(i * 45.164 + 4.1) * 19283.4712) % 1;
       const r4 = Math.abs(Math.sin(i * 93.989 + 5.5) * 31415.9265) % 1;
-      const angle = (i / 24) * Math.PI * 2;
-      const rad = 32 + r1 * 14;
+      const angle = (i / 28) * Math.PI * 2;
+      const rad = 33 + r1 * 15;
       const sx = Math.cos(angle) * rad * 1.15;
-      const sz = Math.sin(angle) * rad * 0.85;
-      if (Math.abs(sz) < 8 && sx < 0) continue;
-      const h = 4.5 + r2 * 7.5;
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(2.2 + r3 * 2.2, h, 5), obsidianMat);
+      const sz = Math.sin(angle) * rad * 0.88;
+      if (Math.abs(sz) < 17 && sx < -20) continue;
+      const h = 5.0 + r2 * 8.5;
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(2.1 + r3 * 2.2, h, 5), spireMat);
       spire.position.set(sx, h * 0.45, sz);
       spire.rotation.y = r4 * Math.PI;
+      spire.rotation.z = (r1 - 0.5) * 0.25;
       spire.castShadow = true;
       group.add(spire);
     }
-    // Scorched cargo debris scattered near spawn approach
+    // Scorched cargo debris scattered near crash site
     for (const dx of [-18, -7, 5]) {
       const beam = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.5, 0.7), hullDarkMat);
-      beam.position.set(dx, 0.25, -7.8 - (dx === -7 ? 0.8 : 0));
+      beam.position.set(dx, 0.25, -7.2 - (dx === -7 ? 0.6 : 0));
       beam.rotation.y = dx * 0.15;
       beam.castShadow = true;
       group.add(beam);
@@ -999,6 +1010,14 @@ export function buildMap(
       for (let i = 0; i < def.secondaryWaypoints.length - 1; i++) {
         const a = def.secondaryWaypoints[i];
         const b = def.secondaryWaypoints[i + 1];
+        const d = distPointToSegment(x, z, a.x, a.z, b.x, b.z);
+        if (d < minD) minD = d;
+      }
+    }
+    if (def.tertiaryWaypoints) {
+      for (let i = 0; i < def.tertiaryWaypoints.length - 1; i++) {
+        const a = def.tertiaryWaypoints[i];
+        const b = def.tertiaryWaypoints[i + 1];
         const d = distPointToSegment(x, z, a.x, a.z, b.x, b.z);
         if (d < minD) minD = d;
       }
@@ -1568,6 +1587,10 @@ export function buildMap(
     def.secondaryWaypoints && def.secondaryWaypoints.length > 1
       ? computePolylineLengths(def.secondaryWaypoints)
       : null;
+  const lane3 =
+    def.tertiaryWaypoints && def.tertiaryWaypoints.length > 1
+      ? computePolylineLengths(def.tertiaryWaypoints)
+      : null;
 
   const samplePolyline = (
     pts: Vec2[],
@@ -1602,6 +1625,8 @@ export function buildMap(
   const getPointAtDistanceLane = (lane: number, d: number, outPos: THREE.Vector3, outDir?: THREE.Vector3) => {
     if (lane === 1 && lane2 && def.secondaryWaypoints) {
       samplePolyline(def.secondaryWaypoints, lane2.lengths, lane2.total, d, outPos, outDir);
+    } else if (lane === 2 && lane3 && def.tertiaryWaypoints) {
+      samplePolyline(def.tertiaryWaypoints, lane3.lengths, lane3.total, d, outPos, outDir);
     } else {
       samplePolyline(def.waypoints, lengths, total, d, outPos, outDir);
     }
@@ -1749,6 +1774,7 @@ export function buildMap(
     cumulativeLengths: lengths,
     totalLength: total,
     secondaryTotalLength: lane2?.total,
+    tertiaryTotalLength: lane3?.total,
     waterMeshes,
     radarDishes,
     cliffZones,

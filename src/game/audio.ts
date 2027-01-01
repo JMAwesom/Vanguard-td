@@ -543,8 +543,11 @@ const COMPOSITIONS: Record<MusicTrack, TrackComposition> = {
   },
 };
 
+export type RadioSpeaker = 'commander' | 'scout' | 'drone_op' | 'jtac' | 'ac130' | 'vtol' | 'vance' | 'kaelen';
+
 const MUSIC_VOL_KEY = 'vanguard_music_vol';
 const SFX_VOL_KEY = 'vanguard_sfx_vol';
+const RADIO_COMMS_KEY = 'vanguard_radio_comms_enabled';
 
 function loadVol(key: string, fallback: number): number {
   try {
@@ -566,10 +569,31 @@ function saveVol(key: string, val: number) {
   }
 }
 
+function loadBool(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+function saveBool(key: string, val: boolean) {
+  try {
+    window.localStorage.setItem(key, val ? 'true' : 'false');
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export class GameAudio {
   private ctx: AudioContext | null = null;
   public muted = false;
   public musicMuted = false;
+  public radioCommsEnabled = loadBool(RADIO_COMMS_KEY, true);
   public musicVolume = loadVol(MUSIC_VOL_KEY, 0.65);
   public sfxVolume = loadVol(SFX_VOL_KEY, 0.8);
   private combatIntensity = false;
@@ -2170,5 +2194,247 @@ export class GameAudio {
       clink.start(now + 0.09);
       clink.stop(now + 0.13);
     }
+  }
+
+  public setRadioCommsEnabled(enabled: boolean) {
+    this.radioCommsEnabled = !!enabled;
+    saveBool(RADIO_COMMS_KEY, this.radioCommsEnabled);
+  }
+
+  private getRadioContext(): { ctx: AudioContext; bus: GainNode } | null {
+    if (!this.radioCommsEnabled || this.muted || this.sfxVolume <= 0.01) return null;
+    const ctx = this.ensureContext();
+    if (!ctx) return null;
+    return { ctx, bus: this.getSfxBus(ctx) };
+  }
+
+  /** PTT opening squelch (1850Hz chirp + bandpass static hiss) plus speaker intro cue. */
+  public playRadioOpen(speaker: RadioSpeaker) {
+    const res = this.getRadioContext();
+    if (!res) return;
+    const { ctx, bus } = res;
+    const now = ctx.currentTime;
+
+    // Opening 1850Hz PTT chirp (35ms)
+    const chirp = ctx.createOscillator();
+    const cg = ctx.createGain();
+    chirp.type = 'triangle';
+    chirp.frequency.setValueAtTime(1850, now);
+    chirp.frequency.exponentialRampToValueAtTime(1620, now + 0.035);
+    cg.gain.setValueAtTime(0.055, now);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+    chirp.connect(cg);
+    cg.connect(bus);
+    chirp.start(now);
+    chirp.stop(now + 0.042);
+
+    // Subtle bandpass static hiss underneath
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(speaker === 'scout' ? 1950 : 1450, now);
+    bp.Q.value = speaker === 'scout' ? 2.4 : 3.2;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(speaker === 'scout' ? 0.035 : 0.022, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + (speaker === 'scout' ? 0.14 : 0.095));
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(bus);
+    noise.start(now, Math.random() * 0.4, speaker === 'scout' ? 0.15 : 0.11);
+
+    // Speaker-specific intro signature
+    if (speaker === 'commander') {
+      // Deep double-beep intro
+      [0, 0.058].forEach((offset, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(i === 0 ? 410 : 340, now + 0.04 + offset);
+        g.gain.setValueAtTime(0.042, now + 0.04 + offset);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.08 + offset);
+        osc.connect(g);
+        g.connect(bus);
+        osc.start(now + 0.04 + offset);
+        osc.stop(now + 0.085 + offset);
+      });
+    } else if (speaker === 'drone_op') {
+      // 1400Hz micro-arpeggio telemetry chirp
+      [1400, 1760, 2120].forEach((hz, i) => {
+        const t = now + 0.032 + i * 0.028;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(hz, t);
+        g.gain.setValueAtTime(0.036, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.032);
+        osc.connect(g);
+        g.connect(bus);
+        osc.start(t);
+        osc.stop(t + 0.035);
+      });
+    } else if (speaker === 'jtac' || speaker === 'ac130' || speaker === 'vtol') {
+      // Aviation triple-tone chime (880 -> 1175 -> 1568Hz)
+      [880, 1175, 1568].forEach((hz, i) => {
+        const t = now + 0.035 + i * 0.042;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(hz, t);
+        g.gain.setValueAtTime(0.038, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+        osc.connect(g);
+        g.connect(bus);
+        osc.start(t);
+        osc.stop(t + 0.06);
+      });
+
+      // Soft 400Hz cockpit turbine hum bed
+      const hum = ctx.createOscillator();
+      const hg = ctx.createGain();
+      hum.type = 'sawtooth';
+      hum.frequency.setValueAtTime(speaker === 'ac130' ? 120 : 400, now);
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'bandpass';
+      lpf.frequency.value = 400;
+      lpf.Q.value = 4.0;
+      hg.gain.setValueAtTime(0.001, now);
+      hg.gain.linearRampToValueAtTime(0.016, now + 0.05);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      hum.connect(lpf);
+      lpf.connect(hg);
+      hg.connect(bus);
+      hum.start(now);
+      hum.stop(now + 0.44);
+    }
+  }
+
+  /** Distinct procedural voice-synth blip synced to typewriter characters. */
+  public playRadioBlip(speaker: RadioSpeaker, charCode = 65) {
+    const res = this.getRadioContext();
+    if (!res) return;
+    const { ctx, bus } = res;
+    const now = ctx.currentTime;
+    const norm = ((charCode % 13) / 12) - 0.5; // deterministic subtle inflection per character
+
+    if (speaker === 'commander' || speaker === 'vance' || speaker === 'kaelen') {
+      // Low-mid square/triangle (boss speakers sit slightly lower and grittier)
+      const osc = ctx.createOscillator();
+      const lpf = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      const pitchShift = speaker === 'vance' ? -18 : speaker === 'kaelen' ? -30 : 0;
+      const baseHz = 155 + pitchShift + norm * 20 + (Math.random() - 0.5) * 18;
+      osc.type = speaker === 'commander' ? (Math.random() < 0.4 ? 'square' : 'triangle') : 'sawtooth';
+      osc.frequency.setValueAtTime(Math.max(105, Math.min(180, baseHz)), now);
+      osc.frequency.linearRampToValueAtTime(Math.max(100, baseHz + (Math.random() - 0.5) * 26), now + 0.032);
+      lpf.type = 'lowpass';
+      lpf.frequency.value = speaker === 'commander' ? 920 : 720;
+      g.gain.setValueAtTime(0.036, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.036);
+      osc.connect(lpf);
+      lpf.connect(g);
+      g.connect(bus);
+      osc.start(now);
+      osc.stop(now + 0.04);
+      return;
+    }
+
+    if (speaker === 'scout') {
+      // Mid crisp triangle (210–265Hz, snappy jumps)
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const baseHz = 236 + norm * 32 + (Math.random() - 0.5) * 24;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(Math.max(205, Math.min(272, baseHz)), now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(195, baseHz + (Math.random() > 0.5 ? 24 : -20)), now + 0.022);
+      g.gain.setValueAtTime(0.03, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.026);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(now);
+      osc.stop(now + 0.03);
+      return;
+    }
+
+    if (speaker === 'drone_op') {
+      // Higher clean digital sine/pulse (310–390Hz)
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const baseHz = 350 + norm * 48 + (Math.random() - 0.5) * 28;
+      osc.type = Math.random() < 0.35 ? 'square' : 'sine';
+      osc.frequency.setValueAtTime(Math.max(305, Math.min(398, baseHz)), now);
+      g.gain.setValueAtTime(0.022, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(now);
+      osc.stop(now + 0.027);
+      return;
+    }
+
+    // JTAC / AC-130 / VTOL: bandpass-filtered cockpit synth (165–220Hz + subtle 400Hz hum harmonic)
+    const osc = ctx.createOscillator();
+    const bp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    const baseHz = 192 + norm * 28 + (Math.random() - 0.5) * 20;
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(Math.max(162, Math.min(224, baseHz)), now);
+    bp.type = 'bandpass';
+    bp.frequency.value = speaker === 'ac130' ? 980 : 1250;
+    bp.Q.value = 3.6;
+    g.gain.setValueAtTime(0.038, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.029);
+    osc.connect(bp);
+    bp.connect(g);
+    g.connect(bus);
+    osc.start(now);
+    osc.stop(now + 0.032);
+
+    if (Math.random() < 0.4) {
+      const hum = ctx.createOscillator();
+      const hg = ctx.createGain();
+      hum.type = 'sine';
+      hum.frequency.setValueAtTime(400, now);
+      hg.gain.setValueAtTime(0.008, now);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+      hum.connect(hg);
+      hg.connect(bus);
+      hum.start(now);
+      hum.stop(now + 0.038);
+    }
+  }
+
+  /** Closing squelch release (1100Hz -> 600Hz 25ms drop). */
+  public playRadioClose(speaker: RadioSpeaker) {
+    const res = this.getRadioContext();
+    if (!res) return;
+    const { ctx, bus } = res;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1100, now);
+    osc.frequency.exponentialRampToValueAtTime(600, now + 0.025);
+    g.gain.setValueAtTime(0.032, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+    osc.connect(g);
+    g.connect(bus);
+    osc.start(now);
+    osc.stop(now + 0.032);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = speaker === 'scout' ? 1800 : 1200;
+    bp.Q.value = 3.0;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.016, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(bus);
+    noise.start(now, Math.random() * 0.4, 0.04);
   }
 }

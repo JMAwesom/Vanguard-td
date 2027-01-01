@@ -58,6 +58,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { GlobalCampaignModal } from './components/GlobalCampaignModal';
+import { ArmoryModBayModal } from './components/ArmoryModBayModal';
+import { hasModBay, type TowerModId } from './game/mods';
 import { CONTRACTS_LEVEL_REQ, FORGE_LEVEL_REQ } from './game/campaign';
 import type { LobbyActivePrompt, LobbyStationId } from './game/commandLobbyScene';
 import { TowerCompareModal } from './components/TowerCompareModal';
@@ -67,6 +69,7 @@ import {
   RadioWaveBanner,
   StampedReportBadge,
 } from './components/MilitaryUI';
+import { TacticalCommsFeed } from './components/TacticalCommsFeed';
 import { GameEventDef } from './game/events';
 import { VanguardEngine } from './game/engine';
 import {
@@ -86,6 +89,11 @@ import {
   formatKeyCode,
 } from './game/types';
 import {
+  DAMAGE_TYPE_META,
+  TacticalStance,
+  getUpgradePillsAndLore,
+} from './game/combatRules';
+import {
   ACHIEVEMENTS,
   CHALLENGES,
   CONTRACTS,
@@ -98,6 +106,8 @@ import {
   PlayerProfile,
   SCRAPYARD_ELITE_BADGE_ID,
   VOID_SAVIOR_BADGE_ID,
+  DETOUR_CLEAN_ESCAPE_BADGE_ID,
+  DETOUR_DRAGGED_DOWN_BADGE_ID,
   DETOUR_SURVIVOR_BADGE_ID,
   NIGHTMARE_CHAPTERS,
   NIGHTMARE_CONQUEROR_BADGE_ID,
@@ -147,7 +157,7 @@ const PROJECT_MIRE_ENEMIES: EnemyType[] = [
 
 const MAP_LIST: MapId[] = ['river_crossing', 'desert_outpost', 'military_base', 'desert_insurgent_base', 'harbor', 'scrapyard_yard'];
 const DIFFICULTY_LIST: DifficultyId[] = ['easy', 'intermediate', 'elite', 'expert'];
-const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line'];
+const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line'];
 const ONE_BASED_LEVEL_TOWERS = new Set<TowerType>(['pmc_base', 'strike_team', 'droid_station', 'supply_line', 'marksman']);
 const INSURGENT_ENEMIES: EnemyType[] = [
   'infantry',
@@ -281,7 +291,8 @@ export default function App() {
   const [matToast, setMatToast] = useState<{ id: number; label: string } | null>(null);
   const lastMatIdRef = useRef<number>(0);
   const [fabNotice, setFabNotice] = useState<string>('');
-  const [selectedFab, setSelectedFab] = useState<'cobalt_9' | 'headhunter' | 'vanguard_mech'>('cobalt_9');
+  const [selectedFab, setSelectedFab] = useState<'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker'>('cobalt_9');
+  const [modBayTower, setModBayTower] = useState<'starbreaker' | 'cobalt_9' | null>(null);
   const [barracksTab, setBarracksTab] = useState<string>('all');
   const [showAudioModal, setShowAudioModal] = useState(false);
   const [openTablet, setOpenTablet] = useState<'drone' | 'jtac' | null>(null);
@@ -294,6 +305,18 @@ export default function App() {
   const displayCashRef = useRef<number>(0);
   const [waveRadio, setWaveRadio] = useState<{ id: number; message: string; isBoss: boolean } | null>(null);
   const lastWaveRadioRef = useRef<number>(0);
+  const [eventLoading, setEventLoading] = useState<string | null>(null);
+
+  const launchEventWithTransition = useCallback((label: string, fn: () => void) => {
+    setEventLoading(label);
+    window.setTimeout(() => {
+      try {
+        fn();
+      } finally {
+        window.setTimeout(() => setEventLoading(null), 260);
+      }
+    }, 240);
+  }, []);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -334,7 +357,7 @@ export default function App() {
       engine.setLobbyBackdrop('command');
     } else if (lobbyTab === 'fabrication') {
       engine.setLobbyBackdrop('forge');
-      if (selectedFab === 'cobalt_9' || selectedFab === 'headhunter') {
+      if (selectedFab === 'cobalt_9' || selectedFab === 'headhunter' || selectedFab === 'starbreaker') {
         engine.setForgeShowcaseTower(selectedFab);
       }
     } else if ((lobbyTab === 'deploy' && deploySubTab === 'challenges') || (lobbyTab === 'mastery' && masterySubTab === 'challenges')) {
@@ -512,6 +535,8 @@ export default function App() {
     setLobbyPanelOpen(true);
     if (ev.action === 'detour') {
       setTitleMap('the_detour');
+    } else if (ev.action === 'storm_surge') {
+      setTitleMap('river_crossing');
     } else if (ev.action === 'harbor') {
       setTitleMap('harbor');
     }
@@ -625,6 +650,12 @@ export default function App() {
     engineRef.current?.updateProfileName(cleaned);
   };
 
+  const radioCommsEnabled = snap?.radioCommsEnabled ?? (profile.radioCommsEnabled !== false);
+  const handleToggleRadioComms = () => {
+    const next = !radioCommsEnabled;
+    engineRef.current?.setRadioCommsEnabled(next);
+  };
+
   const towerIcon = (type: TowerType) => {
     if (type === 'ranger') return <Crosshair className="w-4 h-4 text-[#f0ad42]" />;
     if (type === 'recon_sniper') return <Target className="w-4 h-4 text-[#c2ac7c]" />;
@@ -720,19 +751,6 @@ export default function App() {
               >
                 {snap.musicMuted ? <Music2 className="h-3.5 w-3.5" /> : <Music className="h-3.5 w-3.5" />}
                 <span className="hidden sm:inline">{snap.musicMuted ? 'MUSIC OFF' : 'MUSIC ON'}</span>
-              </button>
-              <button
-                onClick={() => {
-                  engineRef.current?.playUiLatch();
-                  setTitleSandbox((v) => !v);
-                }}
-                className={`min-h-[38px] px-2.5 font-mono text-[10px] font-bold uppercase ${
-                  titleSandbox
-                    ? 'border border-[#9bb56c] bg-[#2a3820] text-[#cfe4a3]'
-                    : 'fob-btn-steel text-[#c9c0a8]'
-                }`}
-              >
-                {titleSandbox ? 'SANDBOX ON' : 'SANDBOX'}
               </button>
             </div>
           </div>
@@ -938,7 +956,51 @@ export default function App() {
               setShowCampaign(false);
               setLobbyPanelOpen(false);
             }}
+            onLaunchEvent={(eventId) => {
+              setShowCampaign(false);
+              setLobbyPanelOpen(false);
+              if (eventId === 'detour') {
+                launchEventWithTransition('DETOUR: STRANDED WORLD', () => engineRef.current?.startTheDetour());
+              } else if (eventId === 'mire') {
+                launchEventWithTransition('PROJECT MIRE', () => engineRef.current?.startProjectMire());
+              } else if (eventId === 'harbor') {
+                launchEventWithTransition('HARBOR LEVIATHAN', () => engineRef.current?.startHarborLeviathan());
+              } else {
+                launchEventWithTransition('STORM SURGE / SUBMERGED', () => engineRef.current?.startStormSurge());
+              }
+            }}
           />
+
+          {modBayTower && (
+            <ArmoryModBayModal
+              towerType={modBayTower}
+              accountLevel={levelInfo.level}
+              credits={profile.credits}
+              towerKills={
+                modBayTower === 'starbreaker'
+                  ? (profile.starbreakerKills ?? 0)
+                  : (profile.cobalt9Kills ?? 0)
+              }
+              towerWins={
+                modBayTower === 'starbreaker'
+                  ? (profile.starbreakerWins ?? 0)
+                  : (profile.cobalt9Wins ?? 0)
+              }
+              unlockedMods={profile.unlockedMods?.[modBayTower] ?? ['default']}
+              equippedModId={profile.equippedMods?.[modBayTower] ?? 'default'}
+              onUnlockMod={(tower, modId: TowerModId) => {
+                const ok = engineRef.current?.unlockTowerMod(tower, modId) ?? false;
+                if (ok) engineRef.current?.playUiClick();
+                return ok;
+              }}
+              onEquipMod={(tower, modId: TowerModId) => {
+                const ok = engineRef.current?.equipTowerMod(tower, modId) ?? false;
+                if (ok) engineRef.current?.playUiClick();
+                return ok;
+              }}
+              onClose={() => setModBayTower(null)}
+            />
+          )}
 
           {/* Unified FOB Steel Dossier Deck — opens when a nav button is clicked */}
           {lobbyPanelOpen && (
@@ -1297,7 +1359,7 @@ export default function App() {
                                   const key = r.towerType as ForgeBlueprintTower;
                                   setSelectedFab(key);
                                   setFabNotice('');
-                                  if (key === 'cobalt_9' || key === 'headhunter') {
+                                  if (key === 'cobalt_9' || key === 'headhunter' || key === 'starbreaker') {
                                     engineRef.current?.setForgeShowcaseTower(key);
                                   }
                                 }}
@@ -2011,7 +2073,7 @@ export default function App() {
                                 <span className="truncate">{cfg.name}</span>
                               </span>
                               <span className="font-mono text-[11px] text-[#9a927d] shrink-0">
-                                ${cfg.cost} · [{formatKeyCode(activeKeybinds.towers[tType])}]
+                                ${cfg.cost} · [{slotIdx + 1}]
                               </span>
                             </div>
                           );
@@ -2122,7 +2184,7 @@ export default function App() {
                             className="group p-3 rounded-[2px] border border-[#d99026]/65 bg-[#d99026]/12 hover:bg-[#9e2a24]/16 hover:border-[#9e2a24]/70 transition-colors text-left cursor-pointer flex flex-col justify-between min-h-[78px]"
                           >
                             <div className="flex items-center justify-between gap-1 text-[11px] font-mono text-[#9a927d]">
-                              <span>Slot {slotIdx + 1} · [{formatKeyCode(activeKeybinds.towers[tType])}]</span>
+                              <span>Slot {slotIdx + 1} · [{slotIdx + 1}]</span>
                               <X className="w-3.5 h-3.5 text-[#7d7868] group-hover:text-[#d96963]" />
                             </div>
                             <div className="inline-flex items-center gap-2 text-sm font-bold text-white truncate">
@@ -2172,10 +2234,19 @@ export default function App() {
                             : cfg.placement === 'both'
                             ? 'Land & Cliff'
                             : 'Land';
+                        const modBayReady = hasModBay(tType);
                         return (
-                          <button
+                          <div
                             key={`owned-${tType}`}
+                            role="button"
+                            tabIndex={0}
                             onClick={() => handleEquipToggle(tType)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleEquipToggle(tType);
+                              }
+                            }}
                             className={`text-left p-3.5 rounded-[2px] border flex flex-col gap-2 transition-colors cursor-pointer ${
                               equipped
                                 ? 'bg-[#1a2219] border-[#d99026]/65'
@@ -2205,7 +2276,32 @@ export default function App() {
                                 {shopMeta.tagline}
                               </p>
                             )}
-                          </button>
+                            <div className="mt-auto pt-1 flex items-center justify-between border-t border-white/5">
+                              {modBayReady ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    engineRef.current?.playUiClick();
+                                    setModBayTower(tType);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-mono font-bold tracking-wider uppercase border border-sky-400/70 bg-sky-500/20 text-sky-200 hover:bg-sky-400 hover:text-slate-950 transition cursor-pointer"
+                                >
+                                  <Wrench className="w-3 h-3" />
+                                  MODS
+                                </button>
+                              ) : (
+                                <span className="text-[9px] font-mono uppercase tracking-wider text-zinc-600">
+                                  MODS · COMING SOON
+                                </span>
+                              )}
+                              {modBayReady && (
+                                <span className="text-[10px] font-mono text-emerald-300/90 uppercase">
+                                  {(profile.equippedMods?.[tType] ?? 'default').replace(/_/g, ' ')}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
@@ -2598,81 +2694,87 @@ export default function App() {
                   );
                 })()}
 
-                {/* Featured Special Event: The Detour (Unlocks Meltdown) */}
-                <div className="rounded-[2px] bg-gradient-to-br from-[#23100b] via-[#19110e] to-[#0f1014] border border-orange-500/55 p-5 md:p-6 shadow-xl space-y-5">
+                {/* Featured Special Event: Detour: Stranded World (13 Waves · 2 Endings) */}
+                <div className="rounded-[2px] bg-gradient-to-br from-[#231032] via-[#171122] to-[#0f1014] border border-purple-500/55 p-5 md:p-6 shadow-xl space-y-5">
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div className="space-y-2 max-w-2xl">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <Flame className="w-6 h-6 text-orange-400 shrink-0" />
+                        <Flame className="w-6 h-6 text-purple-300 shrink-0" />
                         <h3
                           className="text-3xl font-bold tracking-tight text-white leading-none"
                           style={{ fontFamily: 'var(--font-display)' }}
                         >
-                          The Detour
+                          Detour: Stranded World
                         </h3>
-                        <span className="px-2 py-0.5 rounded bg-orange-500/20 border border-orange-400/55 text-orange-200 font-mono text-[10px] font-semibold">
-                          12 WAVES · HOT PLANET
+                        <span className="px-2 py-0.5 rounded bg-purple-500/20 border border-purple-400/55 text-purple-200 font-mono text-[10px] font-semibold">
+                          13 WAVES · 2 ENDINGS
                         </span>
                         <span className="px-2 py-0.5 rounded bg-[#c2ac7c]/15 border border-[#9a8458]/45 text-[#c2ac7c] font-mono text-[10px] font-semibold">
-                          UNLOCKS MELTDOWN
+                          GOOD ENDING: MELTDOWN
                         </span>
-                        {profile.earnedBadges?.includes(DETOUR_SURVIVOR_BADGE_ID) && (
+                        {(profile.earnedBadges?.includes(DETOUR_CLEAN_ESCAPE_BADGE_ID) || profile.earnedBadges?.includes(DETOUR_SURVIVOR_BADGE_ID)) && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#5f7d43]/20 border border-[#7c9e59]/60 text-[#bfd9a0] font-mono text-[10px] font-semibold">
                             <Award className="w-3 h-3 text-[#9ec278]" />
-                            MELTDOWN UNLOCKED
+                            CLEAN ESCAPE
+                          </span>
+                        )}
+                        {profile.earnedBadges?.includes(DETOUR_DRAGGED_DOWN_BADGE_ID) && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-500/20 border border-orange-400/60 text-orange-200 font-mono text-[10px] font-semibold">
+                            <Award className="w-3 h-3 text-orange-300" />
+                            DRAGGED DOWN
                           </span>
                         )}
                       </div>
                       <p className="text-sm text-[#dfd8c4] leading-relaxed">
-                        Crash-landed on an uncharted volcanic world with monsters charging down <strong className="text-orange-200">one giant corridor three at a time</strong>.
-                        Only your <strong className="text-[#f0ad42]">first 3 equipped towers</strong> ({profile.equippedTowers.slice(0, 3).map((t) => TOWER_CONFIGS[t].name).join(', ')}) are available. Maintain <strong className="text-[#c2ac7c]">Oxygen</strong> &amp; <strong className="text-orange-300">Thermals</strong> while repairing the shipping vessel to 100% to launch home and unlock <strong className="text-[#f0ad42]">MELTDOWN</strong>.
+                        Crash-landed on a flat purple alien world with <strong className="text-purple-200">3 converging paths</strong> (zero water, zero cliffs).
+                        Play on-foot with <strong className="text-sky-300">[1] Combat Rifle</strong> &amp; <strong className="text-amber-300">[2] Field Radio</strong> ({profile.equippedTowers.slice(0, 3).map((t) => TOWER_CONFIGS[t].name).join(', ')}). Collect Alien Scrap to repair the dropship, then cripple the <strong className="text-fuchsia-300">Winged Astral Sovereign&apos;s</strong> wings on Wave 13 before the Mega-Beam!
                       </p>
                     </div>
 
                     <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
                       <button
-                        onClick={() => engineRef.current?.startTheDetour()}
-                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-orange-500 hover:bg-orange-400 text-[#16140f] text-sm font-bold cursor-pointer transition-colors shadow-lg"
+                        onClick={() => launchEventWithTransition('DETOUR: STRANDED WORLD', () => engineRef.current?.startTheDetour())}
+                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-purple-500 hover:bg-purple-400 text-[#120b18] text-sm font-bold cursor-pointer transition-colors shadow-lg"
                       >
                         <Flame className="w-4 h-4" />
-                        Launch The Detour
+                        Deploy Detour
                       </button>
-                      <span className="text-[11px] font-mono text-orange-300/90 text-center sm:text-right">
-                        Includes Crash Cutscene · +1,200 CR
+                      <span className="text-[11px] font-mono text-purple-300/90 text-center sm:text-right">
+                        Good Ending: Meltdown + 1,200 CR
                       </span>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-                    <div className="p-3 rounded-[2px] bg-[#140b08]/90 border border-orange-500/25">
+                    <div className="p-3 rounded-[2px] bg-[#120b18]/90 border border-purple-500/25">
                       <div className="text-[10px] font-mono uppercase tracking-wider text-[#9a927d] mb-1">
-                        Allowed Loadout
+                        On-Foot Controls
                       </div>
-                      <div className="font-semibold text-white">First 3 Equipped</div>
+                      <div className="font-semibold text-white">WASD + [1] Rifle / [2] Radio</div>
                       <div className="text-[11px] text-[#9a927d] mt-0.5 truncate">
-                        {profile.equippedTowers.slice(0, 3).map((t) => TOWER_CONFIGS[t].name).join(', ')}
+                        First 3 equipped towers only
                       </div>
                     </div>
-                    <div className="p-3 rounded-[2px] bg-[#140b08]/90 border border-[#9a8458]/30">
+                    <div className="p-3 rounded-[2px] bg-[#120b18]/90 border border-[#9a8458]/30">
                       <div className="text-[10px] font-mono uppercase tracking-wider text-[#c2ac7c]/80 mb-1">
-                        Survival Systems
+                        Scrap &amp; Repair
                       </div>
-                      <div className="font-semibold text-[#c2ac7c]">Oxygen &amp; Thermals</div>
-                      <div className="text-[11px] text-[#9a927d] mt-0.5">Refill O₂ &amp; vent heat surges</div>
+                      <div className="font-semibold text-[#c2ac7c]">Scavenge Dropship Parts</div>
+                      <div className="text-[11px] text-[#9a927d] mt-0.5">Collect scrap or pay to hit 100%</div>
                     </div>
-                    <div className="p-3 rounded-[2px] bg-[#140b08]/90 border border-[#9e2a24]/30">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#d96963]/80 mb-1">
-                        Crash Corridor
+                    <div className="p-3 rounded-[2px] bg-[#120b18]/90 border border-fuchsia-500/30">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-fuchsia-300/80 mb-1">
+                        Wave 13 Finale
                       </div>
-                      <div className="font-semibold text-[#e8b0ac]">3 Enemies at Once</div>
-                      <div className="text-[11px] text-[#9a927d] mt-0.5">1 giant breach path + coolant pool</div>
+                      <div className="font-semibold text-fuchsia-200">Astral Sovereign</div>
+                      <div className="text-[11px] text-[#9a927d] mt-0.5">Cripple wings &amp; board ramp</div>
                     </div>
-                    <div className="p-3 rounded-[2px] bg-[#140b08]/90 border border-[#d99026]/30">
+                    <div className="p-3 rounded-[2px] bg-[#120b18]/90 border border-[#d99026]/30">
                       <div className="text-[10px] font-mono uppercase tracking-wider text-[#f0ad42]/80 mb-1">
-                        Event Reward
+                        Two Endings
                       </div>
-                      <div className="font-semibold text-[#e8c682]">MELTDOWN Tower</div>
-                      <div className="text-[11px] text-[#9a927d] mt-0.5">Repair ship to 100% &amp; clear boss</div>
+                      <div className="font-semibold text-[#e8c682]">Clean Escape / Dragged Down</div>
+                      <div className="text-[11px] text-[#9a927d] mt-0.5">Bad ending grants badge only</div>
                     </div>
                   </div>
                 </div>
@@ -2710,7 +2812,7 @@ export default function App() {
 
                     <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
                       <button
-                        onClick={() => engineRef.current?.startProjectMire()}
+                        onClick={() => launchEventWithTransition('PROJECT MIRE', () => engineRef.current?.startProjectMire())}
                         className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-[#5f7d43] hover:bg-emerald-400 text-[#16140f] text-sm font-bold cursor-pointer transition-colors shadow-lg"
                       >
                         <Waves className="w-4 h-4" />
@@ -2856,7 +2958,7 @@ export default function App() {
                     </div>
                     <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
                       <button
-                        onClick={() => engineRef.current?.startHarborLeviathan()}
+                        onClick={() => launchEventWithTransition('HARBOR LEVIATHAN', () => engineRef.current?.startHarborLeviathan())}
                         className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-[#5f7863] hover:bg-[#7f9680] text-[#16140f] text-sm font-bold cursor-pointer transition-colors shadow-lg"
                       >
                         <Anchor className="w-4 h-4" />
@@ -2864,6 +2966,41 @@ export default function App() {
                       </button>
                       <span className="text-[11px] font-mono text-[#b6c9b4]/90 text-center sm:text-right">
                         Harbor Dock · +1,200 CR Clear Bonus
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Standalone Event: Storm Surge / Submerged (Coastal Flood Hazard) */}
+                <div className="rounded-[2px] bg-gradient-to-br from-[#071828] via-[#0c1522] to-[#081018] border border-sky-500/55 p-5 md:p-6 shadow-xl">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="space-y-2 max-w-2xl">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <Waves className="w-6 h-6 text-sky-400 shrink-0" />
+                        <h3
+                          className="text-2xl font-bold tracking-tight text-white leading-none"
+                          style={{ fontFamily: 'var(--font-display)' }}
+                        >
+                          Storm Surge / Submerged
+                        </h3>
+                        <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/55 text-sky-200 font-mono text-[10px] font-semibold">
+                          12 WAVES · COASTAL FLOOD
+                        </span>
+                      </div>
+                      <p className="text-sm text-[#dfd8c4] leading-relaxed">
+                        A rising tidal surge floods the valley after a <strong className="text-sky-300">3.5s Flood Warning</strong>. Low-ground Land towers and ground units are swept away while <strong className="text-amber-300">Cliff ledges</strong> and <strong className="text-sky-300">Water vessels</strong> stay operational. Hold the high ground against the Typhoon Dreadnought!
+                      </p>
+                    </div>
+                    <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
+                      <button
+                        onClick={() => launchEventWithTransition('STORM SURGE / SUBMERGED', () => engineRef.current?.startStormSurge())}
+                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-sky-500 hover:bg-sky-400 text-[#071828] text-sm font-bold cursor-pointer transition-colors shadow-lg"
+                      >
+                        <Waves className="w-4 h-4" />
+                        Deploy Storm Surge
+                      </button>
+                      <span className="text-[11px] font-mono text-sky-300/90 text-center sm:text-right">
+                        River Crossing · Rising Floodwater
                       </span>
                     </div>
                   </div>
@@ -3411,6 +3548,29 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Radio Dialogue / Banter Setting */}
+                <div className="p-3.5 rounded-[2px] bg-[#161a15] border border-[#343b35] flex items-center justify-between gap-4">
+                  <div>
+                    <div className="font-mono text-xs font-bold tracking-wider text-[#ede7d5]">
+                      RADIO DIALOGUE / BANTER
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-[#9a927d]">
+                      Show tactical comms callouts and play procedural voice-synth radio tones.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleRadioComms}
+                    className={`shrink-0 min-w-[72px] px-3.5 py-1.5 rounded-[2px] border font-mono text-xs font-bold cursor-pointer ${
+                      radioCommsEnabled
+                        ? 'border-[#f0ad42] bg-[#d99026] text-[#16140f] hover:bg-[#f0ad42]'
+                        : 'border-[#4c564e] bg-[#222822] text-[#9a927d] hover:border-[#7f9680] hover:text-[#ede7d5]'
+                    }`}
+                  >
+                    {radioCommsEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
                   <div className="p-3.5 rounded-[2px] bg-[#222822] border border-[#343b35]">
                     <div className="text-[11px] text-[#9a927d] mb-1">Games Played</div>
@@ -3522,73 +3682,66 @@ export default function App() {
 
                 {/* Achievements live in their own standalone ACHIEVEMENTS tab */}
 
-                {/* Controls Customization / Keybinds */}
+                {/* Controls & Hotkeys (Core Keys Only) */}
                 <div className="pt-2 border-t border-[#343b35]/80">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div className="inline-flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-[#f0ad42]/95">
                       <Keyboard className="w-3.5 h-3.5" />
                       Controls &amp; Hotkeys
                     </div>
-                    <button
-                      onClick={() => {
-                        setRebindingTarget(null);
-                        engineRef.current?.resetKeybinds();
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#222822] hover:bg-[#374037] border border-[#4c564e] text-[11px] font-medium text-[#c9c0a8] cursor-pointer"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Reset Defaults
-                    </button>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {TOWER_LIST.map((tType) => {
-                      const listening = rebindingTarget === tType;
-                      const keyLabel = formatKeyCode(activeKeybinds.towers[tType]);
-                      return (
-                        <div
-                          key={`bind-${tType}`}
-                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] bg-[#161a15] border border-[#343b35]"
-                        >
-                          <span className="inline-flex items-center gap-1.5 text-xs text-[#dfd8c4] truncate">
-                            {towerIcon(tType)}
-                            <span className="truncate">{TOWER_CONFIGS[tType].name}</span>
-                          </span>
-                          <button
-                            onClick={() => setRebindingTarget(listening ? null : tType)}
-                            className={`px-2.5 py-1 rounded font-mono text-[11px] font-bold border transition-colors cursor-pointer shrink-0 ${
-                              listening
-                                ? 'bg-[#d99026]/25 border-[#d99026] text-[#e8c682] animate-pulse'
-                                : 'bg-[#222822] border-[#5d685f] text-[#ede7d5] hover:border-[#d99026]'
-                            }`}
+                  <div className="space-y-2.5">
+                    <div>
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#9a927d] mb-1.5">
+                        Loadout Slots (1–7)
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+                        {Array.from({ length: 7 }, (_, i) => {
+                          const tType = profile.equippedTowers[i];
+                          return (
+                            <div
+                              key={`slot-key-${i}`}
+                              className="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-[2px] bg-[#161a15] border border-[#343b35]"
+                            >
+                              <span className="text-[11px] text-[#dfd8c4] truncate">
+                                {tType ? TOWER_CONFIGS[tType].name : `Slot ${i + 1}`}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-[#222822] border border-[#5d685f] font-mono text-[10px] font-bold text-[#ede7d5] shrink-0">
+                                {i + 1}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#9a927d] mb-1.5">
+                        Core Action Keys
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {[
+                          { label: 'Upgrade (Path A)', key: 'E' },
+                          { label: 'Branch Path B', key: 'R' },
+                          { label: 'Sell Tower', key: 'X' },
+                          { label: 'Cycle Target', key: 'Tab' },
+                          { label: 'Pause / Resume', key: 'Space' },
+                          { label: 'Cancel / Deselect', key: 'Esc' },
+                        ].map((act) => (
+                          <div
+                            key={act.label}
+                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] bg-[#161a15] border border-[#343b35]"
                           >
-                            {listening ? 'Press Key...' : keyLabel}
-                          </button>
-                        </div>
-                      );
-                    })}
-                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] bg-[#141010] border border-orange-500/35">
-                      <span className="inline-flex items-center gap-1.5 text-xs text-orange-200 truncate">
-                        <Plane className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                        <span className="truncate">Commander Airstrike</span>
-                      </span>
-                      <button
-                        onClick={() =>
-                          setRebindingTarget(rebindingTarget === 'airstrike' ? null : 'airstrike')
-                        }
-                        className={`px-2.5 py-1 rounded font-mono text-[11px] font-bold border transition-colors cursor-pointer shrink-0 ${
-                          rebindingTarget === 'airstrike'
-                            ? 'bg-orange-500/25 border-orange-400 text-orange-100 animate-pulse'
-                            : 'bg-[#222822] border-orange-500/50 text-orange-200 hover:border-orange-300'
-                        }`}
-                      >
-                        {rebindingTarget === 'airstrike'
-                          ? 'Press Key...'
-                          : formatKeyCode(activeKeybinds.airstrike)}
-                      </button>
+                            <span className="text-xs text-[#dfd8c4] truncate">{act.label}</span>
+                            <span className="px-2 py-0.5 rounded bg-[#222822] border border-[#5d685f] font-mono text-[11px] font-bold text-[#f0ad42] shrink-0">
+                              {act.key}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                   <p className="text-[11px] text-[#9a927d] mt-1.5">
-                    Click any hotkey button and press a new key to rebind (duplicates automatically swap; press Esc to cancel).
+                    Per-tower ability keys and Airstrike hotkeys are disabled; activate tactical abilities directly in the Tower Inspector or Tactical Tablet.
                   </p>
                 </div>
 
@@ -4371,9 +4524,22 @@ export default function App() {
                     <AlertTriangle className="w-3 h-3 animate-pulse" />
                     Drone Optics · Signal Interference
                   </span>
-                  <span className="text-[#b6c9b4]/90 tabular-nums">
-                    ARMOR {snap.bossScanner.armor}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {snap.bossScanner.variantLabel && (
+                      <span
+                        className="px-1.5 py-0.5 border text-[9px] font-black tracking-wider"
+                        style={{
+                          color: snap.bossScanner.variantColorHex ?? '#fbbf24',
+                          borderColor: `${snap.bossScanner.variantColorHex ?? '#fbbf24'}66`,
+                        }}
+                      >
+                        {snap.bossScanner.variantLabel}
+                      </span>
+                    )}
+                    <span className="text-[#b6c9b4]/90 tabular-nums">
+                      ARMOR {snap.bossScanner.armor}
+                    </span>
+                  </div>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 mb-1.5">
                   <span
@@ -4452,6 +4618,18 @@ export default function App() {
                     >
                       {sel.flyingDetection ? 'HITS AIR' : 'GROUND'}
                     </span>
+                    {sel.damageType && DAMAGE_TYPE_META[sel.damageType] && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold border ${DAMAGE_TYPE_META[sel.damageType].badgeClass}`}
+                      >
+                        {DAMAGE_TYPE_META[sel.damageType].label}
+                      </span>
+                    )}
+                    {sel.onCliff && (
+                      <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold border bg-emerald-950/80 border-emerald-400/60 text-emerald-200">
+                        CLIFF +8% ACC
+                      </span>
+                    )}
                   </div>
                   {sel.synergies?.map((syn) => (
                     <div
@@ -4516,14 +4694,14 @@ export default function App() {
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-4 gap-1.5 py-2 border-y border-slate-700 text-center tabular-nums mb-3">
+                <div className="grid grid-cols-5 gap-1 py-2 border-y border-slate-700 text-center tabular-nums mb-3">
                   <div className="rounded-[2px] bg-slate-800/95 border border-slate-600/80 py-1.5 px-1">
-                    <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Damage</div>
+                    <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Dmg</div>
                     <div className="text-xs font-mono font-bold text-white">{sel.damage}</div>
                   </div>
                   <div className="rounded-[2px] bg-slate-800/95 border border-slate-600/80 py-1.5 px-1">
                     <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400">
-                      {sel.type === 'headhunter' ? 'Swing Rate' : 'Fire Rate'}
+                      {sel.type === 'headhunter' ? 'Swing' : 'ROF'}
                     </div>
                     <div className="text-xs font-mono font-bold text-cyan-300">
                       {sel.fireRate.toFixed(1)}/s
@@ -4534,8 +4712,58 @@ export default function App() {
                     <div className="text-xs font-mono font-bold text-emerald-300">{sel.range.toFixed(1)}</div>
                   </div>
                   <div className="rounded-[2px] bg-slate-800/95 border border-slate-600/80 py-1.5 px-1">
+                    <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Acc</div>
+                    <div className="text-xs font-mono font-bold text-sky-300">{sel.accuracy ?? 100}%</div>
+                  </div>
+                  <div className="rounded-[2px] bg-slate-800/95 border border-slate-600/80 py-1.5 px-1">
                     <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400">Kills</div>
                     <div className="text-xs font-mono font-bold text-amber-300">{sel.kills}</div>
+                  </div>
+                </div>
+              )}
+
+              {/* Clickable 3-Button Tactical Stance Selector (STAND / CROUCH / PRONE) */}
+              {sel.canStance && (
+                <div className="mb-3 p-2 rounded-[2px] bg-slate-900/85 border border-slate-700/90">
+                  <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider text-slate-400 mb-1.5">
+                    <span>Tactical Stance</span>
+                    <span className={sel.stanceReady ? 'text-emerald-300' : 'text-amber-300'}>
+                      {sel.stanceReady ? 'LOCKED IN' : 'TRANSITIONING'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['stand', 'crouch', 'prone'] as TacticalStance[]).map((st) => {
+                      const active = (sel.stance ?? 'stand') === st;
+                      const locked = st === 'prone' && !sel.canProne;
+                      const bonus =
+                        st === 'stand'
+                          ? '+20% Turn'
+                          : st === 'crouch'
+                          ? '+10% Acc · +12% ROF'
+                          : '+22% Acc · +15% Rng';
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          disabled={locked}
+                          onClick={() => engineRef.current?.setTowerStance(sel.id, st)}
+                          className={`px-1.5 py-1.5 rounded-[2px] border text-center transition-colors ${
+                            locked
+                              ? 'bg-slate-950/60 border-slate-800 text-slate-600 cursor-not-allowed'
+                              : active
+                              ? 'bg-amber-400/20 border-amber-400 text-amber-200 cursor-pointer'
+                              : 'bg-slate-800 border-slate-600 text-slate-300 hover:border-amber-300/60 cursor-pointer'
+                          }`}
+                        >
+                          <div className="text-[10px] font-mono font-bold uppercase">
+                            {locked ? 'NO PRONE' : st}
+                          </div>
+                          <div className="text-[8px] font-mono text-slate-400 truncate mt-0.5">
+                            {locked ? 'Locked' : bonus}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -5119,6 +5347,14 @@ export default function App() {
                 </div>
               )}
 
+              {/* Active Armory Mod Readout (Cobalt-9 / Starbreaker) */}
+              {(sel.type === 'cobalt_9' || sel.type === 'starbreaker') && sel.modLabel && (
+                <div className="mb-2 flex items-center justify-between px-2.5 py-1 border border-sky-500/40 bg-sky-950/35 text-[10px] font-mono">
+                  <span className="text-sky-300 uppercase tracking-wider">ARMORY MOD</span>
+                  <span className="font-bold text-white uppercase">{sel.modLabel}</span>
+                </div>
+              )}
+
               {/* COBALT-9 Adaptive Dual-Mode Readout */}
               {sel.type === 'cobalt_9' && (
                 <div className="mb-3 space-y-1 text-xs tabular-nums">
@@ -5274,7 +5510,7 @@ export default function App() {
                       })}
                     </div>
                   )}
-                  <div className="space-y-1.5">
+                  <div className={sel.type === 'contractor' ? 'grid grid-cols-3 gap-1.5' : 'space-y-1.5'}>
                     {sel.spawnerSlots
                       .filter(
                         (slot) =>
@@ -5791,6 +6027,7 @@ export default function App() {
 
                   {sel.isOnePath ? (
                     <UpgradeButton
+                      towerType={sel.type}
                       label={sel.type === 'barracks' ? 'Barracks Level' : 'Upgrade Path'}
                       hotkey="E"
                       tier={sel.topTier}
@@ -5807,6 +6044,7 @@ export default function App() {
                       {/* Top Path (keep visible when opposite path is T5 so 1-5 / 2-5 remain buyable) */}
                       {(!sel.nextTier6 || sel.topTier < 5) && (
                         <UpgradeButton
+                          towerType={sel.type}
                           label="Top Path"
                           hotkey="E / Ctrl+E Max"
                           tier={sel.topTier}
@@ -5820,6 +6058,7 @@ export default function App() {
                       {/* Bottom Path (keep visible when opposite path is T5 so 5-1 / 5-2 remain buyable) */}
                       {(!sel.nextTier6 || sel.bottomTier < 5) && (
                         <UpgradeButton
+                          towerType={sel.type}
                           label="Bottom Path"
                           hotkey="R / Ctrl+R Max"
                           tier={sel.bottomTier}
@@ -5872,7 +6111,8 @@ export default function App() {
                 const effectiveCost = Math.round(cfg.cost * (snap.towerCostMult ?? 1));
                 const cantAfford = snap.cash < effectiveCost;
                 const selected = snap.selectedBuild === type;
-                const disabled = !unlocked || atLimit || noWater;
+                const rifleLocked = !!snap.detour?.active && snap.detour.weaponMode === 'rifle';
+                const disabled = !unlocked || atLimit || noWater || rifleLocked;
                 const slotKeyLabel = idx < 7 ? String(idx + 1) : '';
                 const placementTag =
                   cfg.placement === 'cliff' ? 'CLIFF' : cfg.placement === 'both' ? 'L/C' : cfg.placement === 'water' ? 'WATER' : null;
@@ -6451,7 +6691,27 @@ export default function App() {
             </>
           )}
 
-          {/* The Detour: Life-Support & Ship Repair HUD Bar */}
+          {/* Flood Warning 3.5s Telegraph Banner */}
+          {snap.floodWarning?.active && (
+            <div className="pointer-events-none absolute top-[118px] left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-5 py-2.5 bg-sky-950/95 border-2 border-sky-400 rounded-[2px] shadow-2xl animate-pulse">
+              <Waves className="w-5 h-5 text-sky-300 shrink-0" />
+              <div className="font-mono text-xs sm:text-sm font-bold tracking-wider text-sky-100 uppercase">
+                FLOOD WARNING · LOW GROUND SUBMERGES IN {snap.floodWarning.remaining.toFixed(1)}s — CLIFF &amp; WATER SAFE
+              </div>
+            </div>
+          )}
+
+          {/* Event Launch Loading Transition Overlay */}
+          {eventLoading && (
+            <div className="pointer-events-auto fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[#0c0a12]/92">
+              <div className="w-10 h-10 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
+              <div className="font-mono text-xs uppercase tracking-[0.25em] text-purple-200">
+                Deploying · {eventLoading}
+              </div>
+            </div>
+          )}
+
+          {/* Detour: Stranded World — On-Foot Commander, Scrap, Ship Repair & Wave 13 Cannon HUD */}
           {snap.detour?.active && !snap.detour.cutsceneActive && !snap.ac130?.active && (() => {
             const dt = snap.detour!;
             const o2Low = dt.oxygen <= 28;
@@ -6460,100 +6720,157 @@ export default function App() {
             const canVent = snap.cash >= dt.ventHeatCost && dt.heat > 10;
             const canRepair = dt.repairStage < dt.maxRepairStages && snap.cash >= dt.repairCost;
             return (
-              <div className="pointer-events-auto absolute top-[62px] left-1/2 -translate-x-1/2 z-10 flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 bg-[#15100e]/95 border border-orange-500/45 rounded-[2px] shadow-xl max-w-[96vw]">
-                {/* Oxygen Gauge */}
-                <div className="flex items-center gap-2">
-                  <div className="w-24 sm:w-28">
-                    <div className="flex justify-between text-[10px] font-mono leading-none mb-1">
-                      <span className={o2Low ? 'text-[#d96963] font-bold' : 'text-[#c2ac7c]'}>O₂</span>
-                      <span className={`tabular-nums ${o2Low ? 'text-[#d96963] font-bold' : 'text-[#dfd8c4]'}`}>{dt.oxygen}%</span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-[#282f28] overflow-hidden">
-                      <div
-                        className={`h-full transition-all duration-150 ${o2Low ? 'bg-rose-400' : 'bg-[#c2ac7c]'}`}
-                        style={{ width: `${dt.oxygen}%` }}
-                      />
-                    </div>
+              <>
+                <div className="pointer-events-auto absolute top-[62px] left-1/2 -translate-x-1/2 z-10 flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 bg-[#150d1e]/95 border border-purple-500/50 rounded-[2px] shadow-xl max-w-[96vw]">
+                  {/* Weapon Toggle: [1] Combat Rifle vs [2] Tactical Field Radio */}
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => engineRef.current?.setDetourWeaponMode('rifle')}
+                      className={`px-2 py-1 rounded text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
+                        dt.weaponMode === 'rifle'
+                          ? 'bg-sky-500/30 border-sky-400 text-sky-100'
+                          : 'bg-[#1b1326] border-[#4c3e5e] text-[#b4a7c4] hover:text-white'
+                      }`}
+                    >
+                      [1] RIFLE {dt.reloading ? 'RELOAD…' : `${dt.ammo}/${dt.maxAmmo}`}
+                    </button>
+                    <button
+                      onClick={() => engineRef.current?.setDetourWeaponMode('radio')}
+                      className={`px-2 py-1 rounded text-[10px] font-mono font-bold border cursor-pointer transition-colors ${
+                        dt.weaponMode === 'radio'
+                          ? 'bg-amber-500/30 border-amber-400 text-amber-100'
+                          : 'bg-[#1b1326] border-[#4c3e5e] text-[#b4a7c4] hover:text-white'
+                      }`}
+                    >
+                      [2] RADIO
+                    </button>
                   </div>
-                  <button
-                    disabled={!canO2}
-                    onClick={() => engineRef.current?.refillDetourOxygen()}
-                    className={`px-2 py-1 rounded text-[10px] font-mono font-bold border transition-colors whitespace-nowrap ${
-                      canO2
-                        ? 'bg-[#c2ac7c]/20 hover:bg-[#c2ac7c]/35 border-[#9a8458]/70 text-[#c2ac7c] cursor-pointer'
-                        : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868] cursor-not-allowed'
-                    }`}
-                  >
-                    +O₂ ${dt.refillO2Cost}
-                  </button>
+
+                  <div className="w-px h-6 bg-purple-500/30 hidden sm:block" />
+
+                  {/* Scrap Counter */}
+                  <div className="text-[10px] font-mono text-fuchsia-300 font-bold px-1.5 whitespace-nowrap">
+                    SCRAP: {dt.scrapCollected}
+                  </div>
+
+                  <div className="w-px h-6 bg-purple-500/30 hidden sm:block" />
+
+                  {/* Oxygen Gauge */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-16 sm:w-20">
+                      <div className="flex justify-between text-[9px] font-mono leading-none mb-0.5">
+                        <span className={o2Low ? 'text-[#d96963] font-bold' : 'text-[#c2ac7c]'}>O₂</span>
+                        <span className={`tabular-nums ${o2Low ? 'text-[#d96963] font-bold' : 'text-[#dfd8c4]'}`}>{dt.oxygen}%</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#282f28] overflow-hidden">
+                        <div className={`h-full ${o2Low ? 'bg-rose-400' : 'bg-[#c2ac7c]'}`} style={{ width: `${dt.oxygen}%` }} />
+                      </div>
+                    </div>
+                    <button
+                      disabled={!canO2}
+                      onClick={() => engineRef.current?.refillDetourOxygen()}
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border whitespace-nowrap ${
+                        canO2 ? 'bg-[#c2ac7c]/20 border-[#9a8458]/70 text-[#c2ac7c] cursor-pointer' : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868] cursor-not-allowed'
+                      }`}
+                    >
+                      +${dt.refillO2Cost}
+                    </button>
+                  </div>
+
+                  {/* Thermal Gauge */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-16 sm:w-20">
+                      <div className="flex justify-between text-[9px] font-mono leading-none mb-0.5">
+                        <span className={heatHigh ? 'text-orange-300 font-bold' : 'text-[#f0ad42]'}>HEAT</span>
+                        <span className={`tabular-nums ${heatHigh ? 'text-[#d96963] font-bold' : 'text-[#dfd8c4]'}`}>{dt.heat}%</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#282f28] overflow-hidden">
+                        <div className={`h-full ${dt.heat >= 90 ? 'bg-[#9e2a24]' : heatHigh ? 'bg-orange-400' : 'bg-[#f0ad42]'}`} style={{ width: `${dt.heat}%` }} />
+                      </div>
+                    </div>
+                    <button
+                      disabled={!canVent}
+                      onClick={() => engineRef.current?.ventDetourThermals()}
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border whitespace-nowrap ${
+                        canVent ? 'bg-[#d99026]/20 border-[#d99026]/70 text-[#e8c682] cursor-pointer' : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868] cursor-not-allowed'
+                      }`}
+                    >
+                      -${dt.ventHeatCost}
+                    </button>
+                  </div>
+
+                  {/* Ship Repair Progress */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-20">
+                      <div className="flex justify-between text-[9px] font-mono leading-none mb-0.5">
+                        <span className="text-[#9ec278]">SHIP</span>
+                        <span className="tabular-nums text-[#bfd9a0]">{dt.repairPct}%</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#282f28] overflow-hidden">
+                        <div className="h-full bg-emerald-400" style={{ width: `${dt.repairPct}%` }} />
+                      </div>
+                    </div>
+                    <button
+                      disabled={!canRepair}
+                      onClick={() => engineRef.current?.repairDetourShip()}
+                      className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold border whitespace-nowrap ${
+                        dt.repairStage >= dt.maxRepairStages
+                          ? 'bg-[#5f7d43]/25 border-[#7c9e59]/70 text-[#bfd9a0]'
+                          : canRepair
+                          ? 'bg-[#5f7d43]/30 hover:bg-[#5f7d43]/45 border-[#7c9e59]/75 text-[#bfd9a0] cursor-pointer'
+                          : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868] cursor-not-allowed'
+                      }`}
+                    >
+                      {dt.repairStage >= dt.maxRepairStages ? 'REPAIRED' : `Repair $${dt.repairCost}`}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="w-px h-6 bg-[#374037]/80 hidden sm:block" />
+                {/* Wave 13 Dropship Cannon & Wing Integrity Panel */}
+                {dt.repairStage >= dt.maxRepairStages && snap.wave >= 13 && !dt.megaBeamActive && (
+                  <div className="pointer-events-auto absolute top-[116px] left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2 px-4 py-2 bg-[#1e0b1f]/95 border-2 border-amber-400/80 rounded-[2px] shadow-2xl">
+                    <span className="font-mono text-[10px] font-bold text-amber-300 uppercase">
+                      DROPSHIP CANNON
+                    </span>
+                    {(['left_wing', 'body', 'right_wing'] as const).map((tgt) => (
+                      <button
+                        key={tgt}
+                        onClick={() => engineRef.current?.setDetourCannonTarget(tgt)}
+                        className={`px-2 py-1 rounded text-[10px] font-mono font-bold border cursor-pointer ${
+                          dt.cannonTarget === tgt
+                            ? 'bg-amber-400 text-[#120b18] border-amber-200'
+                            : 'bg-[#2a152b] text-amber-100 border-amber-500/40'
+                        }`}
+                      >
+                        {tgt === 'left_wing' ? `L-WING ${dt.leftWingPct}%` : tgt === 'right_wing' ? `R-WING ${dt.rightWingPct}%` : 'BODY'}
+                      </button>
+                    ))}
+                    <button
+                      disabled={!dt.cannonReady || dt.cannonCooldown > 0}
+                      onClick={() => engineRef.current?.fireDetourCannon()}
+                      className={`px-3 py-1 rounded text-[10px] font-mono font-bold border whitespace-nowrap ${
+                        dt.cannonReady && dt.cannonCooldown <= 0
+                          ? 'bg-rose-500 hover:bg-rose-400 border-rose-200 text-white cursor-pointer animate-pulse'
+                          : 'bg-[#231823] border-[#5c485c] text-[#9a869a] cursor-not-allowed'
+                      }`}
+                    >
+                      {dt.cannonCooldown > 0 ? `RELOAD ${dt.cannonCooldown.toFixed(1)}s` : 'FIRE CANNON [E]'}
+                    </button>
+                  </div>
+                )}
 
-                {/* Thermal / Heat Gauge */}
-                <div className="flex items-center gap-2">
-                  <div className="w-24 sm:w-28">
-                    <div className="flex justify-between text-[10px] font-mono leading-none mb-1">
-                      <span className={heatHigh ? 'text-orange-300 font-bold' : 'text-[#f0ad42]'}>
-                        {dt.heatwaveActive ? 'HEATWAVE' : 'THERMALS'}
-                      </span>
-                      <span className={`tabular-nums ${heatHigh ? 'text-[#d96963] font-bold' : 'text-[#dfd8c4]'}`}>{dt.heat}%</span>
+                {/* 5.0s Omega Mega-Beam Sprint Alert */}
+                {dt.megaBeamActive && (
+                  <div className="pointer-events-none absolute top-[120px] left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1 px-6 py-3 bg-rose-950/95 border-2 border-rose-400 rounded-[2px] shadow-2xl animate-pulse">
+                    <div className="font-mono text-sm font-bold text-rose-100 tracking-wider uppercase">
+                      OMEGA MEGA-BEAM IN {dt.megaBeamTimer.toFixed(1)}s — {dt.commanderInRamp ? 'SAFE INSIDE RAMP!' : 'SPRINT TO DROPSHIP RAMP!'}
                     </div>
-                    <div className="h-1.5 rounded-full bg-[#282f28] overflow-hidden">
-                      <div
-                        className={`h-full transition-all duration-150 ${dt.heat >= 90 ? 'bg-[#9e2a24]' : heatHigh ? 'bg-orange-400' : 'bg-[#f0ad42]'}`}
-                        style={{ width: `${dt.heat}%` }}
-                      />
+                    <div className="font-mono text-[10px] text-amber-200">
+                      {dt.wingsCrippled ? 'WINGS CRIPPLED · CLEAN ESCAPE READY' : 'WINGS INTACT · RISK OF DRAGGED DOWN'}
                     </div>
                   </div>
-                  <button
-                    disabled={!canVent}
-                    onClick={() => engineRef.current?.ventDetourThermals()}
-                    className={`px-2 py-1 rounded text-[10px] font-mono font-bold border transition-colors whitespace-nowrap ${
-                      canVent
-                        ? 'bg-[#d99026]/20 hover:bg-[#d99026]/35 border-[#d99026]/70 text-[#e8c682] cursor-pointer'
-                        : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868] cursor-not-allowed'
-                    }`}
-                  >
-                    Vent ${dt.ventHeatCost}
-                  </button>
-                </div>
-
-                <div className="w-px h-6 bg-[#374037]/80 hidden sm:block" />
-
-                {/* Ship Repair Progress */}
-                <div className="flex items-center gap-2">
-                  <div className="w-24 sm:w-28">
-                    <div className="flex justify-between text-[10px] font-mono leading-none mb-1">
-                      <span className="text-[#9ec278]">SHIP</span>
-                      <span className="tabular-nums text-[#bfd9a0]">{dt.repairPct}%</span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-[#282f28] overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-400 transition-all duration-200"
-                        style={{ width: `${dt.repairPct}%` }}
-                      />
-                    </div>
-                  </div>
-                  <button
-                    disabled={!canRepair}
-                    onClick={() => engineRef.current?.repairDetourShip()}
-                    className={`px-2.5 py-1 rounded text-[10px] font-mono font-bold border transition-colors whitespace-nowrap ${
-                      dt.repairStage >= dt.maxRepairStages
-                        ? 'bg-[#5f7d43]/20 border-[#7c9e59]/60 text-[#bfd9a0] cursor-default'
-                        : canRepair
-                        ? dt.awaitingLaunch
-                          ? 'bg-emerald-400 hover:bg-emerald-300 border-emerald-200 text-[#16140f] animate-pulse cursor-pointer'
-                          : 'bg-[#5f7d43]/25 hover:bg-[#5f7d43]/40 border-[#7c9e59]/75 text-[#bfd9a0] cursor-pointer'
-                        : 'bg-[#1a1f19] border-[#4c564e] text-[#7d7868] cursor-not-allowed'
-                    }`}
-                  >
-                    {dt.repairStage >= dt.maxRepairStages
-                      ? 'LAUNCH READY'
-                      : `Repair $${dt.repairCost}`}
-                  </button>
-                </div>
-              </div>
+                )}
+              </>
             );
           })()}
 
@@ -6573,11 +6890,11 @@ export default function App() {
               <div className="pointer-events-auto fixed inset-0 z-30 flex flex-col justify-between">
                 <div className="bg-black/92 px-6 py-4 flex items-center justify-between border-b border-orange-500/35">
                   <div className="flex items-center gap-3">
-                    <span className="px-2 py-0.5 rounded bg-orange-500/20 border border-orange-400/60 text-orange-200 font-mono text-[10px] font-bold tracking-widest uppercase">
-                      Event · The Detour
+                    <span className="px-2 py-0.5 rounded bg-purple-500/20 border border-purple-400/60 text-purple-200 font-mono text-[10px] font-bold tracking-widest uppercase">
+                      Event · Detour: Stranded World
                     </span>
                     <span className="text-xs font-mono text-[#c9c0a8] uppercase tracking-wider">
-                      Uncharted Volcanic Planet · Crash Landing
+                      Flat Alien World · 3 Converging Paths
                     </span>
                   </div>
                   <button
@@ -6767,11 +7084,29 @@ export default function App() {
                 </div>
               )}
 
-              {snap.phase === 'victory' && snap.detour?.active && (
+              {snap.phase === 'victory' && snap.detour?.active && snap.detour.ending === 'good' && (
+                <div className="mb-4 px-3 py-2 rounded-[2px] bg-emerald-500/15 border border-emerald-400/55 text-emerald-200 text-xs font-mono font-semibold flex flex-col items-center justify-center gap-1 text-center">
+                  <div className="flex items-center gap-2">
+                    <Award className="w-4 h-4 text-emerald-300 shrink-0" />
+                    CLEAN ESCAPE · Wings Crippled · MELTDOWN Tower Unlocked, Clean Escape Badge &amp; +1,200 CR
+                  </div>
+                </div>
+              )}
+
+              {snap.phase === 'victory' && snap.detour?.active && snap.detour.ending !== 'good' && (
                 <div className="mb-4 px-3 py-2 rounded-[2px] bg-orange-500/15 border border-orange-400/55 text-orange-200 text-xs font-mono font-semibold flex flex-col items-center justify-center gap-1 text-center">
                   <div className="flex items-center gap-2">
                     <Flame className="w-4 h-4 text-orange-300 shrink-0" />
-                    The Detour Cleared · Ship Launched Home · MELTDOWN Unlocked &amp; +1,200 CR
+                    DRAGGED DOWN · Bad Ending Badge Earned Only (Cripple both wings on Wave 13 to unlock Meltdown)
+                  </div>
+                </div>
+              )}
+
+              {snap.phase === 'defeat' && snap.detour?.active && snap.detour.ending === 'vaporized' && (
+                <div className="mb-4 px-3 py-2 rounded-[2px] bg-rose-500/15 border border-rose-400/55 text-rose-200 text-xs font-mono font-semibold flex flex-col items-center justify-center gap-1 text-center">
+                  <div className="flex items-center gap-2">
+                    <Skull className="w-4 h-4 text-rose-300 shrink-0" />
+                    VAPORIZED · Failed to reach the Dropship Boarding Ramp before the Omega Mega-Beam!
                   </div>
                 </div>
               )}
@@ -7051,6 +7386,18 @@ export default function App() {
         </div>
       )}
 
+      {/* Tactical Radio Comms Dialogue HUD (gameplay only, non-blocking) */}
+      {snap?.phase === 'playing' && (
+        <TacticalCommsFeed
+          event={snap.commsEvent ?? null}
+          enabled={radioCommsEnabled}
+          onToggleEnabled={handleToggleRadioComms}
+          onRadioOpen={(speaker) => engineRef.current?.playRadioOpen(speaker)}
+          onRadioBlip={(speaker, charCode) => engineRef.current?.playRadioBlip(speaker, charCode)}
+          onRadioClose={(speaker) => engineRef.current?.playRadioClose(speaker)}
+        />
+      )}
+
       {/* Field Radio & Soundtrack Console Modal (available from Lobby & Battle) */}
       <AudioRadioModal
         open={showAudioModal}
@@ -7072,6 +7419,8 @@ export default function App() {
         onPreviewTrack={(t) => engineRef.current?.previewMusicTrack(t)}
         onStopPreview={() => engineRef.current?.stopMusicPreview()}
         onToggleEffectsQuality={() => engineRef.current?.toggleEffectsQuality()}
+        radioCommsEnabled={radioCommsEnabled}
+        onToggleRadioComms={handleToggleRadioComms}
         onTestClick={() => engineRef.current?.playUiClick()}
       />
     </div>
@@ -7079,6 +7428,7 @@ export default function App() {
 }
 
 interface UpgradeButtonProps {
+  towerType?: TowerType;
   label: string;
   hotkey: string;
   tier: number;
@@ -7091,9 +7441,10 @@ interface UpgradeButtonProps {
   onBuy: () => void;
 }
 
-function UpgradeButton({ label, hotkey, tier, maxTier = 5, displayOffset = 0, locked, upgrade, cash, accent, onBuy }: UpgradeButtonProps) {
+function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, displayOffset = 0, locked, upgrade, cash, accent, onBuy }: UpgradeButtonProps) {
   const canBuy = !!upgrade && !locked && cash >= upgrade.cost;
   const pipActive = accent === 'amber' ? 'bg-amber-400' : 'bg-cyan-400';
+  const parsed = upgrade && towerType ? getUpgradePillsAndLore(towerType, tier, upgrade) : null;
 
   return (
     <button
@@ -7141,21 +7492,27 @@ function UpgradeButton({ label, hotkey, tier, maxTier = 5, displayOffset = 0, lo
               ${upgrade.cost.toLocaleString()}
             </span>
           </div>
-          {(upgrade.deltas || upgrade.grantsHidden) && (
+          {parsed && parsed.pills.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1">
-              {upgrade.deltas && (
-                <span className="px-1.5 py-0.5 rounded-[2px] bg-slate-900 border border-slate-600 text-[9px] font-mono font-bold text-emerald-300">
-                  {upgrade.deltas}
+              {parsed.pills.map((pill) => (
+                <span
+                  key={pill}
+                  className={`px-1.5 py-0.5 rounded-[2px] border text-[9px] font-mono font-bold ${
+                    /hidden/i.test(pill)
+                      ? 'bg-emerald-950 border-emerald-400/70 text-emerald-300'
+                      : /air/i.test(pill)
+                      ? 'bg-sky-950 border-sky-400/70 text-sky-300'
+                      : 'bg-slate-900 border-slate-600 text-emerald-300'
+                  }`}
+                >
+                  {pill}
                 </span>
-              )}
-              {upgrade.grantsHidden && (
-                <span className="px-1.5 py-0.5 rounded-[2px] bg-emerald-950 border border-emerald-400/70 text-[9px] font-mono font-bold text-emerald-300">
-                  +HIDDEN
-                </span>
-              )}
+              ))}
             </div>
           )}
-          <div className="mt-1 text-[11px] leading-snug text-slate-200">{upgrade.summary}</div>
+          <div className="mt-1 text-[11px] leading-snug text-slate-300 italic">
+            {parsed ? parsed.lore : upgrade.summary}
+          </div>
         </>
       )}
     </button>

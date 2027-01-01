@@ -1,6 +1,6 @@
 import type { MusicTrack } from './audio';
 
-export type GameEventAction = 'nightmare' | 'detour' | 'mire' | 'harbor' | 'void_cave';
+export type GameEventAction = 'nightmare' | 'detour' | 'storm_surge' | 'mire' | 'harbor' | 'void_cave';
 
 export interface GameEventPalette {
   /** Matte panel background */
@@ -18,7 +18,7 @@ export interface GameEventPalette {
 }
 
 export interface GameEventDef {
-  id: 'nightmare_campaign' | 'the_detour' | 'project_mire' | 'harbor_leviathan' | 'void_cave';
+  id: 'nightmare_campaign' | 'the_detour' | 'storm_surge' | 'project_mire' | 'harbor_leviathan' | 'void_cave';
   code: string;
   name: string;
   dates: string;
@@ -61,21 +61,41 @@ export const GAME_EVENTS: GameEventDef[] = [
   {
     id: 'the_detour',
     code: 'OP-DTR',
-    name: 'The Detour',
-    dates: 'Active Operation · Crash Corridor',
+    name: 'Detour: Stranded World',
+    dates: 'Standalone Event · Alien Crash Site',
     classification: 'Hazardous',
-    subtitle: 'Defend one wide breach corridor on a volcanic world using only your first 3 equipped towers while keeping O2 and thermals stable.',
-    rewardSummary: 'Unlocks Meltdown · +1,200 CR',
-    waveLabel: '12 Waves',
+    subtitle: 'On-foot Commander with Rifle & Field Radio, first 3 loadout slots only, 3 flat alien paths (no Water/Cliffs). Repair the dropship cannon, cripple the Winged Sovereign\'s wings, and escape the Mega-Beam!',
+    rewardSummary: 'Good Ending: Meltdown + Clean Escape Badge · Bad Ending: Dragged Down Badge Only',
+    waveLabel: '13 Waves · 2 Endings',
     trackId: 'event_detour',
     action: 'detour',
     colors: {
-      surface: '#271e16',
-      border: '#8e5d2c',
-      accent: '#c98234',
+      surface: '#24162c',
+      border: '#9333ea',
+      accent: '#c084fc',
       text: '#ede7d5',
-      ctaBg: '#b87224',
-      ctaText: '#14110c',
+      ctaBg: '#9333ea',
+      ctaText: '#f5f0e2',
+    },
+  },
+  {
+    id: 'storm_surge',
+    code: 'OP-SRG',
+    name: 'Storm Surge / Submerged',
+    dates: 'Separate Event · Coastal Flood Zone',
+    classification: 'Flood Hazard',
+    subtitle: 'Dynamic rising floodwaters submerge low-ground Land tiles after a 3.5s telegraph—drowning ground units and halting spawners while Cliff & Water towers stay dry.',
+    rewardSummary: '+1,500 CR · Naval Hazard Mastery',
+    waveLabel: '12 Waves · Coastal Flood',
+    trackId: 'event_harbor',
+    action: 'storm_surge',
+    colors: {
+      surface: '#11212b',
+      border: '#0284c7',
+      accent: '#38bdf8',
+      text: '#ede7d5',
+      ctaBg: '#0284c7',
+      ctaText: '#f0f9ff',
     },
   },
   {

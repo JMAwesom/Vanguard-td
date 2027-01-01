@@ -827,23 +827,25 @@ export function getCountFrontsCleared(diff: DifficultyId, completedKeys: readonl
 export function getForgeBlueprintProgress(
   materials: Record<FabricationMaterialId, number>,
   unlockedTowers: readonly TowerType[],
-  target: 'cobalt_9' | 'headhunter' | 'vanguard_mech',
-  assembledParts?: Partial<Record<'cobalt_9' | 'headhunter' | 'vanguard_mech', number>>
+  target: 'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker',
+  assembledParts?: Partial<Record<'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker', number>>
 ): number {
   if (unlockedTowers.includes(target)) return 1;
-  const totalParts: Record<'cobalt_9' | 'headhunter' | 'vanguard_mech', number> = {
+  const totalParts: Record<'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker', number> = {
     headhunter: 5,
     cobalt_9: 6,
     vanguard_mech: 6,
+    starbreaker: 6,
   };
   const built = assembledParts?.[target] ?? 0;
   if (built > 0) {
     return Math.max(0, Math.min(1, built / totalParts[target]));
   }
-  const reqs: Record<'cobalt_9' | 'headhunter' | 'vanguard_mech', Partial<Record<FabricationMaterialId, number>>> = {
+  const reqs: Record<'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker', Partial<Record<FabricationMaterialId, number>>> = {
     headhunter: { iron_core: 5, tungsten_slag: 4, coolant_cell: 4, recon_chip: 4, optical_sensor: 3 },
     cobalt_9: { iron_core: 6, tungsten_slag: 5, mutagen_core: 4, arc_capacitor: 4, recon_chip: 5, quantum_relay: 3 },
     vanguard_mech: { iron_core: 10, servo_strut: 6, recon_chip: 6, warhead_casing: 5, mutagen_core: 5, quantum_relay: 4 },
+    starbreaker: { iron_core: 8, optical_sensor: 4, tungsten_slag: 6, arc_capacitor: 5, quantum_relay: 4, mutagen_core: 4 },
   };
   const r = reqs[target];
   let total = 0;

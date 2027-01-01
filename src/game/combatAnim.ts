@@ -144,16 +144,33 @@ export function applyEnemyLocomotion(
   while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
   e.lastYaw = moveYaw;
 
-  // Boss entrance settle (first 1.1s on spawn)
+  // Boss entrance settle (first 1.1s on spawn) & custom multi-part wing/core motion
   const isBoss = isBossOverride ?? e.isBoss;
-  if (isBoss && (e.entranceAge ?? 2) < 1.1) {
-    e.entranceAge = (e.entranceAge ?? 0) + safeDt;
-    const p = Math.min(1, e.entranceAge / 1.1);
-    const ease = 1 - Math.pow(1 - p, 3);
-    const baseS = e.rig.rootPivot.userData.baseScale ?? e.rig.rootPivot.scale.y;
-    e.rig.rootPivot.userData.baseScale = baseS;
-    const s = baseS * (0.72 + ease * 0.28 + Math.sin(p * Math.PI) * 0.06);
-    e.rig.rootPivot.scale.setScalar(s);
+  if (isBoss) {
+    if ((e.entranceAge ?? 2) < 1.1) {
+      e.entranceAge = (e.entranceAge ?? 0) + safeDt;
+      const p = Math.min(1, e.entranceAge / 1.1);
+      const ease = 1 - Math.pow(1 - p, 3);
+      const baseS = e.rig.rootPivot.userData.baseScale ?? e.rig.rootPivot.scale.y;
+      e.rig.rootPivot.userData.baseScale = baseS;
+      const s = baseS * (0.72 + ease * 0.28 + Math.sin(p * Math.PI) * 0.06);
+      e.rig.rootPivot.scale.setScalar(s);
+    }
+    const leftWing = e.rig.rootPivot.userData.leftWing as THREE.Group | undefined;
+    const rightWing = e.rig.rootPivot.userData.rightWing as THREE.Group | undefined;
+    if (leftWing && leftWing.visible) {
+      leftWing.rotation.y = Math.sin(time * 2.6 + e.id) * 0.24 - 0.12;
+      leftWing.rotation.z = Math.cos(time * 2.6 + e.id) * 0.08;
+    }
+    if (rightWing && rightWing.visible) {
+      rightWing.rotation.y = -Math.sin(time * 2.6 + e.id) * 0.24 + 0.12;
+      rightWing.rotation.z = -Math.cos(time * 2.6 + e.id) * 0.08;
+    }
+    const coreMesh = e.rig.rootPivot.userData.coreMesh as THREE.Mesh | undefined;
+    if (coreMesh) {
+      coreMesh.rotation.y += safeDt * 2.2;
+      coreMesh.scale.setScalar(1 + Math.sin(time * 5.2) * 0.12);
+    }
   }
 
   const blend = 1 - Math.exp(-(isDistant ? 10 : 15) * safeDt);

@@ -1,4 +1,7 @@
 import type { MusicTrack } from './audio';
+import type { RadioCommsEvent } from './radioComms';
+import type { TacticalDamageType, TacticalStance } from './combatRules';
+export type { TacticalDamageType, TacticalStance };
 
 export type MapId =
   | 'river_crossing'
@@ -39,7 +42,8 @@ export type TowerType =
   | 'vanguard_mech'
   | 'scout'
   | 'droid_station'
-  | 'supply_line';
+  | 'supply_line'
+  | 'starbreaker';
 
 export type TargetPriority = 'first' | 'strongest' | 'closest';
 
@@ -79,7 +83,15 @@ export type EnemyType =
   | 'mire_brute'
   | 'mire_spitter'
   | 'mire_leviathan'
-  | 'harbor_leviathan';
+  | 'harbor_leviathan'
+  | 'astral_sovereign'
+  | 'ironfall_warden'
+  | 'iron_crane'
+  | 'zero_kelvin'
+  | 'orbital_harbinger'
+  | 'war_rig_krag'
+  | 'assault_sub'
+  | 'overmind_juggernaut';
 
 export interface DifficultyDefinition {
   id: DifficultyId;
@@ -394,6 +406,15 @@ export interface TowerSnapshot {
   jtacTaskingActive?: boolean;
   supplyLineCash?: number;
   supplyLineBuffPct?: number;
+  damageType?: TacticalDamageType;
+  stance?: TacticalStance;
+  canStance?: boolean;
+  canProne?: boolean;
+  stanceReady?: boolean;
+  accuracy?: number;
+  onCliff?: boolean;
+  activeModId?: string;
+  modLabel?: string;
 }
 
 export interface SpawnerSlotSnapshot {
@@ -498,6 +519,7 @@ export const ONE_PATH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
   'scout',
   'droid_station',
   'supply_line',
+  'starbreaker',
 ]);
 
 export function isOnePathTower(type: TowerType): boolean {
@@ -568,6 +590,7 @@ export function getTowerMaxHp(type: TowerType, topTier: number, bottomTier: numb
     scout: 340,
     droid_station: 1150,
     supply_line: 680,
+    starbreaker: 1350,
   };
   const tierSum = topTier + bottomTier;
   const armorBonus = type === 'supply_truck' && (tier6 || topTier >= 5) ? 1.55 : 1.0;
@@ -614,6 +637,7 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     scout: '',
     droid_station: '',
     supply_line: '',
+    starbreaker: '',
   },
   airstrike: '',
 };
@@ -852,6 +876,13 @@ export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
     challengeId: '',
     enabled: false,
   },
+  starbreaker: {
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Use the Armory // Mod Bay to equip Compact or Disruptor weapon conversions.',
+    challengeId: '',
+    enabled: false,
+  },
 };
 
 export interface GameSnapshot {
@@ -881,6 +912,8 @@ export interface GameSnapshot {
   musicTrack: MusicTrack | null;
   musicVolume?: number;
   sfxVolume?: number;
+  radioCommsEnabled?: boolean;
+  commsEvent?: RadioCommsEvent | null;
   musicPreviewTrack?: MusicTrack | null;
   musicLayer?: 'lobby' | 'build' | 'combat' | 'boss';
   effectsQuality?: 'low' | 'high';
@@ -912,6 +945,9 @@ export interface GameSnapshot {
     maxHp: number;
     armor: number;
     isSiegeTitan: boolean;
+    variantLabel?: string;
+    variantColorHex?: string;
+    abilityNote?: string;
   } | null;
   unlockedTier6?: TowerType[];
   equippedTowers?: TowerType[];
@@ -1017,6 +1053,30 @@ export interface GameSnapshot {
     cutsceneTitle: string;
     cutsceneBody: string;
     meltdownUnlocked: boolean;
+    // On-foot Commander & Wave 13 finale fields
+    weaponMode: 'rifle' | 'radio';
+    ammo: number;
+    maxAmmo: number;
+    reloading: boolean;
+    scrapCollected: number;
+    cannonReady: boolean;
+    cannonCooldown: number;
+    cannonTarget: 'body' | 'left_wing' | 'right_wing';
+    cannonHits: number;
+    leftWingPct: number;
+    rightWingPct: number;
+    wingsCrippled: boolean;
+    megaBeamActive: boolean;
+    megaBeamTimer: number;
+    megaBeamDuration: number;
+    commanderInRamp: boolean;
+    ending: 'none' | 'good' | 'bad' | 'vaporized';
+  };
+  isStormSurge?: boolean;
+  floodWarning?: {
+    active: boolean;
+    remaining: number;
+    duration: number;
   };
 }
 
@@ -1034,6 +1094,7 @@ export interface MapDefinition {
   roadColor: number;
   waypoints: Vec2[];
   secondaryWaypoints?: Vec2[];
+  tertiaryWaypoints?: Vec2[];
   roadHalfWidth: number;
   cliffZones: CliffZone[];
   riverSegments?: { x1: number; z1: number; x2: number; z2: number; halfWidth: number }[];
@@ -1047,34 +1108,36 @@ export interface MapDefinition {
 export const MAP_DEFINITIONS: Record<MapId, MapDefinition> = {
   the_detour: {
     id: 'the_detour',
-    name: 'The Detour',
-    terrainNote: 'Hot Planet · Crash Site',
-    hasWater: true,
-    skyColor: 0x3b170e,
-    fogColor: 0x5c2212,
-    fogDensity: 0.0105,
-    groundColor: 0x612f1f,
-    accentColor: 0x3a1a12,
+    name: 'Detour: Stranded World',
+    terrainNote: 'Alien World · 3 Flat Paths · NO Water / NO Cliffs',
+    hasWater: false,
+    skyColor: 0x241232,
+    fogColor: 0x3b1b3e,
+    fogDensity: 0.0095,
+    groundColor: 0x2c1e38,
+    accentColor: 0x4c2b59,
     waterColor: 0x157f8c,
-    roadColor: 0x2e2320,
+    roadColor: 0x1f1726,
     waypoints: [
       { x: -29, z: 0 },
       { x: 24, z: 0 },
     ],
-    roadHalfWidth: 5.8,
-    riverPoints: [
-      { x: -22, z: 12.2 },
-      { x: -6, z: 11.8 },
-      { x: 8, z: 11.8 },
-      { x: 18, z: 12.2 },
+    secondaryWaypoints: [
+      { x: -28, z: -14.5 },
+      { x: -4, z: -11.5 },
+      { x: 14, z: -4.2 },
+      { x: 24, z: 0 },
     ],
-    riverHalfWidth: 4.1,
-    cliffZones: [
-      { x: -16, z: -11.5, width: 6.4, depth: 5.0, height: 2.5, shape: 'mesa' },
-      { x: 4, z: -11.8, width: 6.8, depth: 5.0, height: 2.8, shape: 'mesa' },
+    tertiaryWaypoints: [
+      { x: -28, z: 14.5 },
+      { x: -4, z: 11.5 },
+      { x: 14, z: 4.2 },
+      { x: 24, z: 0 },
     ],
-    cameraTarget: { x: 0, z: 1 },
-    cameraDistance: 46,
+    roadHalfWidth: 2.35,
+    cliffZones: [],
+    cameraTarget: { x: 0, z: 0 },
+    cameraDistance: 48,
     bounds: { minX: -28, maxX: 28, minZ: -20, maxZ: 20 },
   },
   river_crossing: {
@@ -1536,7 +1599,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 36.0,
     footprint: 1.55,
-    summary: 'Event · Shoulder mortar tube · Molten shells slow, ignite & cluster blast',
+    summary: 'Detour Good Ending · Shoulder mortar tube · Molten shells slow, ignite & cluster blast',
     hotkey: 'M',
   },
   harvester: {
@@ -1610,10 +1673,10 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     name: 'Scout',
     cost: 250,
     limit: 10,
-    placement: 'land',
+    placement: 'both',
     range: 11.5,
     footprint: 1.15,
-    summary: 'Linear · Fast early-game scout rifleman',
+    summary: 'Linear · Fast early-game scout rifleman (Land & Cliff)',
     hotkey: '',
   },
   droid_station: {
@@ -1636,6 +1699,17 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     range: 12.5,
     footprint: 1.85,
     summary: 'Airdrop pad · Cargo plane drops wave-end cash, reload buffs & repairs',
+    hotkey: '',
+  },
+  starbreaker: {
+    type: 'starbreaker',
+    name: 'Starbreaker',
+    cost: 7500,
+    limit: 4,
+    placement: 'land',
+    range: 40.0,
+    footprint: 1.48,
+    summary: 'Prototype Forge (Lv.75) · Heavy orbital rail-cannon trooper · Mod Bay enabled',
     hotkey: '',
   },
 };
@@ -3013,11 +3087,11 @@ export const STRIKE_TEAM_TOP_UPGRADES: UpgradeInfo[] = [
   { name: 'Breacher Detail', cost: 3500, summary: 'L2 · Slot 2: Breacher (Benelli M4) · 18s · Max 3' },
   { name: 'Omega Assaulter', cost: 5800, summary: 'L3 · Replaces HK416 → Omega Assaulter (SCAR-H) · 14s · Max 4' },
   { name: 'Heavy Breacher', cost: 9200, summary: 'L4 · Replaces M4 → Heavy Breacher (Shield + AA-12) · 18s · Max 3' },
-  { name: 'Combat UGV', cost: 15000, summary: 'L5 · Slot 3: Combat UGV (7.62mm turret) · 32s · Max 2' },
-  { name: 'Tier-1 Marksman', cost: 24000, summary: 'L6 · Replaces SCAR-H → Tier-1 Marksman (M110 SASS) · 14s · Max 4' },
+  { name: 'Combat UGV', cost: 15000, summary: 'L5 · Slot 4: Combat UGV (7.62mm turret) · 32s · Max 2' },
+  { name: 'Tier-1 Marksman', cost: 24000, summary: 'L6 · Slot 3: Tier-1 Marksman (M110 SASS) · 20s · Max 2' },
   { name: 'Heavy Demolisher', cost: 38000, summary: 'L7 · Replaces AA-12 → Heavy Demolisher (EOD + Carl Gustaf) · 18s · Max 3' },
   { name: 'Heavy UGV & Drone', cost: 58000, summary: 'L8 · Upgrades UGV → Heavy UGV (30mm autocannon + quadcopter) · 32s · Max 2' },
-  { name: 'M2 Bradley IFV', cost: 85000, summary: 'L9 · Slot 4: M2 Bradley IFV (25mm + TOW) · 85s · Max 1' },
+  { name: 'M2 Bradley IFV', cost: 85000, summary: 'L9 · Slot 5: M2 Bradley IFV (25mm + TOW) · 85s · Max 1' },
   { name: 'M1A2 SEPv3 Abrams', cost: 135000, summary: 'L10 · Upgrades Bradley → M1A2 SEPv3 Abrams MBT (120mm + Trophy APS) · 85s · Max 1' },
 ];
 
@@ -3036,6 +3110,10 @@ export interface StrikeTeamStats {
   breacherWithShield?: boolean;
   breacherInterval?: number;
   maxBreacherAlive?: number;
+  hasMarksman?: boolean;
+  marksmanLabel?: string;
+  marksmanInterval?: number;
+  maxMarksmanAlive?: number;
   hasTruck: boolean;
   truckLabel?: string;
   truckInterval: number;
@@ -3064,15 +3142,15 @@ export function getStrikeTeamStats(topTier: number, _bottomTier = 0): StrikeTeam
     'L9 · M2 Bradley IFV',
     'L10 · M1A2 SEPv3 Abrams MBT',
   ];
-  const squadLabel =
-    tier >= 6 ? 'Tier-1 Marksman (M110)' : tier >= 3 ? 'Omega Assaulter (SCAR-H)' : 'Assaulter (HK416)';
+  // Slot 1 permanently stays Omega Assaulter (SCAR-H) from L3+; Slot 3 unlocks Marksman at L6
+  const squadLabel = tier >= 3 ? 'Omega Assaulter (SCAR-H)' : 'Assaulter (HK416)';
   const breacherLabel =
     tier >= 7 ? 'Heavy Demolisher (Carl Gustaf)' : tier >= 4 ? 'Heavy Breacher (Shield+AA-12)' : 'Breacher (Benelli M4)';
   return {
     spawnInterval: 14,
     squadUnitType: 'strike_trooper',
     squadLabel,
-    squadWeapon: tier >= 6 ? 'dmr' : 'rifle',
+    squadWeapon: 'rifle',
     squadCount: 1, // Single-unit sequential spawning
     maxSquadAlive: 4,
     hasBreacher: tier >= 2,
@@ -3081,11 +3159,15 @@ export function getStrikeTeamStats(topTier: number, _bottomTier = 0): StrikeTeam
     breacherWithShield: tier >= 4 && tier < 7,
     breacherInterval: 18,
     maxBreacherAlive: 3,
-    hasTruck: tier >= 5, // Slot 3: Combat UGV -> Heavy UGV
+    hasMarksman: tier >= 6, // Slot 3: Tier-1 Marksman (M110 SASS)
+    marksmanLabel: 'Tier-1 Marksman (M110)',
+    marksmanInterval: 20,
+    maxMarksmanAlive: 2,
+    hasTruck: tier >= 5, // Slot 4: Combat UGV -> Heavy UGV
     truckLabel: tier >= 8 ? 'Heavy UGV (30mm+Drone)' : 'Combat UGV (7.62mm)',
     truckInterval: 32,
     maxTruckAlive: 2,
-    hasMech: tier >= 9, // Slot 4: M2 Bradley IFV -> M1A2 SEPv3 Abrams MBT
+    hasMech: tier >= 9, // Slot 5: M2 Bradley IFV -> M1A2 SEPv3 Abrams MBT
     mechLabel: tier >= 10 ? 'M1A2 SEPv3 Abrams' : 'M2 Bradley IFV',
     mechInterval: 85,
     maxMechAlive: 1,
@@ -3320,13 +3402,13 @@ export function getHarvesterStats(topTier: number, _bottomTier = 0): HarvesterSt
   };
 }
 
-// ---------- CONTRACTOR (5-Level Linear · Auto-9 + Prison Transport deploying 1 convict sequentially) ----------
+// ---------- CONTRACTOR (5-Level Linear · Auto-9 + 3 Separate Simultaneous Convict/Syndicate Slots) ----------
 export const CONTRACTOR_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Crowbar Inmate', cost: 950, summary: 'L1 · Auto-9 pistol + Prison Truck deploys 1 Crowbar Inmate (Melee) · 12s · Max 5' },
-  { name: 'Crook (Pistol)', cost: 2200, summary: 'L2 · Upgrades convict → Crook (Semi-Auto Pistol) · 13s · Max 5' },
-  { name: 'Slasher (Knife)', cost: 4800, summary: 'L3 · Upgrades convict → Slasher (Combat Knife, Fast) · 14s · Max 4 · Hidden', grantsHidden: true },
-  { name: 'Mercenary (AK-47)', cost: 10500, summary: 'L4 · Upgrades convict → Mercenary (AK-47 Rifle) · 16s · Max 4' },
-  { name: 'Elite Mercenary (AS Val)', cost: 23000, summary: 'L5 · Upgrades convict → Elite Mercenary (Suppressed AS Val) · 18s · Max 3' },
+  { name: 'Prisoner Detail', cost: 950, summary: 'L1 · Slot 1: Prisoner (Crowbar Melee) · 10s · Max 5' },
+  { name: 'Crook Crew', cost: 2200, summary: 'L2 · Slot 2: Crook (Semi-Auto Pistol) · 14s · Max 4' },
+  { name: 'Tactical Sweep', cost: 4800, summary: 'L3 · Hidden optics · +30% squad HP & faster Contractor Auto-9', grantsHidden: true },
+  { name: 'Enforcer Detail', cost: 10500, summary: 'L4 · Slot 3: Enforcer (Heavy SMG) · 20s · Max 2 · Flying' },
+  { name: 'Syndicate Overlord', cost: 23000, summary: 'L5 · Buffs all 3 slots (+50% HP, +40% DMG) · Rapid Auto-9' },
 ];
 
 export const CONTRACTOR_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -3338,11 +3420,24 @@ export interface ContractorStats {
   maxAmmo: number;
   reloadTime: number;
   burstCount: number;
+  // Slot 1: Prisoner (Crowbar Melee) — L1+
   prisonerCount: number;
   maxPrisoners: number;
+  prisonerInterval: number;
+  // Slot 2: Crook (Semi-Auto Pistol) — L2+
+  hasCrook: boolean;
+  crookInterval: number;
+  maxCrooks: number;
+  // Slot 3: Enforcer (Heavy SMG) — L4+
+  hasEnforcer: boolean;
+  enforcerInterval: number;
+  maxEnforcers: number;
+  // Legacy aliases kept for compatibility
   killerCount: number;
   maxKillers: number;
   spawnInterval: number;
+  squadHpMult: number;
+  squadDmgMult: number;
   hiddenDetection: boolean;
   flyingDetection: boolean;
   branchLabel: string;
@@ -3355,16 +3450,17 @@ export function getContractorStats(topTier: number, _bottomTier = 0, _laserMaste
   const ranges = [22.0, 23.5, 25.0, 27.0, 29.0, 31.5];
   const mags = [16, 18, 20, 24, 28, 36];
   const reloads = [1.5, 1.45, 1.4, 1.3, 1.2, 1.1];
-  const pMax = [5, 5, 5, 4, 4, 3];
-  const intervals = [12, 12, 13, 14, 16, 18];
   const labels = [
     'L0 · Auto-9 Contractor',
-    'L1 · Crowbar Inmate (Melee)',
-    'L2 · Crook (Semi-Auto Pistol)',
-    'L3 · Slasher (Combat Knife)',
-    'L4 · Mercenary (AK-47)',
-    'L5 · Elite Mercenary (AS Val)',
+    'L1 · Prisoner Detail (Crowbar)',
+    'L2 · Crook Crew (Pistol)',
+    'L3 · Tactical Syndicate',
+    'L4 · Enforcer Detail (Heavy SMG)',
+    'L5 · Syndicate Overlord',
   ];
+  const hasPrisoner = tier >= 1;
+  const hasCrook = tier >= 2;
+  const hasEnforcer = tier >= 4;
   return {
     damage: baseDmg[tier],
     fireRate: baseRates[tier],
@@ -3372,11 +3468,20 @@ export function getContractorStats(topTier: number, _bottomTier = 0, _laserMaste
     maxAmmo: mags[tier],
     reloadTime: reloads[tier],
     burstCount: 1,
-    prisonerCount: tier >= 1 && tier <= 2 ? 1 : 0, // No premature convicts at L0; unlocks at L1
-    maxPrisoners: tier >= 1 && tier <= 2 ? pMax[tier] : 0,
-    killerCount: tier >= 3 ? 1 : 0,
-    maxKillers: tier >= 3 ? pMax[tier] : 0,
-    spawnInterval: intervals[tier],
+    prisonerCount: hasPrisoner ? 1 : 0,
+    maxPrisoners: hasPrisoner ? 5 : 0,
+    prisonerInterval: 10,
+    hasCrook,
+    crookInterval: 14,
+    maxCrooks: hasCrook ? 4 : 0,
+    hasEnforcer,
+    enforcerInterval: 20,
+    maxEnforcers: hasEnforcer ? 2 : 0,
+    killerCount: hasCrook ? 1 : 0,
+    maxKillers: (hasCrook ? 4 : 0) + (hasEnforcer ? 2 : 0),
+    spawnInterval: 10,
+    squadHpMult: tier >= 5 ? 1.5 : tier >= 3 ? 1.3 : 1.0,
+    squadDmgMult: tier >= 5 ? 1.4 : 1.0,
     hiddenDetection: tier >= 3,
     flyingDetection: tier >= 4,
     branchLabel: labels[tier],
@@ -4093,8 +4198,8 @@ export function getGunslingerStats(
     };
   }
 
-  // Top Path Tiers 3–5: Bounty Hunter (Holster & High Noon)
-  if (top >= 3) {
+  // Top Path Tiers 3–5: Bounty Hunter (honors manual weapon swap between bounty, shotgun, dual, antique_rifle)
+  if (top >= 3 && chosen === 'bounty') {
     const baseDmg = [34, 46, 56, 78, 108, 138][top];
     const baseRof = [1.35, 1.45, 1.85, 2.05, 2.55, 4.4][top];
     const baseRange = [16.5, 18.5, 19.5, 21.5, 23.0, 25.0][top];
@@ -6727,6 +6832,209 @@ export const ENEMY_STATS: Record<EnemyType, EnemyStats> = {
     scale: 3.1,
     hitRadius: 2.4,
   },
+  astral_sovereign: {
+    type: 'astral_sovereign',
+    faction: 'swamp',
+    name: 'The Winged Astral Sovereign',
+    role: 'Detour Wave 13 Unkillable Titan',
+    hp: 95000,
+    armor: 52,
+    speed: 0.72,
+    reward: 6500,
+    baseDamage: 400,
+    firstWave: 13,
+    ability: 'IMMORTAL vs standard towers (locks at 1% HP)! Fire the Dropship Cannon [E] to cripple its LEFT & RIGHT WINGS, then sprint into the ramp before the Omega Mega-Beam fires!',
+    isBoss: true,
+    burstResist: true,
+    lightFireResist: 0.4,
+    canShootUnits: false,
+    canShootBase: false,
+    shootRange: 999,
+    shootDamage: 0,
+    shootCooldown: 5.0,
+    scale: 3.4,
+    hitRadius: 2.85,
+  },
+  ironfall_warden: {
+    type: 'ironfall_warden',
+    faction: 'globex',
+    name: 'Ignis Core-Warden',
+    role: 'Thermal Fusion Siege Titan',
+    hp: 34000,
+    armor: 60,
+    speed: 0.78,
+    reward: 3400,
+    baseDamage: 180,
+    firstWave: 18,
+    ability: 'Ironfall Slag Gorge Boss · Superheated aura overdrive, EMP reload shockwave & Mutagen Brute summons.',
+    isBoss: true,
+    burstResist: true,
+    lightFireResist: 0.45,
+    empPulse: true,
+    empRadius: 10.5,
+    empCooldown: 8.5,
+    empStunDuration: 2.0,
+    canShootUnits: true,
+    canShootTowers: true,
+    shootRange: 19,
+    shootDamage: 48,
+    towerShootDamage: 56,
+    shootCooldown: 1.4,
+    scale: 3.0,
+    hitRadius: 2.25,
+  },
+  iron_crane: {
+    type: 'iron_crane',
+    faction: 'syndicate',
+    name: 'Syndicate Harbor Master "Iron Crane"',
+    role: 'Heavy Gantry Walker',
+    hp: 30000,
+    armor: 50,
+    speed: 0.74,
+    reward: 3000,
+    baseDamage: 165,
+    firstWave: 18,
+    ability: 'Kowloon Boss · Throws cargo containers to stun towers and deploys shielded breachers.',
+    isBoss: true,
+    burstResist: true,
+    lightFireResist: 0.35,
+    canShootUnits: true,
+    canShootTowers: true,
+    shootRange: 20,
+    shootDamage: 42,
+    towerShootDamage: 62,
+    shootCooldown: 2.4,
+    scale: 2.95,
+    hitRadius: 2.3,
+  },
+  zero_kelvin: {
+    type: 'zero_kelvin',
+    faction: 'syndicate',
+    name: 'Cryogenic Arch-Warden "Zero-Kelvin"',
+    role: 'Sub-Zero Siege Mech',
+    hp: 33000,
+    armor: 62,
+    speed: 0.76,
+    reward: 3300,
+    baseDamage: 175,
+    firstWave: 18,
+    ability: 'Cryo-Dam Boss · Projects frontal cryo shield, freezes nearby towers & triggers localized flash-flood surges.',
+    isBoss: true,
+    burstResist: true,
+    lightFireResist: 0.4,
+    empPulse: true,
+    empRadius: 9.5,
+    empCooldown: 9.0,
+    empStunDuration: 2.3,
+    canShootUnits: true,
+    canShootTowers: true,
+    shootRange: 19,
+    shootDamage: 44,
+    towerShootDamage: 50,
+    shootCooldown: 1.8,
+    scale: 3.05,
+    hitRadius: 2.3,
+  },
+  orbital_harbinger: {
+    type: 'orbital_harbinger',
+    faction: 'globex',
+    name: 'Orbital Harbinger MK-IX',
+    role: 'Heavy Orbital Drop-Colossus',
+    hp: 38000,
+    armor: 68,
+    speed: 0.82,
+    reward: 4200,
+    baseDamage: 210,
+    firstWave: 18,
+    ability: 'Spaceport Boss · Calls orbital laser strikes onto high-DPS towers and deploys Jetpack Vanguards.',
+    isBoss: true,
+    burstResist: true,
+    lightFireResist: 0.45,
+    canShootUnits: true,
+    canShootTowers: true,
+    shootRange: 24,
+    shootDamage: 54,
+    towerShootDamage: 74,
+    shootCooldown: 1.5,
+    scale: 3.15,
+    hitRadius: 2.4,
+  },
+  war_rig_krag: {
+    type: 'war_rig_krag',
+    faction: 'pmc',
+    name: "Warlord Krag's Armored War-Rig",
+    role: 'Multi-Turret Highway Dreadnought',
+    hp: 29000,
+    armor: 52,
+    speed: 0.96,
+    reward: 2900,
+    baseDamage: 155,
+    firstWave: 18,
+    ability: 'Convoy Canyon Boss · Multi-turret highway dreadnought that drops armored technical escorts at 50% HP.',
+    isBoss: true,
+    burstResist: true,
+    lightFireResist: 0.4,
+    canShootUnits: true,
+    canShootTowers: true,
+    shootRange: 20,
+    shootDamage: 40,
+    towerShootDamage: 45,
+    shootCooldown: 0.9,
+    scale: 2.8,
+    hitRadius: 2.35,
+  },
+  assault_sub: {
+    type: 'assault_sub',
+    faction: 'globex',
+    name: 'Leviathan-Class Assault Submersible',
+    role: 'Submersible Dreadnought',
+    hp: 35000,
+    armor: 64,
+    speed: 0.72,
+    reward: 3600,
+    baseDamage: 190,
+    firstWave: 18,
+    ability: 'Naval Drydock Boss · Surfaces mid-channel with deck missile batteries and triggers brief dock flooding.',
+    isBoss: true,
+    burstResist: true,
+    lightFireResist: 0.42,
+    canShootUnits: true,
+    canShootTowers: true,
+    shootRange: 22,
+    shootDamage: 50,
+    towerShootDamage: 60,
+    shootCooldown: 1.6,
+    scale: 3.1,
+    hitRadius: 2.45,
+  },
+  overmind_juggernaut: {
+    type: 'overmind_juggernaut',
+    faction: 'globex',
+    name: 'Overmind Mainframe Juggernaut',
+    role: 'Cybernetic Dual-Core Walker',
+    hp: 37000,
+    armor: 66,
+    speed: 0.84,
+    reward: 3900,
+    baseDamage: 200,
+    firstWave: 18,
+    ability: 'Server Vault Boss · Alternates between Laser-Immune Firewall Shield and High-Speed Overclock.',
+    isBoss: true,
+    burstResist: true,
+    lightFireResist: 0.48,
+    empPulse: true,
+    empRadius: 11,
+    empCooldown: 8.0,
+    empStunDuration: 2.0,
+    canShootUnits: true,
+    canShootTowers: true,
+    shootRange: 21,
+    shootDamage: 52,
+    towerShootDamage: 66,
+    shootCooldown: 1.25,
+    scale: 3.1,
+    hitRadius: 2.35,
+  },
 };
 
 export interface WaveGroup {
@@ -6968,38 +7276,63 @@ export const HARBOR_LEVIATHAN_WAVES: WaveDefinition[] = [
   },
 ];
 
-// ---------- THE DETOUR (Event · Uncharted Hot Planet · 1 Wide Path · 3 Enemies at Once · Unlocks Meltdown) ----------
+// ---------- DETOUR: STRANDED WORLD (Standalone Event · 13 Waves · 3 Alien Paths · Two Endings) ----------
 export const DETOUR_WAVES: WaveDefinition[] = [
-  { wave: 1, bonus: 380, note: 'CRASH SITE BREACH! 3-WIDE SWARM INCOMING', groups: [{ type: 'infantry', count: 9, interval: 1.6, hpMult: 0.9 }, { type: 'scout', count: 6, interval: 1.4, hpMult: 0.85, delay: 5.0 }] },
-  { wave: 2, bonus: 440, note: 'Maintain Oxygen & Vent Thermals!', groups: [{ type: 'scout', count: 12, interval: 1.25, hpMult: 0.95 }, { type: 'infantry', count: 9, interval: 1.4, hpMult: 1.05, delay: 4.0 }] },
-  { wave: 3, bonus: 650, note: 'Thermal Spikes Rising!', groups: [{ type: 'mire_shambler', count: 9, interval: 1.6, hpMult: 0.78 }, { type: 'armored_truck', count: 3, interval: 3.6, hpMult: 0.85, delay: 4.5 }] },
-  { wave: 4, bonus: 780, note: 'HEATWAVE DETECTED · Watch Thermals!', groups: [{ type: 'mire_stalker', count: 6, interval: 2.0, hpMult: 0.6 }, { type: 'stealth', count: 6, interval: 1.8, hpMult: 0.8, delay: 4.0 }] },
-  { wave: 5, bonus: 900, note: 'Airborne Scavengers Inbound!', groups: [{ type: 'drone', count: 9, interval: 1.4, hpMult: 0.9 }, { type: 'mire_brute', count: 3, interval: 3.2, hpMult: 0.72, delay: 3.5 }] },
-  { wave: 6, bonus: 920, note: 'Repair Ship Hull Between Surges!', groups: [{ type: 'pmc_breacher', count: 12, interval: 1.1, hpMult: 1.05 }, { type: 'pmc_apc', count: 3, interval: 3.2, hpMult: 0.95, delay: 4.0 }] },
-  { wave: 7, bonus: 1120, note: 'SOLAR HEATWAVE SURGE!', groups: [{ type: 'mire_stalker', count: 12, interval: 1.3, hpMult: 0.85 }, { type: 'mire_spitter', count: 6, interval: 2.1, hpMult: 0.82, delay: 3.5 }] },
-  { wave: 8, bonus: 1380, note: 'Heavy Armored Trio!', groups: [{ type: 'mire_brute', count: 6, interval: 2.7, hpMult: 0.85 }, { type: 'pmc_gunship', count: 6, interval: 1.5, hpMult: 0.9, delay: 3.0 }] },
-  { wave: 9, bonus: 1680, note: 'O₂ Pressure Dropping Fast!', groups: [{ type: 'iron_shielder', count: 9, interval: 1.35, hpMult: 1.0 }, { type: 'pmc_exomech', count: 3, interval: 3.2, hpMult: 0.95, delay: 4.5 }] },
-  { wave: 10, bonus: 2100, note: 'FINAL HEATWAVE · REPAIR SHIP TO 100%!', groups: [{ type: 'mire_brute', count: 6, interval: 2.3, hpMult: 0.92 }, { type: 'mire_spitter', count: 6, interval: 1.9, hpMult: 0.92, delay: 2.5 }, { type: 'vulture_gunship', count: 6, interval: 1.6, hpMult: 0.88, delay: 4.0 }] },
+  { wave: 1, bonus: 380, note: 'CRASH SITE BREACH! 3 CONVERGING ALIEN PATHS', groups: [{ type: 'infantry', count: 9, interval: 1.5, hpMult: 0.85 }, { type: 'scout', count: 6, interval: 1.35, hpMult: 0.85, delay: 4.5 }] },
+  { wave: 2, bonus: 440, note: 'Collect Dropped Scrap & Repair Dropship!', groups: [{ type: 'scout', count: 12, interval: 1.2, hpMult: 0.95 }, { type: 'mire_shambler', count: 6, interval: 1.4, hpMult: 0.75, delay: 3.5 }] },
+  { wave: 3, bonus: 650, note: 'Carapace Skitterers Advancing!', groups: [{ type: 'mire_shambler', count: 9, interval: 1.45, hpMult: 0.82 }, { type: 'armored_truck', count: 3, interval: 3.5, hpMult: 0.85, delay: 4.0 }] },
+  { wave: 4, bonus: 780, note: 'HEATWAVE SURGE · Stealth Stalkers Inbound!', groups: [{ type: 'mire_stalker', count: 6, interval: 1.9, hpMult: 0.65 }, { type: 'stealth', count: 6, interval: 1.75, hpMult: 0.8, delay: 3.5 }] },
+  { wave: 5, bonus: 900, note: 'Airborne Scavengers Converging!', groups: [{ type: 'drone', count: 9, interval: 1.3, hpMult: 0.9 }, { type: 'mire_brute', count: 3, interval: 3.0, hpMult: 0.75, delay: 3.5 }] },
+  { wave: 6, bonus: 920, note: 'Keep Repairing Ship Cannon & Thrusters!', groups: [{ type: 'pmc_breacher', count: 12, interval: 1.1, hpMult: 1.0 }, { type: 'pmc_apc', count: 3, interval: 3.1, hpMult: 0.95, delay: 4.0 }] },
+  { wave: 7, bonus: 1120, note: 'ALIEN SURGE · Spitter Barrage!', groups: [{ type: 'mire_stalker', count: 12, interval: 1.25, hpMult: 0.85 }, { type: 'mire_spitter', count: 6, interval: 2.0, hpMult: 0.82, delay: 3.0 }] },
+  { wave: 8, bonus: 1380, note: 'Heavy Armored Columns!', groups: [{ type: 'mire_brute', count: 6, interval: 2.6, hpMult: 0.85 }, { type: 'pmc_gunship', count: 6, interval: 1.45, hpMult: 0.9, delay: 3.0 }] },
+  { wave: 9, bonus: 1680, note: 'Shielded Phalanx Incoming!', groups: [{ type: 'iron_shielder', count: 9, interval: 1.3, hpMult: 1.0 }, { type: 'pmc_exomech', count: 3, interval: 3.1, hpMult: 0.95, delay: 4.0 }] },
+  { wave: 10, bonus: 2100, note: 'HEATWAVE PEAK · Finish Hull Repairs!', groups: [{ type: 'mire_brute', count: 6, interval: 2.2, hpMult: 0.92 }, { type: 'mire_spitter', count: 6, interval: 1.85, hpMult: 0.92, delay: 2.5 }, { type: 'vulture_gunship', count: 6, interval: 1.55, hpMult: 0.88, delay: 3.5 }] },
   {
     wave: 11,
     bonus: 2700,
-    note: 'Escape Window Opening Soon!',
+    note: 'Escape Window Closing — Hold All 3 Lanes!',
     groups: [
-      { type: 'iron_mech', count: 3, interval: 3.0, hpMult: 0.88 },
-      { type: 'mire_stalker', count: 12, interval: 1.2, hpMult: 0.95, delay: 1.5 },
-      { type: 'globex_gunship', count: 6, interval: 1.6, hpMult: 0.85, delay: 4.0 },
+      { type: 'iron_mech', count: 3, interval: 2.9, hpMult: 0.88 },
+      { type: 'mire_stalker', count: 12, interval: 1.15, hpMult: 0.95, delay: 1.5 },
+      { type: 'globex_gunship', count: 6, interval: 1.55, hpMult: 0.85, delay: 3.5 },
     ],
   },
   {
     wave: 12,
-    bonus: 4500,
-    note: 'BOSS: SCORCHED LEVIATHAN · LAUNCH HOME!',
+    bonus: 3600,
+    note: 'PRE-FINALE: Finish 100% Ship Cannon Repair Before Wave 13!',
     groups: [
-      { type: 'mire_leviathan', count: 1, interval: 1.0, hpMult: 0.58, delay: 1.5 },
-      { type: 'mire_brute', count: 6, interval: 2.7, hpMult: 0.9, delay: 3.0 },
-      { type: 'mire_stalker', count: 12, interval: 1.3, hpMult: 0.9, delay: 5.0 },
+      { type: 'mire_brute', count: 6, interval: 2.2, hpMult: 0.95 },
+      { type: 'iron_mech', count: 3, interval: 2.7, hpMult: 0.92, delay: 2.5 },
+      { type: 'mire_stalker', count: 12, interval: 1.2, hpMult: 0.95, delay: 4.5 },
     ],
   },
+  {
+    wave: 13,
+    bonus: 6500,
+    note: 'WAVE 13 FINALE: THE WINGED ASTRAL SOVEREIGN · FIRE SHIP CANNON [E] AT ITS WINGS!',
+    groups: [
+      { type: 'astral_sovereign', count: 1, interval: 1.0, hpMult: 1.0, delay: 0.8 },
+      { type: 'mire_stalker', count: 9, interval: 1.8, hpMult: 0.85, delay: 4.0 },
+    ],
+  },
+];
+
+// ---------- STORM SURGE / SUBMERGED (Separate Coastal Flood Event · 12 Waves) ----------
+export const STORM_SURGE_WAVES: WaveDefinition[] = [
+  { wave: 1, bonus: 320, note: 'COASTAL BAROMETER DROPPING — BUILD HIGH!', groups: [{ type: 'infantry', count: 8, interval: 1.4 }, { type: 'scout', count: 5, interval: 1.2, delay: 4.0 }] },
+  { wave: 2, bonus: 380, note: 'Scout Patrols Along the Bridgehead!', groups: [{ type: 'scout', count: 10, interval: 1.1 }, { type: 'armored_truck', count: 2, interval: 3.2, delay: 4.5 }] },
+  { wave: 3, bonus: 460, note: 'STORM SURGE WARNING · FLOODING IMMINENT!', groups: [{ type: 'pmc_breacher', count: 10, interval: 1.0 }, { type: 'drone', count: 6, interval: 1.3, delay: 3.0 }] },
+  { wave: 4, bonus: 580, note: 'TIDE RISING — Protect Cliff & Boat Units!', groups: [{ type: 'pmc_apc', count: 3, interval: 3.0 }, { type: 'pmc_recon', count: 6, interval: 1.5, delay: 3.5 }] },
+  { wave: 5, bonus: 720, note: 'Airborne Storm Raiders!', groups: [{ type: 'pmc_gunship', count: 8, interval: 1.2 }, { type: 'iron_shielder', count: 6, interval: 1.5, delay: 3.0 }] },
+  { wave: 6, bonus: 860, note: 'Low-Ground Flooded — Hold the High Cliffs!', groups: [{ type: 'pmc_exomech', count: 3, interval: 3.0 }, { type: 'vulture_gunship', count: 6, interval: 1.4, delay: 3.5 }] },
+  { wave: 7, bonus: 1020, note: 'Amphibious Assault Wave!', groups: [{ type: 'mire_brute', count: 5, interval: 2.2 }, { type: 'mire_stalker', count: 10, interval: 1.1, delay: 3.0 }] },
+  { wave: 8, bonus: 1240, note: 'Stormwall Intensifying!', groups: [{ type: 'iron_mech', count: 3, interval: 2.8 }, { type: 'globex_gunship', count: 8, interval: 1.3, delay: 3.0 }] },
+  { wave: 9, bonus: 1480, note: 'Heavy Naval Armor Inbound!', groups: [{ type: 'globex_tank', count: 4, interval: 2.8 }, { type: 'vulture_commander', count: 4, interval: 2.2, delay: 3.5 }] },
+  { wave: 10, bonus: 1850, note: 'SECOND SURGE · TYPHOON DREADNOUGHT ESCORT!', groups: [{ type: 'iron_mech', count: 4, interval: 2.5 }, { type: 'mire_spitter', count: 6, interval: 1.7, delay: 3.0 }] },
+  { wave: 11, bonus: 2200, note: 'Eye of the Storm Passing!', groups: [{ type: 'globex_tank', count: 5, interval: 2.4 }, { type: 'globex_gunship', count: 10, interval: 1.1, delay: 2.5 }] },
+  { wave: 12, bonus: 4200, note: 'BOSS: TYPHOON DREADNOUGHT!', groups: [{ type: 'harbor_leviathan', count: 1, interval: 1.0, hpMult: 1.0, delay: 1.2 }, { type: 'pmc_gunship', count: 8, interval: 1.5, delay: 4.0 }] },
 ];
 
 export function getWavesForDifficulty(diff: DifficultyId): WaveDefinition[] {

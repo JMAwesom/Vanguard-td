@@ -171,7 +171,7 @@ export interface FabricationPartDef {
   creditsCost: number;
 }
 
-export type ForgeBlueprintTower = 'headhunter' | 'cobalt_9' | 'vanguard_mech';
+export type ForgeBlueprintTower = 'headhunter' | 'cobalt_9' | 'vanguard_mech' | 'starbreaker';
 
 export interface FabricationRecipe {
   towerType: ForgeBlueprintTower;
@@ -238,6 +238,24 @@ export const FABRICATION_RECIPES: FabricationRecipe[] = [
     metaLabel: '6 Parts + Final · Manual Pilot Capable · Land',
     tier6Note: 'Tier 6 disabled for balance this patch.',
   },
+  {
+    towerType: 'starbreaker',
+    name: 'STARBREAKER',
+    creditsCost: 14000,
+    finalCost: 1500,
+    parts: [
+      { id: 'sb_p1', name: 'White-Ceramic Orbital Exo-Chassis', materialId: 'iron_core', materialQty: 8, creditsCost: 2000 },
+      { id: 'sb_p2', name: 'Gold-Trimmed Ballistic Visor Helmet', materialId: 'optical_sensor', materialQty: 4, creditsCost: 2000 },
+      { id: 'sb_p3', name: 'Underslung Heavy Accelerator Barrel', materialId: 'tungsten_slag', materialQty: 6, creditsCost: 2400 },
+      { id: 'sb_p4', name: 'Dual Orbital Capacitor Drums', materialId: 'arc_capacitor', materialQty: 5, creditsCost: 2400 },
+      { id: 'sb_p5', name: 'Long-Range Telemetry Fire-Control', materialId: 'quantum_relay', materialQty: 4, creditsCost: 2200 },
+      { id: 'sb_p6', name: 'Bio-Plasma Power Core', materialId: 'mutagen_core', materialQty: 4, creditsCost: 1500 },
+    ],
+    tagline:
+      'Late-game heavy orbital rail-cannon trooper in white-and-charcoal exo-armor. Mod Bay unlocks Compact Rail-Pistol and Disruptor Rail-Carbine conversions.',
+    metaLabel: '6 Parts + Final · 14,000 CR Total · Lv.75 · Land · Lim 4',
+    tier6Note: 'Mod Bay enabled: Default / Compact / Disruptor variants.',
+  },
 ];
 
 export interface ContractProgressStats {
@@ -303,6 +321,12 @@ export interface PlayerProfile {
   earnedBadges: string[];
   materials: Record<FabricationMaterialId, number>;
   forgeAssembledParts?: Partial<Record<ForgeBlueprintTower, number>>;
+  starbreakerKills?: number;
+  starbreakerWins?: number;
+  cobalt9Kills?: number;
+  cobalt9Wins?: number;
+  unlockedMods?: Partial<Record<TowerType, string[]>>;
+  equippedMods?: Partial<Record<TowerType, string>>;
   voidMinerContractsDone?: boolean;
   voidMinerCutsceneSeen?: boolean;
   voidMinerUnlocked?: boolean;
@@ -310,6 +334,7 @@ export interface PlayerProfile {
   keybinds: KeybindConfig;
   dailyMissions: DailyMissionState[];
   dailyResetAt: number;
+  radioCommsEnabled?: boolean;
   stats: CareerStats;
 }
 
@@ -318,6 +343,8 @@ export const HARBOR_LEVIATHAN_BADGE_ID = 'harbor_leviathan_slayer';
 export const SCRAPYARD_ELITE_BADGE_ID = 'scrapyard_elite_cleared';
 export const VOID_SAVIOR_BADGE_ID = 'void_miner_missing_cave_savior';
 export const DETOUR_SURVIVOR_BADGE_ID = 'the_detour_meltdown_unlocked';
+export const DETOUR_CLEAN_ESCAPE_BADGE_ID = 'detour_clean_escape';
+export const DETOUR_DRAGGED_DOWN_BADGE_ID = 'detour_dragged_down';
 export const NIGHTMARE_CONQUEROR_BADGE_ID = 'nightmare_chapter_4_harvester_unlocked';
 export const STRIKE_TEAM_CONTRACTS_REQUIRED = 5;
 export const CONTRACTS_UNLOCK_LEVEL = 50;
@@ -643,6 +670,12 @@ export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
     ...makePendingMastery('cobalt_9', 15, 26, 12, 1.5),
     passiveName: 'Instant Swap',
     passiveDesc: 'Eliminates weapon-switching animation delay so Cobalt-9 instantly toggles between Minigun and Railgun modes.',
+    passiveStatus: 'live',
+  },
+  starbreaker: {
+    ...makePendingMastery('starbreaker', 18, 30, 14, 2.0),
+    passiveName: 'Orbital Capacitor',
+    passiveDesc: 'Precision orbital rail shots gain bonus shield penetration and charge recovery.',
     passiveStatus: 'live',
   },
   headhunter: {
@@ -2021,6 +2054,12 @@ export function createDefaultProfile(): PlayerProfile {
     earnedBadges: [],
     materials: createEmptyMaterials(),
     forgeAssembledParts: {},
+    starbreakerKills: 0,
+    starbreakerWins: 0,
+    cobalt9Kills: 0,
+    cobalt9Wins: 0,
+    unlockedMods: { starbreaker: ['default'], cobalt_9: ['default'] },
+    equippedMods: { starbreaker: 'default', cobalt_9: 'default' },
     voidMinerContractsDone: false,
     voidMinerCutsceneSeen: false,
     voidMinerUnlocked: false,
@@ -2028,6 +2067,7 @@ export function createDefaultProfile(): PlayerProfile {
     keybinds: cloneDefaultKeybinds(),
     dailyMissions: fresh.missions,
     dailyResetAt: fresh.resetAt,
+    radioCommsEnabled: true,
     stats: {
       gamesPlayed: 0,
       victories: 0,
@@ -2065,12 +2105,86 @@ export function getLevelFromXp(xp: number): { level: number; currentXp: number; 
   };
 }
 
+export const ADMIN_UNLOCK_NAME = 'Admin-141';
+
+export const ALL_TOWER_TYPES: TowerType[] = [
+  'ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner',
+  'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator',
+  'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner',
+  'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier',
+  'first_responders', 'marksman', 'vanguard_mech', 'scout', 'droid_station', 'supply_line', 'starbreaker',
+];
+
+export function isAdminName(name: string): boolean {
+  return name.trim().toLowerCase() === ADMIN_UNLOCK_NAME.toLowerCase();
+}
+
+export function getXpForLevel(targetLevel: number): number {
+  let total = 0;
+  for (let lvl = 1; lvl < targetLevel; lvl++) {
+    total += Math.round(200 + (lvl - 1) * 90);
+  }
+  return total;
+}
+
+export function applyAdminUnlockAll(profile: PlayerProfile, extraCampaignNodeKeys?: string[]): void {
+  const minAdminXp = getXpForLevel(150);
+  if (profile.xp < minAdminXp) profile.xp = minAdminXp;
+  if (profile.credits < 999999) profile.credits = 999999;
+
+  profile.unlockedTowers = [...ALL_TOWER_TYPES];
+  profile.unlockedTier6 = [...ALL_TOWER_TYPES];
+  profile.completedChallenges = CHALLENGES.map((c) => c.id);
+  profile.unlockedModifiers = Array.from(
+    new Set([...CHALLENGES.map((c) => c.id), ...CUSTOM_MODIFIERS.map((m) => m.id)])
+  );
+  profile.completedNightmareChapters = [1, 2, 3, 4];
+
+  const defaultCampaignNodes = (['easy', 'intermediate', 'elite', 'expert'] as const).flatMap((d) =>
+    (['map1', 'map2', 'map3', 'front_a', 'front_b', 'front_c'] as const).map((s) => `${d}:${s}`)
+  );
+  profile.completedCampaignNodes = Array.from(
+    new Set([...(profile.completedCampaignNodes ?? []), ...defaultCampaignNodes, ...(extraCampaignNodeKeys ?? [])])
+  );
+
+  profile.earnedBadges = Array.from(
+    new Set([
+      ...profile.earnedBadges,
+      MIRE_PURIST_BADGE_ID,
+      HARBOR_LEVIATHAN_BADGE_ID,
+      SCRAPYARD_ELITE_BADGE_ID,
+      VOID_SAVIOR_BADGE_ID,
+      DETOUR_SURVIVOR_BADGE_ID,
+      NIGHTMARE_CONQUEROR_BADGE_ID,
+    ])
+  );
+  profile.voidMinerUnlocked = true;
+  profile.voidMinerContractsDone = true;
+  profile.voidMinerCutsceneSeen = true;
+  profile.starbreakerKills = Math.max(profile.starbreakerKills ?? 0, 5000);
+  profile.starbreakerWins = Math.max(profile.starbreakerWins ?? 0, 20);
+  profile.cobalt9Kills = Math.max(profile.cobalt9Kills ?? 0, 5000);
+  profile.cobalt9Wins = Math.max(profile.cobalt9Wins ?? 0, 20);
+  profile.unlockedMods = {
+    ...(profile.unlockedMods ?? {}),
+    starbreaker: ['default', 'compact', 'disruptor'],
+    cobalt_9: ['default', 'rotary_minigun', 'heavy_laser_sniper'],
+  };
+  if (!profile.equippedMods) profile.equippedMods = {};
+  if (!profile.equippedMods.starbreaker) profile.equippedMods.starbreaker = 'default';
+  if (!profile.equippedMods.cobalt_9) profile.equippedMods.cobalt_9 = 'default';
+
+  for (const id of ALL_FABRICATION_MATERIAL_IDS) {
+    profile.materials[id] = Math.max(profile.materials[id] ?? 0, 999);
+  }
+}
+
 export function loadProfile(): PlayerProfile {
   try {
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
     if (!raw) return createDefaultProfile();
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
-    const validTowers: TowerType[] = ['ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'scout', 'droid_station', 'supply_line'];
+    const validTowers: TowerType[] = ALL_TOWER_TYPES;
     const unlocked = Array.isArray(parsed.unlockedTowers)
       ? Array.from(
           new Set([
@@ -2131,7 +2245,7 @@ export function loadProfile(): PlayerProfile {
     const daily = hasValidDaily
       ? { missions: parsed.dailyMissions as DailyMissionState[], resetAt: parsed.dailyResetAt as number }
       : generateDailyMissions(now);
-    return {
+    const profile: PlayerProfile = {
       name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim().slice(0, 20) : 'Commander',
       xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? Math.max(0, Math.floor(parsed.xp)) : 0,
       credits: typeof parsed.credits === 'number' && Number.isFinite(parsed.credits) ? Math.max(0, Math.floor(parsed.credits)) : 0,
@@ -2193,6 +2307,19 @@ export function loadProfile(): PlayerProfile {
         headhunter: Math.max(0, Math.floor(parsed.forgeAssembledParts?.headhunter ?? 0)),
         cobalt_9: Math.max(0, Math.floor(parsed.forgeAssembledParts?.cobalt_9 ?? 0)),
         vanguard_mech: Math.max(0, Math.floor(parsed.forgeAssembledParts?.vanguard_mech ?? 0)),
+        starbreaker: Math.max(0, Math.floor(parsed.forgeAssembledParts?.starbreaker ?? 0)),
+      },
+      starbreakerKills: Math.max(0, Math.floor(parsed.starbreakerKills ?? parsed.towerKills?.starbreaker ?? 0)),
+      starbreakerWins: Math.max(0, Math.floor(parsed.starbreakerWins ?? 0)),
+      cobalt9Kills: Math.max(0, Math.floor(parsed.cobalt9Kills ?? parsed.towerKills?.cobalt_9 ?? 0)),
+      cobalt9Wins: Math.max(0, Math.floor(parsed.cobalt9Wins ?? 0)),
+      unlockedMods: {
+        starbreaker: Array.from(new Set(['default', ...(parsed.unlockedMods?.starbreaker ?? [])])),
+        cobalt_9: Array.from(new Set(['default', ...(parsed.unlockedMods?.cobalt_9 ?? [])])),
+      },
+      equippedMods: {
+        starbreaker: parsed.equippedMods?.starbreaker ?? 'default',
+        cobalt_9: parsed.equippedMods?.cobalt_9 ?? 'default',
       },
       voidMinerContractsDone: !!parsed.voidMinerContractsDone,
       voidMinerCutsceneSeen: !!parsed.voidMinerCutsceneSeen,
@@ -2208,6 +2335,7 @@ export function loadProfile(): PlayerProfile {
         claimed: !!m.claimed,
       })),
       dailyResetAt: daily.resetAt,
+      radioCommsEnabled: typeof parsed.radioCommsEnabled === 'boolean' ? parsed.radioCommsEnabled : true,
       stats: {
         gamesPlayed: Math.max(0, Math.floor(parsed.stats?.gamesPlayed ?? 0)),
         victories: Math.max(0, Math.floor(parsed.stats?.victories ?? 0)),
@@ -2226,6 +2354,10 @@ export function loadProfile(): PlayerProfile {
         maxEngineerTier: Math.max(0, Math.floor(parsed.stats?.maxEngineerTier ?? 0)),
       },
     };
+    if (isAdminName(profile.name)) {
+      applyAdminUnlockAll(profile);
+    }
+    return profile;
   } catch {
     return createDefaultProfile();
   }

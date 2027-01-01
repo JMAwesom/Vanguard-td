@@ -376,6 +376,10 @@ export interface StanceInput {
   engaged: boolean;
   /** Walking this frame: get up (faster) before anything else. */
   moving: boolean;
+  /** Explicit player-selected stance (Stand, Crouch, Prone). When omitted, auto-transitions while engaged. */
+  targetStance?: 'stand' | 'crouch' | 'prone';
+  /** Disables belly-down prone on melee/shoulder-mortar rigs (Headhunter, Meltdown). */
+  allowProne?: boolean;
 }
 
 interface StanceTrack {
@@ -407,6 +411,15 @@ const _sq2 = new THREE.Quaternion();
 const _stanceYawQ = new THREE.Quaternion();
 const _se = new THREE.Euler(0, 0, 0, 'XYZ');
 const _yawE = new THREE.Euler(0, 0, 0, 'YXZ');
+
+/** Returns true once an entity's stance (including Prone bipod ground-rest) has finished transitioning. */
+export function isStanceSettled(entity: object, stance: 'stand' | 'crouch' | 'prone'): boolean {
+  const tr = tracks.get(entity);
+  if (stance === 'stand') return !tr || tr.t <= 0.02;
+  if (!tr) return false;
+  if (stance === 'crouch') return tr.t >= CROUCH_T - 0.02 && tr.t <= CROUCH_T + 0.08;
+  return tr.t >= CROUCH_T + PRONE_T + BIPOD_T - 0.02;
+}
 
 function poseOf(rig: R6Rig): StancePose {
   let p = poses.get(rig);
@@ -477,14 +490,14 @@ function buildBipod(rig: R6Rig, p: StancePose) {
 
 /**
  * Call AFTER all other animation. `entity` owns the timeline, so an upgraded (rebuilt) rig keeps its stance.
- * Rigs without a long gun stop at Crouch: there is nothing to rest on a bipod.
+ * Rigs without a long gun stop at Crouch unless `allowProne` is explicitly true.
  */
 export function stanceApply(entity: object, rig: R6Rig | undefined, input: StanceInput, dt: number): void {
   if (!rig || dt <= 0) return;
   if (!rig.leftLegPivot || !rig.rightLegPivot || !rig.torsoPivot || !rig.weaponPivot) return;
   if (rig.isTank || rig.wheels?.length) return;
   const authored = rig.torsoPivot.userData.stance as 'kneeling' | 'prone' | undefined;
-  if (authored === 'kneeling') return; // already crouched by design
+  if (authored === 'kneeling' && input.targetStance !== 'stand') return; // already crouched by design
   const authoredProne = authored === 'prone';
   const p = poseOf(rig);
 
@@ -496,11 +509,18 @@ export function stanceApply(entity: object, rig: R6Rig | undefined, input: Stanc
   tr.engagedFor = input.engaged && !input.moving ? tr.engagedFor + dt : 0;
   tr.calmFor = input.engaged ? 0 : tr.calmFor + dt;
 
-  const max = authoredProne || p.longGun ? CROUCH_T + PRONE_T + BIPOD_T : CROUCH_T;
+  const canGoProne = input.allowProne !== false && (authoredProne || p.longGun || input.targetStance === 'prone');
+  const max = canGoProne && input.allowProne !== false ? CROUCH_T + PRONE_T + BIPOD_T : CROUCH_T;
   let goal = tr.t > 0 ? max : 0;
-  if (authoredProne) goal = max;
-  else if (input.moving || tr.calmFor > 2.5) goal = 0;
-  else if (tr.engagedFor > 0.4) goal = max;
+  if (input.targetStance !== undefined) {
+    if (input.moving || input.targetStance === 'stand') goal = 0;
+    else if (input.targetStance === 'crouch') goal = CROUCH_T;
+    else goal = input.allowProne === false ? CROUCH_T : CROUCH_T + PRONE_T + BIPOD_T;
+  } else {
+    if (authoredProne) goal = max;
+    else if (input.moving || tr.calmFor > 2.5) goal = 0;
+    else if (tr.engagedFor > 0.4) goal = max;
+  }
   const step = dt * (input.moving ? 1.5 : 1);
   tr.t = goal > tr.t ? Math.min(goal, tr.t + step) : Math.max(goal, tr.t - step);
   if (tr.t <= 0) {

@@ -293,6 +293,8 @@ export const AudioRadioModal: React.FC<{
   onPreviewTrack: (track: MusicTrack) => void;
   onStopPreview: () => void;
   onToggleEffectsQuality: () => void;
+  radioCommsEnabled?: boolean;
+  onToggleRadioComms?: () => void;
   onTestClick?: () => void;
 }> = ({
   open,
@@ -311,6 +313,8 @@ export const AudioRadioModal: React.FC<{
   onPreviewTrack,
   onStopPreview,
   onToggleEffectsQuality,
+  radioCommsEnabled = true,
+  onToggleRadioComms,
   onTestClick,
 }) => {
   const [cat, setCat] = useState<MusicCategory>('Maps');
@@ -449,6 +453,26 @@ export const AudioRadioModal: React.FC<{
               FX: {effectsQuality === 'low' ? 'LOW (FAST)' : 'HIGH'}
             </button>
           </div>
+
+          {onToggleRadioComms && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border border-[#4c564e] bg-[#1a1f19] px-3 py-2">
+              <div>
+                <div className="font-stencil text-sm font-bold text-[#ede7d5]">RADIO DIALOGUE / BANTER</div>
+                <div className="font-mono text-[10px] text-[#9a927d]">
+                  Tactical radio popups, character callouts, and voice-synth tones.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleRadioComms}
+                className={`min-h-[40px] min-w-[84px] px-3 font-stencil text-xs font-bold ${
+                  radioCommsEnabled ? 'fob-btn-amber' : 'fob-btn-steel text-[#9a927d]'
+                }`}
+              >
+                {radioCommsEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          )}
 
           {/* Music Preview Player */}
           <div className="mt-4">

@@ -37,6 +37,7 @@ interface GlobalCampaignModalProps {
   profile: PlayerProfile;
   onLaunchNode: (node: CampaignMapNode, isSandbox: boolean) => void;
   onLaunchChallenge: (challengeId: string) => void;
+  onLaunchEvent?: (eventId: 'detour' | 'mire' | 'harbor' | 'storm_surge') => void;
   onPlayClick: () => void;
 }
 
@@ -65,9 +66,10 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
   profile,
   onLaunchNode,
   onLaunchChallenge,
+  onLaunchEvent,
   onPlayClick,
 }) => {
-  const [mode, setMode] = useState<'operations' | 'challenges'>('operations');
+  const [mode, setMode] = useState<'operations' | 'challenges' | 'events'>('operations');
   const [activeOp, setActiveOp] = useState<DifficultyId>('easy');
   const [sandboxMode, setSandboxMode] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string>('easy:map1');
@@ -110,11 +112,17 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
             </div>
             <div>
               <h2 className="font-stencil text-lg font-extrabold tracking-[0.14em] text-[#ede7d5] md:text-xl">
-                {mode === 'challenges' ? 'GLOBAL OPS · CHALLENGES' : 'GLOBAL OPERATIONS MAP'}
+                {mode === 'challenges'
+                  ? 'GLOBAL OPS · CHALLENGES'
+                  : mode === 'events'
+                  ? 'GLOBAL OPS · SPECIAL EVENTS'
+                  : 'GLOBAL OPERATIONS MAP'}
               </h2>
               <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#c2ac7c]">
                 {mode === 'challenges'
-                  ? `${profile.completedChallenges.length} / ${CHALLENGES.length} Challenges Cleared · Select a deployment challenge`
+                  ? `${profile.completedChallenges.length} / ${CHALLENGES.length} Challenges Cleared · Owned towers auto-equip on deploy`
+                  : mode === 'events'
+                  ? 'Limited-Operation Scenarios · Unique Bosses & Rewards'
                   : sandboxMode
                   ? `Tactical Simulation · Sandbox (Lv.${SANDBOX_LEVEL_REQ}+ · $99,999 Cash)`
                   : `${op.codename} · ${op.title} · Threat ${op.threatRating}`}
@@ -152,6 +160,20 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
               >
                 <Crown className="h-3.5 w-3.5" />
                 CHALLENGES ({profile.completedChallenges.length}/{CHALLENGES.length})
+              </button>
+              <button
+                onClick={() => {
+                  onPlayClick();
+                  setMode('events');
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 font-stencil text-[11px] font-bold tracking-[0.1em] transition cursor-pointer ${
+                  mode === 'events'
+                    ? 'bg-[#172836] text-[#38bdf8] border border-[#38bdf8]/70'
+                    : 'text-[#c9c0a8] hover:text-white border border-transparent'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                EVENTS
               </button>
             </div>
 
@@ -214,34 +236,122 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
                         Reward: <span className="font-bold text-[#9ec278]">+{ch.rewardCredits} CR</span>
                         {apexInfo?.enabled ? ` · ${TOWER_CONFIGS[ch.unlocksTower].name} Apex` : ''}
                       </div>
-                      {!loadout.canStart && (
+                      {loadout.lockedTowers.length > 0 ? (
                         <div className="border border-[#9e2a24]/60 bg-[#2a1412] px-2 py-1 font-mono text-[10px] text-[#f0b4b0]">
-                          {loadout.lockedTowers.length > 0
-                            ? `Unlock required: ${loadout.lockedTowers.map((t) => TOWER_CONFIGS[t].name).join(', ')}`
-                            : loadout.missingTowers.length > 0
-                            ? `Equip required: ${loadout.missingTowers.map((t) => TOWER_CONFIGS[t].name).join(', ')}`
-                            : `Unequip restricted: ${loadout.restrictedTowers.map((t) => TOWER_CONFIGS[t].name).join(', ')}`}
+                          {`Unlock required: ${loadout.lockedTowers.map((t) => TOWER_CONFIGS[t].name).join(', ')}`}
                         </div>
-                      )}
+                      ) : loadout.missingTowers.length > 0 || loadout.restrictedTowers.length > 0 ? (
+                        <div className="border border-[#f0ad42]/50 bg-[#2a2212] px-2 py-1 font-mono text-[10px] text-[#f5d08a]">
+                          Owned · Will auto-equip required squad on deploy
+                        </div>
+                      ) : null}
                     </div>
-                    <button
-                      disabled={!loadout.canStart}
-                      onClick={() => {
-                        onPlayClick();
-                        onLaunchChallenge(ch.id);
-                      }}
-                      className={`flex min-h-[40px] w-full items-center justify-center gap-2 font-stencil text-xs font-extrabold tracking-[0.12em] uppercase transition ${
-                        loadout.canStart
-                          ? 'fob-btn-amber cursor-pointer'
-                          : 'border border-[#454d45] bg-[#1e231e] text-[#6d736d] cursor-not-allowed'
-                      }`}
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      {completed ? 'Replay Challenge' : 'Deploy Challenge'}
-                    </button>
+                    {(() => {
+                      const canLaunch = loadout.lockedTowers.length === 0;
+                      const willAutoEquip =
+                        canLaunch && (loadout.missingTowers.length > 0 || loadout.restrictedTowers.length > 0);
+                      return (
+                        <button
+                          disabled={!canLaunch}
+                          onClick={() => {
+                            onPlayClick();
+                            onLaunchChallenge(ch.id);
+                          }}
+                          className={`flex min-h-[40px] w-full items-center justify-center gap-2 font-stencil text-xs font-extrabold tracking-[0.12em] uppercase transition ${
+                            canLaunch
+                              ? 'fob-btn-amber cursor-pointer'
+                              : 'border border-[#454d45] bg-[#1e231e] text-[#6d736d] cursor-not-allowed'
+                          }`}
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          {willAutoEquip
+                            ? 'AUTO-EQUIP & DEPLOY'
+                            : completed
+                            ? 'Replay Challenge'
+                            : 'Deploy Challenge'}
+                        </button>
+                      );
+                    })()}
                   </div>
                 );
               })}
+            </div>
+          </div>
+        ) : mode === 'events' ? (
+          <div className="flex-1 overflow-y-auto bg-[#121713] p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {[
+                {
+                  id: 'detour' as const,
+                  title: 'DETOUR: STRANDED WORLD',
+                  tag: '13 WAVES · TWO ENDINGS',
+                  boss: 'ASTRAL SOVEREIGN (WING-TARGETABLE)',
+                  reward: 'Clean Escape unlocks MELTDOWN + 1,200 CR · Bad Ending badge only',
+                  desc: 'On-foot crash-landing survival event with Oxygen/Heat systems and Dropship repair stages.',
+                  accent: 'border-fuchsia-500/50 bg-[#1a1324]',
+                  tagColor: 'text-fuchsia-300',
+                },
+                {
+                  id: 'mire' as const,
+                  title: 'PROJECT MIRE',
+                  tag: 'TOXIC FLOOD EVENT',
+                  boss: 'MIRE LEVIATHAN',
+                  reward: 'Unlocks MARKSMAN + Mutagen Core + 750 CR',
+                  desc: 'Endure toxic rising water levels across flooded lowlands. Hidden badge awarded for Sniper-only clears.',
+                  accent: 'border-lime-500/45 bg-[#151e14]',
+                  tagColor: 'text-lime-300',
+                },
+                {
+                  id: 'harbor' as const,
+                  title: 'HARBOR LEVIATHAN',
+                  tag: 'NAVAL SIEGE EVENT',
+                  boss: 'TYPHOON DREADNOUGHT',
+                  reward: 'Unlocks LEVIATHAN + 1,200 CR + Badge',
+                  desc: 'Defend the naval drydock against an amphibious hover-battleship with storm squalls.',
+                  accent: 'border-sky-500/50 bg-[#111b24]',
+                  tagColor: 'text-sky-300',
+                },
+                {
+                  id: 'storm_surge' as const,
+                  title: 'STORM SURGE / SUBMERGED',
+                  tag: 'FLASH FLOOD SURVIVAL',
+                  boss: 'SUBMERGED ASSAULT WAVE',
+                  reward: 'Bonus Credits & XP + Flood Tactics Mastery',
+                  desc: 'Rapidly rising coastal flood submerges ground lanes—deploy on cliffs, water, or Supply Truck decks.',
+                  accent: 'border-cyan-500/50 bg-[#101c22]',
+                  tagColor: 'text-cyan-300',
+                },
+              ].map((ev) => (
+                <div
+                  key={ev.id}
+                  className={`flex flex-col justify-between gap-3 border p-4 ${ev.accent}`}
+                >
+                  <div className="space-y-1.5">
+                    <div className={`font-mono text-[10px] font-bold tracking-[0.16em] uppercase ${ev.tagColor}`}>
+                      {ev.tag}
+                    </div>
+                    <h3 className="font-stencil text-base font-extrabold tracking-[0.08em] text-[#ede7d5]">
+                      {ev.title}
+                    </h3>
+                    <p className="text-xs leading-relaxed text-[#cfc6ae]">{ev.desc}</p>
+                    <div className="border border-white/10 bg-black/30 px-2.5 py-1.5 font-mono text-[10px] text-amber-200">
+                      BOSS: {ev.boss}
+                    </div>
+                    <div className="font-mono text-[10px] text-emerald-300">{ev.reward}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPlayClick();
+                      onLaunchEvent?.(ev.id);
+                    }}
+                    className="fob-btn-amber flex min-h-[40px] w-full items-center justify-center gap-2 font-stencil text-xs font-extrabold tracking-[0.12em] uppercase cursor-pointer"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    DEPLOY EVENT
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         ) : (

@@ -31,6 +31,7 @@ import {
   MAP_DEFINITIONS,
   MapId,
   DETOUR_WAVES,
+  STORM_SURGE_WAVES,
   PROJECT_MIRE_WAVES,
   MORTAR_BOTTOM_UPGRADES,
   MORTAR_TOP_UPGRADES,
@@ -146,7 +147,23 @@ import {
   HERO_IK_TOWERS,
   HeroIKState,
 } from './hybridAnim';
-import { rigMotionBegin, rigMotionEnd, stanceApply, stanceRestore, strideFreq } from './rigMotion';
+import { isStanceSettled, rigMotionBegin, rigMotionEnd, stanceApply, stanceRestore, strideFreq } from './rigMotion';
+import {
+  AOE_CORE_RADIUS,
+  applyBlastFalloff,
+  canTowerChangeStance,
+  canTowerProne,
+  classifyEnemyArchetypes,
+  computeEffectiveAccuracy,
+  computeResistanceMultiplier,
+  getTowerBaseAccuracy,
+  getTowerDamageType,
+  STANCE_MODIFIERS,
+  TacticalDamageType,
+  TacticalStance,
+} from './combatRules';
+import { getModDef, getModLevelRow, hasModBay, type TowerModId } from './mods';
+import { getSignatureBossForMap, resolveBossVariant } from './mapBosses';
 import { buildMap, BuiltMap } from './maps';
 import {
   computeForwardFollowState,
@@ -218,6 +235,7 @@ import {
   createLeviathanModel,
   createMortarTeamModel,
   createPMCBaseModel,
+  createR6Rig,
   createRangerModel,
   createReconSniperModel,
   createRepairDroneModel,
@@ -244,11 +262,24 @@ import {
   createScoutModel,
   VanguardMechRig,
   createVanguardMechModel,
+  StarbreakerRig,
+  createStarbreakerModel,
   applyLowDetailVisibility,
   disposeObject3D,
 } from './models';
 import { applyTierVisualUpgrades } from './upgradeVisuals';
-import { GameAudio, MusicTrack } from './audio';
+import { GameAudio, MusicTrack, type RadioSpeaker } from './audio';
+import {
+  BOSS_INTRO_SCRIPTS,
+  DETOUR_COMMS,
+  classifyMapBiome,
+  HIDDEN_SPOTTED_SCRIPTS,
+  MAP_INTRO_SCRIPTS,
+  STRIKE_CALLOUTS,
+  type RadioCommsEvent,
+  type RadioCommsLine,
+  type RadioPriority,
+} from './radioComms';
 import { getEventTrack } from './events';
 import {
   ACHIEVEMENTS,
@@ -258,6 +289,8 @@ import {
   ChallengeModifiers,
   DailyMissionMetric,
   HARBOR_LEVIATHAN_BADGE_ID,
+  DETOUR_CLEAN_ESCAPE_BADGE_ID,
+  DETOUR_DRAGGED_DOWN_BADGE_ID,
   DETOUR_SURVIVOR_BADGE_ID,
   SCRAPYARD_ELITE_BADGE_ID,
   STRIKE_TEAM_CONTRACTS_REQUIRED,
@@ -304,6 +337,8 @@ import {
   resetProfile as wipeStoredProfile,
   saveProfile,
   getLevelFromXp,
+  applyAdminUnlockAll,
+  isAdminName,
 } from './profile';
 
 interface TowerEntity {
@@ -323,6 +358,11 @@ interface TowerEntity {
   pmcMarksmanTimer?: number;
   pmcRamTruckTimer?: number;
   strikeBreacherTimer?: number;
+  strikeMarksmanTimer?: number;
+  contractorCrookTimer?: number;
+  contractorEnforcerTimer?: number;
+  stance?: TacticalStance;
+  onCliff?: boolean;
   totalInvested: number;
   priority: TargetPriority;
   kills: number;
@@ -346,6 +386,8 @@ interface TowerEntity {
   droneOpRig?: R6Rig;
   cobaltRig?: Cobalt9Rig;
   cobaltMode?: 'minigun' | 'railgun';
+  starbreakerRig?: StarbreakerRig;
+  activeModId?: TowerModId;
   headhunterRig?: HeadhunterRig;
   trophyStacks?: number;
   slashAnimTimer?: number;
@@ -603,7 +645,7 @@ interface EnemyEntity {
   shredTimer?: number;
   shredAmount?: number;
   shredAllResists?: boolean;
-  lane?: 0 | 1;
+  lane?: 0 | 1 | 2;
   freezeProgress?: number;
   freezeTimer?: number;
   embeddedBolts?: number;
@@ -626,6 +668,10 @@ interface EnemyEntity {
   bankRoll?: number;
   entranceAge?: number;
   skipDeathAnim?: boolean;
+  bossVariantLabel?: string;
+  bossVariantColorHex?: string;
+  bossAbilityNote?: string;
+  bossOverdriveFlags?: { p75?: boolean; p50?: boolean; p25?: boolean; stealthDone?: boolean; escortDone?: boolean };
 }
 
 interface UnitEntity {
@@ -1003,7 +1049,7 @@ export class VanguardEngine {
   private lobbyPointer: { x: number; y: number; moved: boolean; button: number } | null = null;
   private lobbyPromptCb: ((p: LobbyActivePrompt | null) => void) | null = null;
   private lobbyStationCb: ((id: LobbyStationId) => void) | null = null;
-  private lobbyBlueprint: 'cobalt_9' | 'headhunter' | 'vanguard_mech' = 'cobalt_9';
+  private lobbyBlueprint: 'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker' = 'cobalt_9';
   private activeCampaignNode: CampaignMapNode | null = null;
   private campaignFx: CampaignFx | null = null;
   private campaignRestore: { mesh: THREE.Mesh; material: THREE.Material | THREE.Material[]; clone: THREE.Material }[] = [];
@@ -1011,13 +1057,14 @@ export class VanguardEngine {
   private throneRoom: ThroneRoomScene | null = null;
   private forgeFactory: ForgeFactoryScene | null = null;
   private bountyBackdrop: BountyBackdrop | null = null;
-  private forgeShowcaseType: 'cobalt_9' | 'headhunter' = 'cobalt_9';
+  private forgeShowcaseType: 'cobalt_9' | 'headhunter' | 'starbreaker' = 'cobalt_9';
   private throneClock = 0;
   private forgeClock = 0;
   private bountyClock = 0;
   private isProjectMire = false;
   private isHarborLeviathan = false;
-  // The Detour Event (Uncharted Hot Planet · Crash Site · O2/Thermals · Repair Ship -> Meltdown)
+  private isStormSurge = false;
+  // The Detour Event (Stranded Alien World · 13 Waves · On-Foot Commander · 2 Endings)
   private detourAllowedTowers: TowerType[] = ['ranger', 'gunboat', 'barracks'];
   private isDetour = false;
   private detourOxygen = 100;
@@ -1034,6 +1081,31 @@ export class VanguardEngine {
   private detourCutsceneElapsed = 0;
   private readonly detourCutsceneDuration = 10.5;
   private detourMeltdownUnlocked = false;
+  private detourCommanderRig: R6Rig | null = null;
+  private detourCommanderPos = new THREE.Vector3(16, 0, 0);
+  private detourCommanderMoveTarget: THREE.Vector3 | null = null;
+  private detourCommanderWalkPhase = 0;
+  private detourWeaponMode: 'rifle' | 'radio' = 'radio';
+  private detourAmmo = 24;
+  private readonly detourMaxAmmo = 24;
+  private detourReloading = false;
+  private detourReloadTimer = 0;
+  private detourFireCooldown = 0;
+  private detourScrapPickups: { id: number; x: number; z: number; mesh: THREE.Mesh; life: number }[] = [];
+  private detourScrapCollected = 0;
+  private detourScrapProgress = 0;
+  private detourCannonCooldown = 0;
+  private detourCannonTarget: 'body' | 'left_wing' | 'right_wing' = 'left_wing';
+  private detourCannonHits = 0;
+  private detourLeftWingHp = 100;
+  private detourRightWingHp = 100;
+  private detourMegaBeamActive = false;
+  private detourMegaBeamTimer = 0;
+  private readonly detourMegaBeamDuration = 5.0;
+  private detourMegaBeamMesh: THREE.Mesh | null = null;
+  private detourEnding: 'none' | 'good' | 'bad' | 'vaporized' = 'none';
+  private detourWave13IntroPlayed = false;
+  private detourRampMarker: THREE.Mesh | null = null;
   // Missing Cave Secret Challenge & Void Miner Savior Cutscene
   private voidCaveDiscovered = false;
   private voidCaveActivated = false;
@@ -1066,6 +1138,9 @@ export class VanguardEngine {
   private saviorBaseCamPos = new THREE.Vector3();
   private saviorBaseCamTarget = new THREE.Vector3();
   private isSubmerged = false;
+  private floodWarningActive = false;
+  private floodWarningTimer = 0;
+  private readonly floodWarningDuration = 3.5;
   private floodMesh: THREE.Mesh | null = null;
   private floodCurrentY = -2.2;
   private static readonly SUPPLY_TRUCK_DECK_RADIUS = 6.2;
@@ -1201,6 +1276,14 @@ export class VanguardEngine {
   private raycaster = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
   private waveBanner = '';
+  private commsSeq = 0;
+  private latestCommsEvent: RadioCommsEvent | null = null;
+  private wave1CommsPlayed = false;
+  private hiddenCommsPlayed = false;
+  private hiddenCommsVariant = 0;
+  private bossCommsPlayed = false;
+  private lowHpCommsPlayed = false;
+  private lastNukeCommsMs = 0;
 
   constructor(
     container: HTMLElement,
@@ -1212,6 +1295,12 @@ export class VanguardEngine {
     this.onProfileChange = onProfileChange;
     this.isSoftwareGl = detectSoftwareGl();
     this.effectsQuality = loadEffectsQuality(this.isSoftwareGl);
+    if (isAdminName(this.profile.name)) {
+      const nodeKeys = Object.values(CAMPAIGN_OPERATIONS).flatMap((op) => op.nodes.map((n) => n.key));
+      applyAdminUnlockAll(this.profile, nodeKeys);
+      this.sandboxAllowTier6 = true;
+    }
+    this.audio.setRadioCommsEnabled(this.profile.radioCommsEnabled !== false);
 
     // Rotate rocket geometry so +Z is nose
     this.rocketGeo.rotateX(Math.PI / 2);
@@ -1583,9 +1672,31 @@ export class VanguardEngine {
       return;
     }
 
+    // Detour on-foot Commander controls: [1] Combat Rifle, [2] Tactical Field Radio, [E] Fire Dropship Cannon when ready
+    if (this.isDetour && this.phase === 'playing' && !this.detourCutsceneActive) {
+      if (e.code === 'Digit1' && !this.selectedTowerId && !this.selectedBuild) {
+        if (this.detourWeaponMode !== 'rifle') {
+          this.setDetourWeaponMode('rifle');
+          return;
+        }
+      } else if (e.code === 'Digit2' && !this.selectedTowerId && !this.selectedBuild) {
+        if (this.detourWeaponMode !== 'radio') {
+          this.setDetourWeaponMode('radio');
+          return;
+        }
+      } else if (e.code === 'KeyE' && this.detourRepairStage >= this.detourMaxRepairStages && this.wave >= 13 && !this.detourMegaBeamActive) {
+        this.fireDetourCannon();
+        return;
+      } else if (e.code === 'KeyR' && this.detourWeaponMode === 'rifle' && !this.selectedTowerId) {
+        this.startDetourReload();
+        return;
+      }
+    }
+
     // Core hotkeys ONLY: 1–7 (loadout slots), E (Primary / Path A), R (Path B on branching towers), X (Sell), Esc (cancel), Tab (cycle priority), Space (pause/resume)
     const digitMatch = /^Digit([1-7])$/.exec(e.code);
     if (digitMatch) {
+      if (this.isDetour && this.detourWeaponMode === 'rifle') return;
       const slotIdx = parseInt(digitMatch[1], 10) - 1;
       const visible = this.getVisibleHotbarTowers();
       if (slotIdx >= 0 && slotIdx < visible.length) {
@@ -1839,6 +1950,18 @@ export class VanguardEngine {
         this.emitSnapshot(true);
         return;
       }
+      if (this.isDetour && this.phase === 'playing' && !this.detourCutsceneActive) {
+        this.updateNdc(e);
+        this.raycaster.setFromCamera(this.ndc, this.camera);
+        if (this.raycaster.ray.intersectPlane(_groundPlane, this.hoverWorld)) {
+          this.detourCommanderMoveTarget = new THREE.Vector3(
+            THREE.MathUtils.clamp(this.hoverWorld.x, -30, 30),
+            0,
+            THREE.MathUtils.clamp(this.hoverWorld.z, -20, 20),
+          );
+          return;
+        }
+      }
       this.isRightDragging = true;
       this.lastDragX = e.clientX;
       this.lastDragY = e.clientY;
@@ -1889,6 +2012,14 @@ export class VanguardEngine {
         if (hit) {
           this.hasHoverWorld = true;
           this.tryPlaceTower(this.selectedBuild, this.hoverWorld.x, this.hoverWorld.z);
+        }
+        return;
+      }
+
+      if (this.isDetour && !this.detourCutsceneActive && this.detourWeaponMode === 'rifle') {
+        const hit = this.raycaster.ray.intersectPlane(_groundPlane, this.hoverWorld);
+        if (hit) {
+          this.fireDetourRifleAt(this.hoverWorld.x, this.hoverWorld.z);
         }
         return;
       }
@@ -2002,7 +2133,14 @@ export class VanguardEngine {
     const trimmed = name.trim().slice(0, 22);
     if (!trimmed) return;
     this.profile.name = trimmed;
+    if (isAdminName(trimmed)) {
+      const nodeKeys = Object.values(CAMPAIGN_OPERATIONS).flatMap((op) => op.nodes.map((n) => n.key));
+      applyAdminUnlockAll(this.profile, nodeKeys);
+      this.sandboxAllowTier6 = true;
+      this.audio.playUpgrade();
+    }
     this.persistProfile();
+    this.emitSnapshot(true);
   }
 
   public claimAchievement(id: string): boolean {
@@ -2261,6 +2399,7 @@ export class VanguardEngine {
     this.ac130Rig.rootPivot.visible = true;
     this.audio.playVictoryFanfare();
     this.addFloatingText(t.x, t.y + 4.2, t.z, 'AC-130 SPECTRE ON STATION!', '#38bdf8', 1.3);
+    this.emitComms('ac130_launch', STRIKE_CALLOUTS.ac130, 'critical');
     this.emitSnapshot(true);
     return true;
   }
@@ -2474,8 +2613,10 @@ export class VanguardEngine {
     const targets = [...this.enemies];
     for (const other of targets) {
       if (other.hp <= 0) continue;
-      if (Math.hypot(other.x - e.x, other.z - e.z) <= radius) {
-        this.damageEnemy(other, totalDmg, ownerId, '#fb923c', false, 'rocket', ap);
+      const d = Math.hypot(other.x - e.x, other.z - e.z);
+      if (d <= radius) {
+        const dmg = applyBlastFalloff(totalDmg, d, other.id === e.id);
+        this.damageEnemy(other, dmg, ownerId, '#fb923c', false, 'rocket', ap, 'blast');
       }
     }
   }
@@ -2500,6 +2641,7 @@ export class VanguardEngine {
     this.activeNightmareChapter = null;
     this.isProjectMire = true;
     this.isHarborLeviathan = false;
+    this.isStormSurge = false;
     this.isDetour = false;
     this.difficulty = 'elite';
     this.isSandbox = false;
@@ -2533,6 +2675,7 @@ export class VanguardEngine {
     this.activeNightmareChapter = null;
     this.isProjectMire = false;
     this.isHarborLeviathan = false;
+    this.isStormSurge = false;
     this.isDetour = true;
     this.detourAllowedTowers =
       this.profile.equippedTowers.length > 0
@@ -2565,12 +2708,529 @@ export class VanguardEngine {
     this.detourCutsceneActive = true;
     this.detourCutsceneElapsed = 0;
     this.detourMeltdownUnlocked = false;
+    this.detourWeaponMode = 'radio';
+    this.detourAmmo = this.detourMaxAmmo;
+    this.detourReloading = false;
+    this.detourReloadTimer = 0;
+    this.detourFireCooldown = 0;
+    this.detourScrapCollected = 0;
+    this.detourScrapProgress = 0;
+    this.detourCannonCooldown = 0;
+    this.detourCannonTarget = 'left_wing';
+    this.detourCannonHits = 0;
+    this.detourLeftWingHp = 100;
+    this.detourRightWingHp = 100;
+    this.detourMegaBeamActive = false;
+    this.detourMegaBeamTimer = 0;
+    this.detourEnding = 'none';
+    this.detourWave13IntroPlayed = false;
+    this.spawnDetourCommander();
     this.paused = false;
     this.phase = 'playing';
     this.profile.stats.gamesPlayed += 1;
     this.persistProfile();
     this.audio.playExplosion();
     this.emitSnapshot(true);
+  }
+
+  public startStormSurge() {
+    this.setLobbyBackdrop('map');
+    this.audio.unlock();
+    this.activeChallenge = null;
+    this.activeNightmareChapter = null;
+    this.isProjectMire = false;
+    this.isHarborLeviathan = false;
+    this.isStormSurge = true;
+    this.isDetour = false;
+    this.difficulty = 'elite';
+    this.isSandbox = false;
+    const surgeMap: MapId = 'river_crossing';
+    if (this.mapId !== surgeMap) {
+      this.mapId = surgeMap;
+      this.clearEntities();
+      this.scene.remove(this.builtMap.group);
+      this.builtMap.dispose();
+      this.builtMap = buildMap(MAP_DEFINITIONS[surgeMap], this.textures);
+      this.applyMapAtmosphere();
+      this.scene.add(this.builtMap.group);
+      this.resetCamera();
+    } else {
+      this.clearEntities();
+    }
+    this.resetMatchState();
+    this.cash = 1600;
+    this.baseHp = 240;
+    this.maxBaseHp = 240;
+    this.phase = 'playing';
+    this.profile.stats.gamesPlayed += 1;
+    this.persistProfile();
+    this.emitSnapshot(true);
+  }
+
+  private triggerFloodWarning(reasonLabel: string) {
+    if (this.isSubmerged || this.floodWarningActive) return;
+    this.floodWarningActive = true;
+    this.floodWarningTimer = this.floodWarningDuration;
+    this.addFloatingText(0, 8.8, 0, `FLOOD WARNING! ${reasonLabel}`, '#38bdf8', 1.45);
+    this.camShake = Math.max(this.camShake, 0.35);
+    this.emitSnapshot(true);
+  }
+
+  private executeSubmergedFlood() {
+    if (this.isSubmerged) return;
+    this.isSubmerged = true;
+    this.floodWarningActive = false;
+    this.floodWarningTimer = 0;
+    if (!this.floodMesh) {
+      const fGeo = new THREE.PlaneGeometry(120, 104, 1, 1);
+      const fMat = new THREE.MeshStandardMaterial({
+        color: this.isStormSurge ? 0x0284c7 : 0x0f766e,
+        emissive: this.isStormSurge ? 0x0c4a6e : 0x064e3b,
+        emissiveIntensity: 0.4,
+        roughness: 0.2,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.7,
+        side: THREE.DoubleSide,
+      });
+      this.floodMesh = new THREE.Mesh(fGeo, fMat);
+      this.floodMesh.rotation.x = -Math.PI / 2;
+      this.floodMesh.position.y = -2.2;
+      this.scene.add(this.floodMesh);
+    }
+    this.floodMesh.visible = true;
+
+    // Destroy low-ground Land towers while keeping elevated Cliff towers and Water towers completely safe!
+    const keptTowers: TowerEntity[] = [];
+    let destroyedCount = 0;
+    for (const tw of this.towers) {
+      const cfg = TOWER_CONFIGS[tw.type];
+      const isSafe = !!tw.onCliff || tw.y > 0.6 || cfg.placement === 'cliff' || cfg.placement === 'water' || tw.type === 'supply_truck' || tw.type === 'first_responders';
+      if (isSafe) {
+        keptTowers.push(tw);
+      } else {
+        destroyedCount += 1;
+        this.spawnBurstParticles(tw.x, 1.2, tw.z, 0x38bdf8, 14, 6.2);
+        this.disposeLeviathanBeams(tw);
+        this.scene.remove(tw.group);
+        disposeObject3D(tw.group);
+      }
+    }
+    this.towers = keptTowers;
+    this.towerHitProxies = keptTowers.map((tw) => tw.hitProxy);
+    if (this.selectedTowerId !== null && !this.towers.some((tw) => tw.id === this.selectedTowerId)) {
+      this.selectedTowerId = null;
+      this.updateSelectedRing();
+    }
+
+    // Check First Responders rescue before drowning ground units (Air & Water boats survive!)
+    const frTowers = this.towers.filter((tw) => tw.type === 'first_responders' && tw.hp > 0);
+    const drownedUnits = this.units.filter(
+      (u) => u.hp > 0 && u.type !== 'response_boat'
+    );
+    let rescuedCashTotal = 0;
+    if (frTowers.length > 0 && drownedUnits.length > 0) {
+      let bestValue = 120;
+      let primaryFr = frTowers[0];
+      for (const fr of frTowers) {
+        const val = getFirstRespondersStats(fr.topTier, fr.bottomTier).rescueValuePerUnit;
+        if (val > bestValue) {
+          bestValue = val;
+          primaryFr = fr;
+        }
+      }
+      rescuedCashTotal = drownedUnits.length * bestValue;
+      this.cash += rescuedCashTotal;
+      primaryFr.frRescuedCount = (primaryFr.frRescuedCount ?? 0) + drownedUnits.length;
+      primaryFr.frSalvageEarned = (primaryFr.frSalvageEarned ?? 0) + rescuedCashTotal;
+      this.addFloatingText(primaryFr.x, primaryFr.y + 4.8, primaryFr.z, `RESCUED ${drownedUnits.length} UNITS! +$${rescuedCashTotal}`, '#34d399', 1.3);
+    }
+    const survivingBoats: UnitEntity[] = [];
+    for (const u of this.units) {
+      if (u.type === 'response_boat' && u.hp > 0) {
+        survivingBoats.push(u);
+        continue;
+      }
+      this.spawnBurstParticles(u.x, 0.8, u.z, 0x38bdf8, 6, 3.5);
+      this.scene.remove(u.rig.rootPivot);
+      this.scene.remove(u.shadowMesh);
+      disposeObject3D(u.rig.rootPivot);
+      (u.shadowMesh.material as THREE.Material).dispose();
+      if (u.laserLine) this.scene.remove(u.laserLine);
+    }
+    this.units = survivingBoats;
+    this.unitHitProxies = survivingBoats.map((u) => u.hitProxy);
+    this.camShake = Math.max(this.camShake, 0.8);
+    this.addFloatingText(
+      0,
+      8.2,
+      0,
+      destroyedCount > 0
+        ? `SUBMERGED! ${destroyedCount} LOW-GROUND TOWERS LOST · CLIFF & WATER SAFE`
+        : 'SUBMERGED — SPAWNING DISABLED · CLIFF & WATER SAFE',
+      '#38bdf8',
+      1.35
+    );
+    this.emitSnapshot(true);
+  }
+
+  private updateFloodHazard(dt: number) {
+    if (this.floodWarningActive) {
+      this.floodWarningTimer = Math.max(0, this.floodWarningTimer - dt);
+      if (this.floodWarningTimer <= 0) {
+        this.executeSubmergedFlood();
+      }
+    }
+    if (this.isSubmerged && this.floodMesh) {
+      this.floodCurrentY = THREE.MathUtils.lerp(this.floodCurrentY, 1.65, 1 - Math.exp(-0.55 * dt));
+      this.floodMesh.position.y = this.floodCurrentY + Math.sin(this.simTime * 1.9) * 0.04;
+      this.syncSubmergedSupplyDecks();
+    }
+  }
+
+  private spawnDetourCommander() {
+    this.clearDetourCommanderAndPickups();
+    const shipPos = this.builtMap.detourShip?.position ?? new THREE.Vector3(26, 0, 0);
+    this.detourCommanderPos.set(shipPos.x - 9, 0, 0);
+    this.detourCommanderMoveTarget = null;
+    const rig = createR6Rig({
+      skin: 0xdcb492,
+      torso: 0x334155,
+      legs: 0x1e293b,
+      vest: 0x475569,
+      helmet: 0x0f172a,
+      visor: 0x38bdf8,
+      visorEmissive: 0x0ea5e9,
+      weapon: 'rifle',
+      scale: 1.08,
+    });
+    rig.rootPivot.position.copy(this.detourCommanderPos);
+    this.scene.add(rig.rootPivot);
+    this.detourCommanderRig = rig;
+
+    // Glowing boarding ramp ring in front of the downed dropship
+    const rampGeo = new THREE.RingGeometry(4.4, 5.4, 36);
+    const rampMat = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+    });
+    const rampMesh = new THREE.Mesh(rampGeo, rampMat);
+    rampMesh.rotation.x = -Math.PI / 2;
+    rampMesh.position.set(shipPos.x - 5.5, 0.14, shipPos.z);
+    this.scene.add(rampMesh);
+    this.detourRampMarker = rampMesh;
+  }
+
+  private clearDetourCommanderAndPickups() {
+    if (this.detourCommanderRig) {
+      this.scene.remove(this.detourCommanderRig.rootPivot);
+      disposeObject3D(this.detourCommanderRig.rootPivot);
+      this.detourCommanderRig = null;
+    }
+    if (this.detourRampMarker) {
+      this.scene.remove(this.detourRampMarker);
+      this.detourRampMarker.geometry.dispose();
+      (this.detourRampMarker.material as THREE.Material).dispose();
+      this.detourRampMarker = null;
+    }
+    if (this.detourMegaBeamMesh) {
+      this.scene.remove(this.detourMegaBeamMesh);
+      this.detourMegaBeamMesh.geometry.dispose();
+      (this.detourMegaBeamMesh.material as THREE.Material).dispose();
+      this.detourMegaBeamMesh = null;
+    }
+    for (const s of this.detourScrapPickups) {
+      this.scene.remove(s.mesh);
+      s.mesh.geometry.dispose();
+      (s.mesh.material as THREE.Material).dispose();
+    }
+    this.detourScrapPickups = [];
+  }
+
+  public setDetourWeaponMode(mode: 'rifle' | 'radio') {
+    if (!this.isDetour) return;
+    this.detourWeaponMode = mode;
+    if (mode === 'rifle') {
+      this.setSelectedBuild(null);
+      this.selectedTowerId = null;
+      this.updateSelectedRing();
+    }
+    this.emitSnapshot(true);
+  }
+
+  private startDetourReload() {
+    if (this.detourReloading || this.detourAmmo >= this.detourMaxAmmo) return;
+    this.detourReloading = true;
+    this.detourReloadTimer = 1.45;
+    this.emitSnapshot(true);
+  }
+
+  private fireDetourRifleAt(tx: number, tz: number) {
+    if (this.detourFireCooldown > 0 || this.detourReloading) return;
+    if (this.detourAmmo <= 0) {
+      this.startDetourReload();
+      return;
+    }
+    // Find nearest enemy close to click point (generous aim assist for smooth combat)
+    let bestEnemy: EnemyEntity | null = null;
+    let bestDist = 5.5;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const d = Math.hypot(e.x - tx, e.z - tz);
+      if (d < bestDist + e.hitRadius) {
+        bestDist = d;
+        bestEnemy = e;
+      }
+    }
+    if (!bestEnemy) {
+      // Ground click away from enemies moves the Commander!
+      this.detourCommanderMoveTarget = new THREE.Vector3(
+        THREE.MathUtils.clamp(tx, -30, 30),
+        0,
+        THREE.MathUtils.clamp(tz, -20, 20),
+      );
+      return;
+    }
+    this.detourAmmo -= 1;
+    this.detourFireCooldown = 0.16;
+    if (this.detourAmmo === 0) this.startDetourReload();
+    const dx = bestEnemy.x - this.detourCommanderPos.x;
+    const dz = bestEnemy.z - this.detourCommanderPos.z;
+    if (this.detourCommanderRig) {
+      this.detourCommanderRig.rootPivot.rotation.y = Math.atan2(dx, dz);
+    }
+    this.spawnBeam(
+      this.detourCommanderPos.x,
+      1.65,
+      this.detourCommanderPos.z,
+      bestEnemy.x,
+      bestEnemy.y + 1.1,
+      bestEnemy.z,
+      0x38bdf8,
+      0.08
+    );
+    this.spawnBurstParticles(bestEnemy.x, bestEnemy.y + 1.1, bestEnemy.z, 0xfbbf24, 5, 4.0);
+    this.audio.playGunshot(false);
+    this.damageEnemy(bestEnemy, 68, -1, '#38bdf8', false, 'bullet');
+    this.emitSnapshot(true);
+  }
+
+  private spawnDetourScrap(x: number, z: number) {
+    if (this.detourScrapPickups.length >= 18) return;
+    const geo = new THREE.OctahedronGeometry(0.55, 0);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xa855f7,
+      emissive: 0xd946ef,
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
+      metalness: 0.5,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, 0.75, z);
+    this.scene.add(mesh);
+    this.detourScrapPickups.push({
+      id: this.nextId++,
+      x,
+      z,
+      mesh,
+      life: 26,
+    });
+  }
+
+  public setDetourCannonTarget(target: 'body' | 'left_wing' | 'right_wing') {
+    this.detourCannonTarget = target;
+    this.emitSnapshot(true);
+  }
+
+  public fireDetourCannon() {
+    if (!this.isDetour || this.phase !== 'playing' || this.detourCutsceneActive) return;
+    if (this.detourRepairStage < this.detourMaxRepairStages || this.wave < 13) return;
+    if (this.detourCannonCooldown > 0 || this.detourMegaBeamActive) return;
+    const boss = this.enemies.find((e) => e.type === 'astral_sovereign' && e.hp > 0);
+    if (!boss) return;
+
+    this.detourCannonCooldown = 2.6;
+    this.detourCannonHits += 1;
+    const shipPos = this.builtMap.detourShip?.position ?? new THREE.Vector3(26, 0, 0);
+    this.spawnBeam(shipPos.x - 2, 4.2, shipPos.z, boss.x, boss.y + 3.6, boss.z, 0xfbbf24, 0.45);
+    this.spawnBurstParticles(boss.x, boss.y + 3.4, boss.z, 0xf97316, 28, 11);
+    this.audio.playExplosion();
+    this.triggerHeavyShake(0.65);
+
+    if (this.detourCannonTarget === 'left_wing' && this.detourLeftWingHp > 0) {
+      this.detourLeftWingHp = Math.max(0, this.detourLeftWingHp - 100);
+      this.addFloatingText(boss.x - 2.5, boss.y + 6.5, boss.z, 'LEFT WING CRIPPLED!', '#fbbf24', 1.45);
+      const lw = boss.rig.rootPivot.userData.leftWing as THREE.Object3D | undefined;
+      if (lw) lw.visible = false;
+    } else if (this.detourCannonTarget === 'right_wing' && this.detourRightWingHp > 0) {
+      this.detourRightWingHp = Math.max(0, this.detourRightWingHp - 100);
+      this.addFloatingText(boss.x + 2.5, boss.y + 6.5, boss.z, 'RIGHT WING CRIPPLED!', '#fbbf24', 1.45);
+      const rw = boss.rig.rootPivot.userData.rightWing as THREE.Object3D | undefined;
+      if (rw) rw.visible = false;
+    } else {
+      this.addFloatingText(boss.x, boss.y + 6.8, boss.z, 'BODY HIT — ARMOR ABSORBED!', '#f43f5e', 1.35);
+    }
+
+    // After 2 cannon blasts (or once both wings crippled), trigger the 5.0s Omega Mega-Beam finale!
+    if ((this.detourLeftWingHp <= 0 && this.detourRightWingHp <= 0) || this.detourCannonHits >= 2) {
+      this.detourMegaBeamActive = true;
+      this.detourMegaBeamTimer = this.detourMegaBeamDuration;
+      this.emitComms('detour_mega_beam', DETOUR_COMMS.mega_beam_warning, 'critical');
+      this.addFloatingText(0, 9.5, 0, 'OMEGA MEGA-BEAM IN 5.0s! SPRINT TO DROPSHIP RAMP!', '#ef4444', 1.55);
+      if (!this.detourMegaBeamMesh) {
+        const bGeo = new THREE.CylinderGeometry(1.1, 3.2, 58, 16, 1, true);
+        const bMat = new THREE.MeshBasicMaterial({
+          color: 0xf43f5e,
+          transparent: true,
+          opacity: 0.45,
+          side: THREE.DoubleSide,
+        });
+        const bm = new THREE.Mesh(bGeo, bMat);
+        bm.rotation.z = Math.PI / 2;
+        bm.position.set(boss.x + 18, 2.2, boss.z);
+        this.scene.add(bm);
+        this.detourMegaBeamMesh = bm;
+      }
+    }
+    this.emitSnapshot(true);
+  }
+
+  private updateDetourCommander(dt: number) {
+    if (!this.isDetour || this.phase !== 'playing' || this.detourCutsceneActive) return;
+    if (this.detourFireCooldown > 0) this.detourFireCooldown = Math.max(0, this.detourFireCooldown - dt);
+    if (this.detourCannonCooldown > 0) this.detourCannonCooldown = Math.max(0, this.detourCannonCooldown - dt);
+    if (this.detourReloading) {
+      this.detourReloadTimer -= dt;
+      if (this.detourReloadTimer <= 0) {
+        this.detourReloading = false;
+        this.detourAmmo = this.detourMaxAmmo;
+      }
+    }
+
+    // WASD / Arrow movement + Click-to-Move
+    let mx = 0;
+    let mz = 0;
+    if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) mz -= 1;
+    if (this.keysPressed.has('KeyS') || this.keysPressed.has('ArrowDown')) mz += 1;
+    if (this.keysPressed.has('KeyA') || this.keysPressed.has('ArrowLeft')) mx -= 1;
+    if (this.keysPressed.has('KeyD') || this.keysPressed.has('ArrowRight')) mx += 1;
+
+    const sprinting = this.keysPressed.has('ShiftLeft') || this.keysPressed.has('ShiftRight');
+    const moveSpeed = sprinting ? 14.5 : 9.4;
+
+    if (mx !== 0 || mz !== 0) {
+      const len = Math.hypot(mx, mz);
+      mx /= len;
+      mz /= len;
+      this.detourCommanderMoveTarget = null;
+    } else if (this.detourCommanderMoveTarget) {
+      const dx = this.detourCommanderMoveTarget.x - this.detourCommanderPos.x;
+      const dz = this.detourCommanderMoveTarget.z - this.detourCommanderPos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.35) {
+        mx = dx / d;
+        mz = dz / d;
+      } else {
+        this.detourCommanderMoveTarget = null;
+      }
+    }
+
+    if (mx !== 0 || mz !== 0) {
+      this.detourCommanderPos.x = THREE.MathUtils.clamp(this.detourCommanderPos.x + mx * moveSpeed * dt, -30, 30);
+      this.detourCommanderPos.z = THREE.MathUtils.clamp(this.detourCommanderPos.z + mz * moveSpeed * dt, -20, 20);
+      this.detourCommanderWalkPhase += dt * (sprinting ? 14 : 9.5);
+      if (this.detourCommanderRig) {
+        this.detourCommanderRig.rootPivot.position.copy(this.detourCommanderPos);
+        this.detourCommanderRig.rootPivot.rotation.y = Math.atan2(mx, mz);
+        const swing = Math.sin(this.detourCommanderWalkPhase) * 0.55;
+        this.detourCommanderRig.leftLegPivot.rotation.x = swing;
+        this.detourCommanderRig.rightLegPivot.rotation.x = -swing;
+        this.detourCommanderRig.leftArmPivot.rotation.x = -swing * 0.7;
+        this.detourCommanderRig.rightArmPivot.rotation.x = swing * 0.7;
+      }
+    } else if (this.detourCommanderRig) {
+      this.detourCommanderRig.leftLegPivot.rotation.x = THREE.MathUtils.lerp(this.detourCommanderRig.leftLegPivot.rotation.x, 0, 1 - Math.exp(-10 * dt));
+      this.detourCommanderRig.rightLegPivot.rotation.x = THREE.MathUtils.lerp(this.detourCommanderRig.rightLegPivot.rotation.x, 0, 1 - Math.exp(-10 * dt));
+    }
+
+    // Pulse boarding ramp ring
+    if (this.detourRampMarker) {
+      const mat = this.detourRampMarker.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(this.detourMegaBeamActive ? 0xfbbf24 : 0x34d399);
+      mat.opacity = this.detourMegaBeamActive ? 0.55 + Math.sin(this.simTime * 12) * 0.35 : 0.45 + Math.sin(this.simTime * 3.5) * 0.15;
+      this.detourRampMarker.scale.setScalar(this.detourMegaBeamActive ? 1.0 + Math.sin(this.simTime * 10) * 0.08 : 1.0);
+    }
+
+    // Collect nearby glowing Alien/Hull Scrap pickups -> repair ship (0% -> 100%)
+    for (let i = this.detourScrapPickups.length - 1; i >= 0; i--) {
+      const s = this.detourScrapPickups[i];
+      s.life -= dt;
+      s.mesh.rotation.y += dt * 2.4;
+      s.mesh.position.y = 0.75 + Math.sin(this.simTime * 4 + s.id) * 0.18;
+      const dist = Math.hypot(s.x - this.detourCommanderPos.x, s.z - this.detourCommanderPos.z);
+      if (dist <= 3.0) {
+        this.detourScrapCollected += 1;
+        this.detourScrapProgress += 1;
+        this.cash += 55;
+        this.addFloatingText(s.x, 2.2, s.z, '+1 SCRAP (+$55)', '#d946ef', 1.05);
+        this.audio.playUpgrade();
+        if (this.detourScrapProgress >= 3 && this.detourRepairStage < this.detourMaxRepairStages) {
+          this.detourScrapProgress = 0;
+          this.detourRepairStage += 1;
+          const pct = Math.round((this.detourRepairStage / this.detourMaxRepairStages) * 100);
+          const shipPos = this.builtMap.detourShip?.position ?? new THREE.Vector3(26, 0, 0);
+          this.addFloatingText(shipPos.x, 6.8, shipPos.z, `SCRAP REPAIR · ${pct}%`, '#34d399', 1.35);
+        }
+        this.scene.remove(s.mesh);
+        s.mesh.geometry.dispose();
+        (s.mesh.material as THREE.Material).dispose();
+        this.detourScrapPickups.splice(i, 1);
+      } else if (s.life <= 0) {
+        this.scene.remove(s.mesh);
+        s.mesh.geometry.dispose();
+        (s.mesh.material as THREE.Material).dispose();
+        this.detourScrapPickups.splice(i, 1);
+      }
+    }
+
+    // Omega Mega-Beam countdown & Two-Ending Resolution
+    if (this.detourMegaBeamActive) {
+      this.detourMegaBeamTimer = Math.max(0, this.detourMegaBeamTimer - dt);
+      if (this.detourMegaBeamMesh) {
+        const mat = this.detourMegaBeamMesh.material as THREE.MeshBasicMaterial;
+        const pct = 1 - this.detourMegaBeamTimer / this.detourMegaBeamDuration;
+        mat.opacity = 0.28 + pct * 0.65;
+        this.detourMegaBeamMesh.scale.set(1 + pct * 0.5, 1, 1 + pct * 0.5);
+      }
+      if (this.detourMegaBeamTimer <= 0) {
+        this.detourMegaBeamActive = false;
+        const shipPos = this.builtMap.detourShip?.position ?? new THREE.Vector3(26, 0, 0);
+        const distToRamp = Math.hypot(
+          this.detourCommanderPos.x - (shipPos.x - 5.5),
+          this.detourCommanderPos.z - shipPos.z
+        );
+        const inRamp = distToRamp <= 6.2;
+        this.audio.playExplosion();
+        this.triggerHeavyShake(1.0);
+        if (!inRamp) {
+          this.detourEnding = 'vaporized';
+          this.phase = 'defeat';
+          this.audio.playDefeatStinger();
+          this.syncMusicTrack();
+          this.emitSnapshot(true);
+        } else if (this.detourLeftWingHp <= 0 && this.detourRightWingHp <= 0) {
+          this.detourEnding = 'good';
+          this.emitComms('detour_good_ending', DETOUR_COMMS.good_ending, 'critical');
+          this.triggerVictoryCelebration(true);
+        } else {
+          this.detourEnding = 'bad';
+          this.emitComms('detour_bad_ending', DETOUR_COMMS.bad_ending, 'critical');
+          this.triggerVictoryCelebration(true);
+        }
+      }
+    }
   }
 
   public skipDetourCutscene() {
@@ -2852,6 +3512,7 @@ export class VanguardEngine {
     const center = target ? { x: target.x, z: target.z } : this.findNearestRoadPoint(t.x, t.z);
     this.audio.playJetFlyby();
     this.audio.playExplosion();
+    this.emitComms('meltdown_napalm', STRIKE_CALLOUTS.jtac_napalm, 'critical');
     this.camShake = 0.85;
 
     for (let i = -2; i <= 2; i++) {
@@ -2897,6 +3558,9 @@ export class VanguardEngine {
       }
       this.addFloatingText(t.x, t.y + 4.8, t.z, 'RADAR ACTIVE · 30s REVEAL', '#22d3ee', 1.25);
       this.audio.playPlace();
+      if (!this.hiddenCommsPlayed && this.enemies.some((e) => e.hp > 0 && e.hidden && Math.hypot(e.x - t.x, e.z - t.z) <= st.revealAbilityRadius)) {
+        this.triggerHiddenSpottedComms();
+      }
     } else {
       // Level 3: Flare Gun fires illuminating flare onto nearest hidden enemy (or leading target) for 10s
       const hiddenTarget = this.enemies
@@ -2920,6 +3584,9 @@ export class VanguardEngine {
       }
       this.addFloatingText(pos.x, 5.2, pos.z, 'FLARE GUN · 10s REVEAL', '#fb923c', 1.2);
       this.audio.playGunshot(true);
+      if (!this.hiddenCommsPlayed && hiddenTarget) {
+        this.triggerHiddenSpottedComms();
+      }
     }
     this.emitSnapshot(true);
   }
@@ -3006,6 +3673,7 @@ export class VanguardEngine {
     t.vtolCooldown = this.vtolCooldownDuration;
     this.audio.playJetFlyby();
     this.addFloatingText(t.x, t.y + 6.0, t.z, 'VTOL ON STATION — WASD TO FLY!', '#38bdf8', 1.35);
+    this.emitComms('vtol_launch', STRIKE_CALLOUTS.vtol, 'critical');
     this.emitSnapshot(true);
   }
 
@@ -3428,6 +4096,8 @@ export class VanguardEngine {
     this.activeNightmareChapter = null;
     this.isProjectMire = false;
     this.isHarborLeviathan = true;
+    this.isStormSurge = false;
+    this.isDetour = false;
     this.difficulty = 'elite';
     this.isSandbox = false;
     const hMap: MapId = 'harbor';
@@ -3456,6 +4126,7 @@ export class VanguardEngine {
   private getActiveWaves() {
     if (this.activeNightmareChapter) return getNightmareChapterWaves(this.activeNightmareChapter.chapter);
     if (this.isDetour) return DETOUR_WAVES;
+    if (this.isStormSurge) return STORM_SURGE_WAVES;
     if (this.isProjectMire) return PROJECT_MIRE_WAVES;
     if (this.isHarborLeviathan) return HARBOR_LEVIATHAN_WAVES;
     return getWavesForDifficulty(this.difficulty);
@@ -3640,7 +4311,7 @@ export class VanguardEngine {
     }
   }
 
-  private mountForgeShowcaseModel(type: 'cobalt_9' | 'headhunter') {
+  private mountForgeShowcaseModel(type: 'cobalt_9' | 'headhunter' | 'starbreaker') {
     if (!this.forgeFactory) return;
     while (this.forgeFactory.showcaseAnchor.children.length > 0) {
       const child = this.forgeFactory.showcaseAnchor.children[0];
@@ -3650,16 +4321,73 @@ export class VanguardEngine {
     const model =
       type === 'headhunter'
         ? createHeadhunterModel(3, 0).rootPivot
-        : createCobalt9Model(0, 0).rootPivot;
+        : type === 'starbreaker'
+        ? createStarbreakerModel(0, 0, this.getEquippedMod('starbreaker')).rootPivot
+        : createCobalt9Model(0, 0, this.getEquippedMod('cobalt_9')).rootPivot;
     this.forgeFactory.showcaseAnchor.add(model);
   }
 
-  public setForgeShowcaseTower(type: 'cobalt_9' | 'headhunter') {
+  public setForgeShowcaseTower(type: 'cobalt_9' | 'headhunter' | 'starbreaker') {
     if (this.forgeShowcaseType === type) return;
     this.forgeShowcaseType = type;
     if (this.forgeFactory) {
       this.mountForgeShowcaseModel(type);
     }
+  }
+
+  // ── Armory // Mod Bay (Starbreaker + Cobalt-9) ───────────────────────────
+
+  public getEquippedMod(towerType: 'starbreaker' | 'cobalt_9'): TowerModId {
+    return (this.profile.equippedMods?.[towerType] as TowerModId | undefined) ?? 'default';
+  }
+
+  public isModUnlocked(towerType: 'starbreaker' | 'cobalt_9', modId: TowerModId): boolean {
+    if (modId === 'default') return true;
+    return !!(this.profile.unlockedMods?.[towerType] ?? []).includes(modId);
+  }
+
+  public unlockTowerMod(towerType: 'starbreaker' | 'cobalt_9', modId: TowerModId): boolean {
+    if (modId === 'default') return true;
+    const def = getModDef(towerType, modId);
+    if (this.isModUnlocked(towerType, modId)) return true;
+    const lvl = getLevelFromXp(this.profile.xp).level;
+    const kills = towerType === 'starbreaker' ? (this.profile.starbreakerKills ?? 0) : (this.profile.cobalt9Kills ?? 0);
+    const wins = towerType === 'starbreaker' ? (this.profile.starbreakerWins ?? 0) : (this.profile.cobalt9Wins ?? 0);
+    if (lvl < def.unlock.accountLevel || kills < def.unlock.kills || wins < def.unlock.wins || this.profile.credits < def.unlock.credits) {
+      return false;
+    }
+    this.profile.credits -= def.unlock.credits;
+    if (!this.profile.unlockedMods) {
+      this.profile.unlockedMods = { starbreaker: ['default'], cobalt_9: ['default'] };
+    }
+    const list = this.profile.unlockedMods[towerType] ?? ['default'];
+    if (!list.includes(modId)) list.push(modId);
+    this.profile.unlockedMods[towerType] = list;
+    this.persistProfile();
+    this.emitSnapshot(true);
+    return true;
+  }
+
+  public equipTowerMod(towerType: 'starbreaker' | 'cobalt_9', modId: TowerModId): boolean {
+    if (!this.isModUnlocked(towerType, modId)) return false;
+    if (!this.profile.equippedMods) {
+      this.profile.equippedMods = { starbreaker: 'default', cobalt_9: 'default' };
+    }
+    this.profile.equippedMods[towerType] = modId;
+    this.persistProfile();
+    if (this.forgeFactory && this.forgeShowcaseType === towerType) {
+      this.mountForgeShowcaseModel(towerType);
+    }
+    this.emitSnapshot(true);
+    return true;
+  }
+
+  private getEffectiveTowerPlaceCost(type: TowerType): number {
+    if (hasModBay(type)) {
+      const mod = getModDef(type, this.getEquippedMod(type));
+      return Math.round(mod.placeCost * this.getTowerCostMult());
+    }
+    return Math.round(TOWER_CONFIGS[type].cost * this.getTowerCostMult());
   }
 
   // ── Walkable command lobby + Global Campaign ──────────────────────────────
@@ -3688,7 +4416,7 @@ export class VanguardEngine {
     if (paused) this.keysPressed.clear();
   }
 
-  public setLobbyBlueprint(target: 'cobalt_9' | 'headhunter' | 'vanguard_mech') {
+  public setLobbyBlueprint(target: 'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker') {
     if (this.lobbyBlueprint === target) return;
     this.lobbyBlueprint = target;
     this.syncCommandLobbyProfile();
@@ -3842,6 +4570,7 @@ export class VanguardEngine {
     this.activeChallenge = null;
     this.activeNightmareChapter = null;
     this.isProjectMire = false;
+    this.isStormSurge = false;
     this.isDetour = false;
     if (difficulty) this.difficulty = difficulty;
     this.isSandbox = isSandbox;
@@ -3884,15 +4613,21 @@ export class VanguardEngine {
     const ch = CHALLENGES.find((c) => c.id === challengeId);
     if (!ch) return;
     const status = getChallengeLoadoutStatus(ch, this.profile);
-    if (!status.canStart) {
+    if (status.lockedTowers.length > 0) {
       this.emitSnapshot(true);
       return;
+    }
+    // Auto-equip required towers when the player owns all of them
+    if (status.missingTowers.length > 0 || status.restrictedTowers.length > 0) {
+      this.profile.equippedTowers = [...ch.allowedTowers];
+      this.persistProfile();
     }
     this.setLobbyBackdrop('map');
     this.audio.unlock();
     this.activeChallenge = ch;
     this.activeNightmareChapter = null;
     this.isProjectMire = false;
+    this.isStormSurge = false;
     this.isDetour = false;
     this.difficulty = ch.difficulty;
     this.isSandbox = false;
@@ -3930,6 +4665,7 @@ export class VanguardEngine {
     this.nightmareHarvesterUnlockedNow = false;
     this.isProjectMire = false;
     this.isHarborLeviathan = false;
+    this.isStormSurge = false;
     this.isDetour = false;
     this.difficulty = 'expert';
     this.isSandbox = false;
@@ -4061,6 +4797,7 @@ export class VanguardEngine {
     if (!this.isSandbox) this.profile.stats.airstrikesUsed += 1;
     this.recordDailyMission('airstrikes', 1);
     this.addFloatingText(targetX, 5.2, targetZ, 'AIRSTRIKE INBOUND', '#fb923c', 1.25);
+    this.emitComms('airstrike', STRIKE_CALLOUTS.airstrike, 'critical');
     this.emitSnapshot(true);
   }
 
@@ -4320,7 +5057,15 @@ export class VanguardEngine {
     this.waveCountdown = 3;
     this.skipCooldown = 0;
     this.lastSkipBonus = null;
+    this.latestCommsEvent = null;
+    this.wave1CommsPlayed = false;
+    this.hiddenCommsPlayed = false;
+    this.bossCommsPlayed = false;
+    this.lowHpCommsPlayed = false;
+    this.lastNukeCommsMs = 0;
     this.isSubmerged = false;
+    this.floodWarningActive = false;
+    this.floodWarningTimer = 0;
     this.floodCurrentY = -2.2;
     this.baseDefenseLevel = 0;
     this.lastMaterialDrop = null;
@@ -4371,6 +5116,7 @@ export class VanguardEngine {
     // In Challenges, strictly allow ONLY the restricted loadout towers.
     // In Project Mire & Standard Modes, players can equip whatever they want from their 5-slot loadout.
     if (type && this.isDetour) {
+      if (this.detourWeaponMode === 'rifle') return;
       if (!this.detourAllowedTowers.includes(type)) return;
     } else if (type && this.activeChallenge) {
       if (!this.activeChallenge.allowedTowers.includes(type)) return;
@@ -4444,6 +5190,60 @@ export class VanguardEngine {
   public setSfxVolume(vol: number) {
     this.audio.setSfxVolume(vol);
     this.emitSnapshot(true);
+  }
+
+  public setRadioCommsEnabled(enabled: boolean) {
+    this.profile.radioCommsEnabled = !!enabled;
+    this.audio.setRadioCommsEnabled(!!enabled);
+    this.persistProfile();
+    this.emitSnapshot(true);
+  }
+
+  public playRadioOpen(speaker: RadioSpeaker) {
+    this.audio.playRadioOpen(speaker);
+  }
+
+  public playRadioBlip(speaker: RadioSpeaker, charCode?: number) {
+    this.audio.playRadioBlip(speaker, charCode);
+  }
+
+  public playRadioClose(speaker: RadioSpeaker) {
+    this.audio.playRadioClose(speaker);
+  }
+
+  private emitComms(groupId: string, lines: RadioCommsLine[], priority: RadioPriority = 'ambient') {
+    if (this.profile.radioCommsEnabled === false) return;
+    if (!lines.length) return;
+    this.latestCommsEvent = {
+      seq: ++this.commsSeq,
+      groupId,
+      priority,
+      lines,
+    };
+  }
+
+  private hasAnyHiddenDetectionTower(): boolean {
+    for (const t of this.towers) {
+      if (t.hp <= 0) continue;
+      if (this.buildTowerSnapshot(t).hiddenDetection) return true;
+    }
+    return false;
+  }
+
+  private triggerHiddenSpottedComms() {
+    if (this.hiddenCommsPlayed) return;
+    this.hiddenCommsPlayed = true;
+    if (!this.hasAnyHiddenDetectionTower()) {
+      this.emitComms('hidden_spotted_no_detect', HIDDEN_SPOTTED_SCRIPTS.setC_noDetect, 'critical');
+      return;
+    }
+    const useA = this.hiddenCommsVariant % 2 === 0;
+    this.hiddenCommsVariant += 1;
+    this.emitComms(
+      useA ? 'hidden_spotted_a' : 'hidden_spotted_b',
+      useA ? HIDDEN_SPOTTED_SCRIPTS.setA : HIDDEN_SPOTTED_SCRIPTS.setB,
+      'ambient',
+    );
   }
 
   public previewMusicTrack(track: MusicTrack) {
@@ -4523,6 +5323,7 @@ export class VanguardEngine {
     }
     if (this.activeNightmareChapter) return getEventTrack('nightmare_campaign');
     if (this.isDetour) return getEventTrack('the_detour');
+    if (this.isStormSurge) return getEventTrack('harbor_leviathan');
     if (this.isProjectMire) return getEventTrack('project_mire');
     if (this.isHarborLeviathan) return getEventTrack('harbor_leviathan');
     if (this.voidCaveActivated) return getEventTrack('void_cave');
@@ -4582,98 +5383,35 @@ export class VanguardEngine {
     if (nextWaveNum < 1 || nextWaveNum > waves.length) return;
     this.wave = nextWaveNum;
     const wDef = waves[nextWaveNum - 1];
-    // Wave 18 submersion flood event in Project Mire!
-    if (this.isProjectMire && nextWaveNum >= 18 && !this.isSubmerged) {
-      this.isSubmerged = true;
-      if (!this.floodMesh) {
-        const fGeo = new THREE.PlaneGeometry(110, 96, 1, 1);
-        const fMat = new THREE.MeshStandardMaterial({
-          color: 0x0f766e,
-          emissive: 0x064e3b,
-          emissiveIntensity: 0.35,
-          roughness: 0.22,
-          metalness: 0.3,
-          transparent: true,
-          opacity: 0.72,
-          side: THREE.DoubleSide,
-        });
-        this.floodMesh = new THREE.Mesh(fGeo, fMat);
-        this.floodMesh.rotation.x = -Math.PI / 2;
-        this.floodMesh.position.y = -2.2;
-        this.scene.add(this.floodMesh);
-      }
-      this.floodMesh.visible = true;
-      // Check if First Responders are deployed to rescue drowned ground units into bonus funds!
-      const frTowers = this.towers.filter((tw) => tw.type === 'first_responders' && tw.hp > 0);
-      const drownedUnits = this.units.filter(
-        (u) => u.hp > 0 && u.type !== 'response_boat'
+    // Flood Warning (3.5s telegraph) for Project Mire Wave 18+ or Storm Surge Wave 3+
+    if (
+      ((this.isProjectMire && nextWaveNum >= 18) || (this.isStormSurge && nextWaveNum >= 3)) &&
+      !this.isSubmerged &&
+      !this.floodWarningActive
+    ) {
+      this.triggerFloodWarning(
+        this.isStormSurge ? 'COASTAL STORM SURGE INBOUND!' : 'SUBMERGED LEVEL RISING!'
       );
-      let rescuedCashTotal = 0;
-      if (frTowers.length > 0 && drownedUnits.length > 0) {
-        let bestValue = 120;
-        let primaryFr = frTowers[0];
-        for (const fr of frTowers) {
-          const val = getFirstRespondersStats(fr.topTier, fr.bottomTier).rescueValuePerUnit;
-          if (val > bestValue) {
-            bestValue = val;
-            primaryFr = fr;
-          }
-        }
-        rescuedCashTotal = drownedUnits.length * bestValue;
-        this.cash += rescuedCashTotal;
-        primaryFr.frRescuedCount = (primaryFr.frRescuedCount ?? 0) + drownedUnits.length;
-        primaryFr.frSalvageEarned = (primaryFr.frSalvageEarned ?? 0) + rescuedCashTotal;
-        this.addFloatingText(
-          primaryFr.x,
-          primaryFr.y + 4.8,
-          primaryFr.z,
-          `RESCUED ${drownedUnits.length} UNITS! +$${rescuedCashTotal}`,
-          '#34d399',
-          1.3
-        );
-      }
-      // Clear drowned ground allied units (keep First Responders boats floating!)
-      const survivingBoats: UnitEntity[] = [];
-      for (const u of this.units) {
-        if (u.type === 'response_boat' && u.hp > 0) {
-          survivingBoats.push(u);
-          continue;
-        }
-        this.scene.remove(u.rig.rootPivot);
-        this.scene.remove(u.shadowMesh);
-        disposeObject3D(u.rig.rootPivot);
-        (u.shadowMesh.material as THREE.Material).dispose();
-        if (u.laserLine) this.scene.remove(u.laserLine);
-      }
-      this.units = survivingBoats;
-      this.unitHitProxies = survivingBoats.map((u) => u.hitProxy);
-      this.camShake = Math.max(this.camShake, 0.75);
-      this.addFloatingText(
-        0,
-        8.2,
-        0,
-        rescuedCashTotal > 0
-          ? `FLOOD! FIRST RESPONDERS RESCUED ${drownedUnits.length} UNITS (+$${rescuedCashTotal})!`
-          : 'FLOOD ALERT! SPAWNERS OFFLINE · SUPPLY TRUCKS ARE NOW FLOATING LAND!',
-        '#2dd4bf',
-        1.35
-      );
-      this.emitSnapshot(true);
     }
     if (!this.waveActive) {
       this.spawnQueue = [];
       this.waveClock = 0;
     }
+    const isSpecialEvent = this.isDetour || this.isProjectMire || this.isHarborLeviathan || this.isStormSurge || !!this.activeNightmareChapter;
+    const sigBoss = !isSpecialEvent ? getSignatureBossForMap(this.mapId, this.activeCampaignNode?.name) : null;
     for (const g of wDef.groups) {
       const startDelay = g.delay ?? 0;
       const isBoss = !!ENEMY_STATS[g.type].isBoss;
+      // Guarantee every map spawns its own dedicated signature boss (never copy-paste difficulty boss)
+      const resolvedType: keyof typeof ENEMY_STATS =
+        isBoss && sigBoss && nextWaveNum >= waves.length - 1 ? sigBoss.enemyType : g.type;
       if (this.isDetour && !isBoss && g.count >= 3) {
         // Spawn 3 enemies simultaneously side-by-side down the giant crash corridor!
         const trioOffsets = [-3.3, 0, 3.3];
         for (let i = 0; i < g.count; i++) {
           const trioIdx = Math.floor(i / 3);
           this.spawnQueue.push({
-            type: g.type,
+            type: resolvedType,
             spawnAt: baseTime + startDelay + trioIdx * g.interval,
             hpMult: g.hpMult ?? 1,
             forcedLat: trioOffsets[i % 3],
@@ -4682,7 +5420,7 @@ export class VanguardEngine {
       } else {
         for (let i = 0; i < g.count; i++) {
           this.spawnQueue.push({
-            type: g.type,
+            type: resolvedType,
             spawnAt: baseTime + startDelay + i * g.interval,
             hpMult: g.hpMult ?? 1,
           });
@@ -4748,6 +5486,20 @@ export class VanguardEngine {
     this.skipCooldown = 10.0;
     this.waveBanner = wDef.note ?? '';
     this.audio.playWaveStart();
+    if (nextWaveNum === 1 && !this.wave1CommsPlayed) {
+      this.wave1CommsPlayed = true;
+      if (this.isDetour) {
+        this.emitComms('detour_wave1', DETOUR_COMMS.wave1_intro, 'critical');
+      } else {
+        const mapDef = MAP_DEFINITIONS[this.mapId];
+        const biome = classifyMapBiome(
+          this.mapId,
+          `${this.activeCampaignNode?.name ?? ''} ${this.activeCampaignNode?.region ?? ''}`,
+          mapDef?.terrainNote,
+        );
+        this.emitComms('map_intro', MAP_INTRO_SCRIPTS[biome], 'ambient');
+      }
+    }
     if (wDef.note) {
       this.addFloatingText(0, 6, 0, wDef.note, '#fbbf24', 1.35);
     }
@@ -4769,9 +5521,14 @@ export class VanguardEngine {
 
   private tryBuyUpgradeStep(t: TowerEntity, path: 'top' | 'bottom'): number {
     if (path === 'top') {
-      if (t.topTier >= getMaxTowerLevel(t.type)) return 0;
+      const effMax = hasModBay(t.type)
+        ? Math.max(0, getModDef(t.type, t.activeModId ?? 'default').levels.length - 1)
+        : getMaxTowerLevel(t.type);
+      if (t.topTier >= effMax) return 0;
       if (!isOnePathTower(t.type) && t.bottomTier > 2 && t.topTier >= 2) return 0;
-      const list = this.getUpgradeList(t.type, 'top');
+      const list = hasModBay(t.type)
+        ? getModDef(t.type, t.activeModId ?? 'default').upgrades
+        : this.getUpgradeList(t.type, 'top');
       const info = list[t.topTier];
       if (!info) return 0;
       const effCost = Math.round(info.cost * this.getTowerCostMult());
@@ -4820,65 +5577,7 @@ export class VanguardEngine {
     if (!this.isSandbox) this.profile.stats.totalUpgrades += stepsBought;
     this.recordDailyMission('upgrades', stepsBought);
     this.applyTowerVisualUpgrade(t);
-
-    // Mass spec-ops unit conversion / outdated slot cleanup on overhaul tiers
-    if (t.type === 'pmc_base' && t.topTier >= 6 && stepsBought > 0) {
-      let converted = 0;
-      for (const u of this.units) {
-        if (u.ownerId !== t.id || u.hp <= 0) continue;
-        const isOutdated =
-          u.type === 'pmc_conscript' ||
-          u.type === 'pmc_specialist' ||
-          (u.spawnRoleTag !== undefined && !u.spawnRoleTag.startsWith('elite_'));
-        if (isOutdated) {
-          u.skipDeathAnim = true;
-          u.hp = 0;
-          converted += 1;
-        }
-      }
-      if (converted > 0 || stepsBought > 0) {
-        t.spawnTimer = Math.min(t.spawnTimer, 0.35);
-        t.specTimer = Math.min(t.specTimer, 0.9);
-        t.pmcStrikerTimer = Math.min(t.pmcStrikerTimer ?? 1.2, 1.2);
-        t.pmcMarksmanTimer = Math.min(t.pmcMarksmanTimer ?? 1.6, 1.6);
-        t.pmcRamTruckTimer = Math.min(t.pmcRamTruckTimer ?? 2.0, 2.0);
-        this.addFloatingText(t.x, t.y + 4.4, t.z, 'ELITE SPEC OVERHAUL!', '#f43f5e', 1.25);
-      }
-    } else if (t.type === 'strike_team') {
-      const tier = Math.min(10, Math.max(1, t.topTier + 1));
-      const staleRoles = new Set<string>();
-      if (tier >= 3) staleRoles.add('squad_l1');
-      if (tier >= 6) staleRoles.add('squad_l3');
-      if (tier >= 4) staleRoles.add('breacher_l2');
-      if (tier >= 7) staleRoles.add('breacher_l4');
-      if (tier >= 8) staleRoles.add('ugv_l5');
-      if (tier >= 10) staleRoles.add('bradley_l9');
-      let cycledSquad = false;
-      let cycledBreacher = false;
-      let cycledTruck = false;
-      let cycledMech = false;
-      for (const u of this.units) {
-        if (u.ownerId !== t.id || u.hp <= 0 || !u.spawnRoleTag) continue;
-        if (!staleRoles.has(u.spawnRoleTag)) continue;
-        u.skipDeathAnim = true;
-        u.hp = 0;
-        if (u.spawnRoleTag.startsWith('squad_')) cycledSquad = true;
-        else if (u.spawnRoleTag.startsWith('breacher_')) cycledBreacher = true;
-        else if (u.spawnRoleTag.startsWith('ugv_')) cycledTruck = true;
-        else if (u.spawnRoleTag.startsWith('bradley_')) cycledMech = true;
-      }
-      if (cycledSquad) t.spawnTimer = Math.min(t.spawnTimer, 0.35);
-      if (cycledBreacher) t.strikeBreacherTimer = Math.min(t.strikeBreacherTimer ?? 0.65, 0.65);
-      if (cycledTruck) t.truckTimer = Math.min(t.truckTimer ?? 1.0, 1.0);
-      if (cycledMech) t.mechTimer = Math.min(t.mechTimer ?? 1.5, 1.5);
-    } else if (t.type === 'contractor' && t.topTier >= 3) {
-      for (const u of this.units) {
-        if (u.ownerId === t.id && u.hp > 0 && u.type === 'prisoner') {
-          u.skipDeathAnim = true;
-          u.hp = 0;
-        }
-      }
-    }
+    this.spawnUpgradedUnitsImmediately(t);
 
     this.deployFx.startBuilderConstruction(this.scene, t.x, t.y, t.z, 1.5, this.effectsQuality);
     this.updateSelectedRing();
@@ -4894,6 +5593,397 @@ export class VanguardEngine {
       stepsBought > 1 ? 1.25 : 1.15
     );
     this.emitSnapshot(true);
+  }
+
+  private spawnUpgradedUnitsImmediately(t: TowerEntity) {
+    const allowFreshSpawn = this.waveActive || this.isSandbox;
+
+    if (t.type === 'barracks') {
+      const cfg = getBarracksConfig(t.topTier, t.bottomTier, !!t.tier6);
+      if (!t.barracksTimers) t.barracksTimers = {};
+      for (let idx = 0; idx < cfg.slots.length; idx++) {
+        const slot = cfg.slots[idx];
+        const cat: UnitEntity['category'] =
+          slot.id === 'apc' ? 'tank' : slot.id === 'smg' ? 'squad' : 'special';
+        const matchingUnits = this.units.filter((u) => {
+          if (u.ownerId !== t.id || u.hp <= 0) return false;
+          if (slot.id === 'smg') return u.type === 'gangster' || u.type === 'rusher';
+          if (slot.id === 'sniper') return u.type === 'cheytac_ranger' || u.type === 'barrett_ranger';
+          if (slot.id === 'apc') return u.type === 'apc' || u.type === 'improved_apc';
+          if (slot.id === 'jet') return u.type === 'jet_trooper' || u.type === 'laser_jet_trooper';
+          return u.type === slot.unitType;
+        });
+        let replaced = false;
+        for (const u of matchingUnits) {
+          if (u.type === slot.unitType) continue;
+          const pos = { lane: u.lane ?? 0, dist: u.dist, lateralOffset: u.lateralOffset };
+          u.skipDeathAnim = true;
+          u.hp = 0;
+          this.spawnBarracksUnit(t, slot.unitType, cat, pos.lateralOffset, 0, t.tier6 ? 60 : 0, t.tier6 ? 10 : 0, {
+            at: pos,
+          });
+          replaced = true;
+        }
+        const aliveNow = matchingUnits.filter((u) => u.hp > 0 && u.type === slot.unitType).length + (replaced ? 1 : 0);
+        if (!replaced && matchingUnits.length === 0 && allowFreshSpawn) {
+          const lat = (idx % 2 === 0 ? -1 : 1) * (0.4 + (idx % 3) * 0.36);
+          const row = Math.floor(idx / 2) * 0.85;
+          this.spawnBarracksUnit(t, slot.unitType, cat, lat, row, t.tier6 ? 60 : 0, t.tier6 ? 10 : 0);
+          replaced = true;
+        }
+        if (replaced || aliveNow === 0) {
+          t.barracksTimers[slot.id] = slot.interval;
+          if (slot.id === 'smg') t.spawnTimer = slot.interval;
+        }
+      }
+      return;
+    }
+
+    if (t.type === 'pmc_base') {
+      const cfg = getPMCBaseConfig(t.topTier, t.bottomTier, !!t.tier6);
+      const isEliteTier = t.topTier >= 6;
+      const oldPositions: Array<{ lane: number; dist: number; lateralOffset: number; type: UnitType; role?: string }> = [];
+      for (const u of this.units) {
+        if (u.ownerId !== t.id || u.hp <= 0) continue;
+        const isOutdated =
+          isEliteTier &&
+          (u.type === 'pmc_conscript' ||
+            u.type === 'pmc_specialist' ||
+            (u.spawnRoleTag !== undefined && !u.spawnRoleTag.startsWith('elite_')));
+        if (isOutdated) {
+          oldPositions.push({
+            lane: u.lane ?? 0,
+            dist: u.dist,
+            lateralOffset: u.lateralOffset,
+            type: u.type,
+            role: u.spawnRoleTag,
+          });
+          u.skipDeathAnim = true;
+          u.hp = 0;
+        }
+      }
+      const pickPos = (match: (p: { type: UnitType; role?: string }) => boolean) => {
+        const idx = oldPositions.findIndex(match);
+        if (idx >= 0) {
+          const [p] = oldPositions.splice(idx, 1);
+          return { lane: p.lane, dist: p.dist, lateralOffset: p.lateralOffset };
+        }
+        return undefined;
+      };
+
+      const aliveSquad = this.units.filter(
+        (u) => u.ownerId === t.id && u.hp > 0 && u.category === 'squad' && !u.spawnRoleTag?.endsWith('delta') && !u.spawnRoleTag?.endsWith('eagle1')
+      ).length;
+      if (aliveSquad < cfg.maxSquadAlive && (isEliteTier || allowFreshSpawn)) {
+        const sqReplaced = oldPositions.filter((p) => p.type === 'pmc_conscript' && (!p.role || p.role === 'pmc_conscript'));
+        const toSpawn = isEliteTier ? Math.max(1, Math.min(cfg.maxSquadAlive - aliveSquad, sqReplaced.length || 1)) : (aliveSquad === 0 ? 1 : 0);
+        for (let i = 0; i < toSpawn; i++) {
+          const at = pickPos((p) => p.type === 'pmc_conscript' && (!p.role || p.role === 'pmc_conscript'));
+          this.spawnBarracksUnit(t, cfg.squadUnitType, 'squad', at ? at.lateralOffset : 0, 0, cfg.squadHpBonus, cfg.squadDmgBonus, {
+            roleTag: isEliteTier ? 'elite_phantom' : 'pmc_conscript',
+            label: cfg.squadLabel ?? (isEliteTier ? 'Phantom Operative' : 'Conscript'),
+            at,
+          });
+        }
+        if (toSpawn > 0) t.spawnTimer = cfg.spawnInterval;
+      }
+
+      if (cfg.hasStriker) {
+        const aliveStriker = this.units.filter(
+          (u) => u.ownerId === t.id && u.hp > 0 && (u.spawnRoleTag === 'pmc_striker' || u.spawnRoleTag === 'elite_delta')
+        ).length;
+        if (aliveStriker === 0 && (isEliteTier || allowFreshSpawn)) {
+          const at = pickPos((p) => p.role === 'pmc_striker');
+          this.spawnBarracksUnit(t, isEliteTier ? 'pmc_elite' : 'pmc_conscript', 'special', at ? at.lateralOffset : 0, 0.6, isEliteTier ? 120 : 25, isEliteTier ? 32 : 8, {
+            weaponOverride: 'rifle',
+            roleTag: isEliteTier ? 'elite_delta' : 'pmc_striker',
+            label: cfg.strikerLabel ?? (isEliteTier ? 'Tier-1 Delta Operator' : 'PMC Striker'),
+            at,
+          });
+          t.pmcStrikerTimer = cfg.strikerInterval ?? 18;
+        }
+      }
+
+      if (cfg.hasMarksman) {
+        const aliveMarksman = this.units.filter(
+          (u) => u.ownerId === t.id && u.hp > 0 && (u.spawnRoleTag === 'pmc_marksman' || u.spawnRoleTag === 'elite_eagle1')
+        ).length;
+        if (aliveMarksman === 0 && (isEliteTier || allowFreshSpawn)) {
+          const at = pickPos((p) => p.role === 'pmc_marksman');
+          this.spawnBarracksUnit(t, isEliteTier ? 'pmc_elite' : 'pmc_conscript', 'rail', at ? at.lateralOffset : 0, 1.1, isEliteTier ? 85 : 15, isEliteTier ? 48 : 16, {
+            weaponOverride: 'dmr',
+            roleTag: isEliteTier ? 'elite_eagle1' : 'pmc_marksman',
+            label: cfg.marksmanLabel ?? (isEliteTier ? 'Eagle 1' : 'PMC Marksman'),
+            at,
+          });
+          t.pmcMarksmanTimer = cfg.marksmanInterval ?? 22;
+        }
+      }
+
+      if (cfg.hasRamTruck) {
+        const aliveTruck = this.units.filter(
+          (u) => u.ownerId === t.id && u.hp > 0 && (u.spawnRoleTag === 'pmc_ram_truck' || u.spawnRoleTag === 'elite_truck')
+        ).length;
+        if (aliveTruck === 0 && (isEliteTier || allowFreshSpawn)) {
+          const at = pickPos((p) => p.role === 'pmc_ram_truck');
+          this.spawnBarracksUnit(t, cfg.ramTruckMinigun ? 'strike_turret_truck' : 'scrap_guntruck', 'tank', at ? at.lateralOffset : 0, 1.6, cfg.ramTruckMinigun ? 160 : 40, cfg.ramTruckMinigun ? 18 : 6, {
+            roleTag: isEliteTier ? 'elite_truck' : 'pmc_ram_truck',
+            label: cfg.ramTruckLabel ?? (cfg.ramTruckMinigun ? 'Phantom Minigun Truck' : 'Assault Ramming Truck'),
+            at,
+          });
+          t.pmcRamTruckTimer = cfg.ramTruckInterval ?? 30;
+        }
+      }
+
+      if (cfg.hasSpecialists) {
+        const aliveSpec = this.units.filter(
+          (u) => u.ownerId === t.id && u.hp > 0 && (u.type === 'pmc_specialist' || u.type === 'pmc_elite_specialist')
+        ).length;
+        if (aliveSpec === 0 && (isEliteTier || allowFreshSpawn)) {
+          const at = pickPos((p) => p.type === 'pmc_specialist');
+          this.spawnBarracksUnit(t, cfg.specialistType, 'special', at ? at.lateralOffset : 0, 1.4, 0, 0, {
+            roleTag: isEliteTier ? 'elite_spec' : 'pmc_spec',
+            at,
+          });
+          t.specTimer = cfg.specialistInterval;
+        }
+      }
+
+      if (cfg.hasTank) {
+        const aliveTank = this.units.filter(
+          (u) => u.ownerId === t.id && u.hp > 0 && (u.type === 'pmc_light_tank' || u.type === 'pmc_heavy_tank')
+        ).length;
+        if (aliveTank === 0 && (isEliteTier || allowFreshSpawn)) {
+          const at = pickPos((p) => p.type === 'pmc_light_tank' || p.type === 'pmc_heavy_tank');
+          this.spawnBarracksUnit(t, cfg.tankType, 'tank', at ? at.lateralOffset : 0, 2.2, 0, 0, {
+            roleTag: isEliteTier ? 'elite_tank' : 'pmc_tank',
+            at,
+          });
+          t.tankTimer = cfg.tankInterval;
+        }
+      }
+
+      if (isEliteTier) {
+        this.addFloatingText(t.x, t.y + 4.4, t.z, 'ELITE SPEC OVERHAUL!', '#f43f5e', 1.25);
+      }
+      return;
+    }
+
+    if (t.type === 'strike_team') {
+      const st = getStrikeTeamStats(t.topTier, t.bottomTier);
+      const tier = Math.min(10, Math.max(1, t.topTier + 1));
+      // Slot 1 permanently stays Omega Assaulter (SCAR-H) from L3+; Slot 3 unlocks Tier-1 Marksman at L6
+      const squadRole = tier >= 3 ? 'squad_l3' : 'squad_l1';
+      const breacherRole = tier >= 7 ? 'breacher_l7' : tier >= 4 ? 'breacher_l4' : 'breacher_l2';
+      const ugvRole = tier >= 8 ? 'ugv_l8' : 'ugv_l5';
+      const mechRole = tier >= 10 ? 'abrams_l10' : 'bradley_l9';
+
+      const staleRoles = new Set<string>();
+      if (tier >= 3) staleRoles.add('squad_l1');
+      if (tier >= 4) staleRoles.add('breacher_l2');
+      if (tier >= 7) staleRoles.add('breacher_l4');
+      if (tier >= 8) staleRoles.add('ugv_l5');
+      if (tier >= 10) staleRoles.add('bradley_l9');
+
+      const squadPos: Array<{ lane: number; dist: number; lateralOffset: number }> = [];
+      const breacherPos: Array<{ lane: number; dist: number; lateralOffset: number }> = [];
+      const truckPos: Array<{ lane: number; dist: number; lateralOffset: number }> = [];
+      const mechPos: Array<{ lane: number; dist: number; lateralOffset: number }> = [];
+      for (const u of this.units) {
+        if (u.ownerId !== t.id || u.hp <= 0 || !u.spawnRoleTag || !staleRoles.has(u.spawnRoleTag)) continue;
+        const pos = { lane: u.lane ?? 0, dist: u.dist, lateralOffset: u.lateralOffset };
+        u.skipDeathAnim = true;
+        u.hp = 0;
+        if (u.spawnRoleTag.startsWith('squad_')) squadPos.push(pos);
+        else if (u.spawnRoleTag.startsWith('breacher_')) breacherPos.push(pos);
+        else if (u.spawnRoleTag.startsWith('ugv_')) truckPos.push(pos);
+        else if (u.spawnRoleTag.startsWith('bradley_')) mechPos.push(pos);
+      }
+
+      if (squadPos.length > 0) {
+        for (const at of squadPos) {
+          this.spawnBarracksUnit(t, st.squadUnitType, 'squad', at.lateralOffset, 0, 0, 0, {
+            weaponOverride: st.squadWeapon,
+            roleTag: squadRole,
+            label: st.squadLabel,
+            at,
+          });
+        }
+        t.spawnTimer = st.spawnInterval;
+      } else if (allowFreshSpawn && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.category === 'squad').length === 0) {
+        this.spawnBarracksUnit(t, st.squadUnitType, 'squad', 0, 0, 0, 0, {
+          weaponOverride: st.squadWeapon,
+          roleTag: squadRole,
+          label: st.squadLabel,
+        });
+        t.spawnTimer = st.spawnInterval;
+      }
+
+      if (st.hasBreacher) {
+        if (breacherPos.length > 0) {
+          for (const at of breacherPos) {
+            this.spawnBarracksUnit(t, 'strike_trooper', 'special', at.lateralOffset, 0.7, tier >= 7 ? 70 : tier >= 4 ? 45 : 15, tier >= 7 ? 24 : tier >= 4 ? 10 : 4, {
+              weaponOverride: st.breacherWeapon,
+              withShield: st.breacherWithShield,
+              roleTag: breacherRole,
+              label: st.breacherLabel,
+              at,
+            });
+          }
+          t.strikeBreacherTimer = st.breacherInterval ?? 18;
+        } else if (allowFreshSpawn && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.spawnRoleTag?.startsWith('breacher_')).length === 0) {
+          this.spawnBarracksUnit(t, 'strike_trooper', 'special', 0, 0.7, tier >= 7 ? 70 : tier >= 4 ? 45 : 15, tier >= 7 ? 24 : tier >= 4 ? 10 : 4, {
+            weaponOverride: st.breacherWeapon,
+            withShield: st.breacherWithShield,
+            roleTag: breacherRole,
+            label: st.breacherLabel,
+          });
+          t.strikeBreacherTimer = st.breacherInterval ?? 18;
+        }
+      }
+
+      if (st.hasMarksman && allowFreshSpawn && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.spawnRoleTag === 'marksman_l6').length === 0) {
+        this.spawnBarracksUnit(t, 'strike_trooper', 'special', -0.65, 0.4, 30, 18, {
+          weaponOverride: 'dmr',
+          roleTag: 'marksman_l6',
+          label: st.marksmanLabel ?? 'Tier-1 Marksman (M110)',
+        });
+        t.strikeMarksmanTimer = st.marksmanInterval ?? 20;
+      }
+
+      if (st.hasTruck) {
+        if (truckPos.length > 0) {
+          for (const at of truckPos) {
+            this.spawnBarracksUnit(t, 'strike_turret_truck', 'tank', at.lateralOffset, 0, tier >= 8 ? 180 : 0, tier >= 8 ? 16 : 0, {
+              roleTag: ugvRole,
+              label: st.truckLabel,
+              at,
+            });
+          }
+          t.truckTimer = st.truckInterval;
+        } else if (allowFreshSpawn && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.type === 'strike_turret_truck').length === 0) {
+          this.spawnBarracksUnit(t, 'strike_turret_truck', 'tank', 0, 0, tier >= 8 ? 180 : 0, tier >= 8 ? 16 : 0, {
+            roleTag: ugvRole,
+            label: st.truckLabel,
+          });
+          t.truckTimer = st.truckInterval;
+        }
+      }
+
+      if (st.hasMech) {
+        if (mechPos.length > 0) {
+          for (const at of mechPos) {
+            this.spawnBarracksUnit(t, 'strike_mech', 'special', at.lateralOffset, 0, tier >= 10 ? 450 : 0, tier >= 10 ? 35 : 0, {
+              roleTag: mechRole,
+              label: st.mechLabel,
+              at,
+            });
+          }
+          t.mechTimer = st.mechInterval;
+        } else if (allowFreshSpawn && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.type === 'strike_mech').length === 0) {
+          this.spawnBarracksUnit(t, 'strike_mech', 'special', 0, 0, tier >= 10 ? 450 : 0, tier >= 10 ? 35 : 0, {
+            roleTag: mechRole,
+            label: st.mechLabel,
+          });
+          t.mechTimer = st.mechInterval;
+        }
+      }
+      return;
+    }
+
+    if (t.type === 'contractor') {
+      const st = getContractorStats(t.topTier, 0, t.topTier >= 5);
+      // All 3 Contractor slots stay active simultaneously (Prisoner L1+, Crook L2+, Enforcer L4+)
+      const hpBonus = Math.round((st.squadHpMult - 1) * 100);
+      const dmgBonus = Math.round((st.squadDmgMult - 1) * 12);
+      if (allowFreshSpawn) {
+        if (st.maxPrisoners > 0 && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.type === 'prisoner').length === 0) {
+          this.spawnBarracksUnit(t, 'prisoner', 'squad', 0, 0, hpBonus, dmgBonus, {
+            roleTag: 'contractor_prisoner',
+            label: 'Prisoner (Crowbar)',
+          });
+          t.spawnTimer = st.prisonerInterval;
+        }
+        if (st.hasCrook && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.spawnRoleTag === 'contractor_crook').length === 0) {
+          this.spawnBarracksUnit(t, 'trained_killer', 'special', -0.45, 0.7, hpBonus, dmgBonus, {
+            weaponOverride: 'pistol',
+            roleTag: 'contractor_crook',
+            label: 'Crook (Pistol)',
+          });
+          t.contractorCrookTimer = st.crookInterval;
+        }
+        if (st.hasEnforcer && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.spawnRoleTag === 'contractor_enforcer').length === 0) {
+          this.spawnBarracksUnit(t, 'trained_killer', 'special', 0.45, 1.0, hpBonus + 40, dmgBonus + 8, {
+            weaponOverride: 'smg_mp7',
+            roleTag: 'contractor_enforcer',
+            label: 'Enforcer (Heavy SMG)',
+          });
+          t.contractorEnforcerTimer = st.enforcerInterval;
+        }
+      }
+      return;
+    }
+
+    if (t.type === 'scrapyard') {
+      const st = getScrapyardStats(t.topTier, t.bottomTier);
+      const stale = this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.type !== st.unitType);
+      if (stale.length > 0) {
+        for (const u of stale) {
+          const at = { lane: u.lane ?? 0, dist: u.dist, lateralOffset: u.lateralOffset };
+          u.skipDeathAnim = true;
+          u.hp = 0;
+          this.spawnBarracksUnit(t, st.unitType, st.unitType === 'scrap_warrig' ? 'tank' : 'squad', at.lateralOffset, 0, 0, 0, {
+            overrideHp: st.overrideHp,
+            at,
+          });
+        }
+        t.spawnTimer = st.spawnInterval;
+      } else if (allowFreshSpawn && this.units.filter((u) => u.ownerId === t.id && u.hp > 0).length === 0) {
+        this.spawnBarracksUnit(t, st.unitType, st.unitType === 'scrap_warrig' ? 'tank' : 'squad', 0, 0, 0, 0, {
+          overrideHp: st.overrideHp,
+        });
+        t.spawnTimer = st.spawnInterval;
+      }
+      return;
+    }
+
+    if (t.type === 'first_responders' && allowFreshSpawn && !this.isSubmerged) {
+      const st = getFirstRespondersStats(t.topTier, t.bottomTier);
+      const hpBonus = getMasteryUnitHpMult(this.profile, 'first_responders') - 1;
+      let spawnedAny = false;
+      if (st.swatCount > 0 && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.type === 'swat_operative').length === 0) {
+        this.spawnBarracksUnit(t, 'swat_operative', 'special', 0, 1.0, hpBonus);
+        spawnedAny = true;
+      }
+      if (st.militaryCount > 0 && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.type === 'military_trooper').length === 0) {
+        this.spawnBarracksUnit(t, 'military_trooper', 'special', 0, 1.4, hpBonus);
+        spawnedAny = true;
+      }
+      if (st.medicCount > 0 && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && u.type === 'medic_responder').length === 0) {
+        this.spawnBarracksUnit(t, 'medic_responder', 'special', 0, 1.6, hpBonus);
+        const med = this.units[this.units.length - 1];
+        if (med && med.type === 'medic_responder') {
+          med.frBoatHealAmount = st.healPerPulse;
+          med.frHealTimer = st.healInterval;
+        }
+        spawnedAny = true;
+      }
+      if (st.hasBoat && this.units.filter((u) => u.ownerId === t.id && u.hp > 0 && (u.type === 'police_car' || u.type === 'ambulance' || u.frResponseCar)).length === 0) {
+        const roadType: UnitType = st.boatHealerMode ? 'ambulance' : 'police_car';
+        this.spawnBarracksUnit(t, roadType, 'tank', 0, 0.5, hpBonus, st.boatDamageMult - 1);
+        const spawned = this.units[this.units.length - 1];
+        if (spawned) {
+          spawned.frBoatHealerMode = st.boatHealerMode;
+          spawned.frBoatHealAmount = st.healPerPulse;
+          spawned.frBoatDamageMult = st.boatDamageMult;
+          spawned.frHealTimer = Math.max(1.0, st.healInterval);
+          spawned.frBoatAnchored = false;
+          spawned.frResponseCar = true;
+        }
+        t.frBoatTimer = 18.0;
+      }
+      if (spawnedAny) t.spawnTimer = st.spawnInterval;
+    }
   }
 
   public upgradeTower(towerId: number, path: 'top' | 'bottom') {
@@ -5005,6 +6095,45 @@ export class VanguardEngine {
     this.emitSnapshot(true);
   }
 
+  public setTowerStance(towerId: number, stance: TacticalStance) {
+    const t = this.towers.find((x) => x.id === towerId);
+    if (!t || !canTowerChangeStance(t.type)) return;
+    if (stance === 'prone' && !canTowerProne(t.type)) return;
+    t.stance = stance;
+    this.updateSelectedRing();
+    this.emitSnapshot(true);
+  }
+
+  private getTowerStanceInfo(t: TowerEntity) {
+    const stance: TacticalStance = t.stance ?? 'stand';
+    const canStance = canTowerChangeStance(t.type);
+    const canProne = canTowerProne(t.type);
+    const stanceReady = isStanceSettled(t, stance);
+    const mods = STANCE_MODIFIERS[stance];
+    const onCliff = !!t.onCliff || t.y > 0.6;
+    const rangeMult = (stance === 'prone' && stanceReady ? mods.rangeMult : 1) * (onCliff ? 1.1 : 1);
+    const fireRateMult = stance === 'crouch' ? mods.fireRateMult : 1;
+    const turnSpeedMult = mods.turnSpeedMult;
+    const damageType = getTowerDamageType(t.type, t.topTier, t.bottomTier, !!t.tier6);
+    const baseAcc = getTowerBaseAccuracy(t.type, t.topTier, t.bottomTier, t.gunslingerWeapon);
+    const accuracy = computeEffectiveAccuracy(baseAcc, stance, stanceReady, onCliff, false, false);
+    return { stance, canStance, canProne, stanceReady, mods, onCliff, rangeMult, fireRateMult, turnSpeedMult, damageType, baseAcc, accuracy };
+  }
+
+  private rollBallisticHit(t: TowerEntity, target: EnemyEntity, mx: number, my: number, mz: number, color: number): boolean {
+    const info = this.getTowerStanceInfo(t);
+    if (info.baseAcc >= 100) return true;
+    const est = ENEMY_STATS[target.type];
+    const targetIsFast = est.speed >= 4.2 || target.type === 'scout';
+    const spotterActive = target.tagTimer > 0 || target.revealedTimer > 0;
+    const acc = computeEffectiveAccuracy(info.baseAcc, info.stance, info.stanceReady, info.onCliff, targetIsFast, spotterActive);
+    if (Math.random() * 100 >= acc) {
+      this.spawnStrayRound(mx, my, mz, target, color, true);
+      return false;
+    }
+    return true;
+  }
+
   public sellTower(towerId: number) {
     const idx = this.towers.findIndex((x) => x.id === towerId);
     if (idx === -1) return;
@@ -5056,7 +6185,12 @@ export class VanguardEngine {
     if (type === 'assassin') return path === 'top' ? ASSASSIN_TOP_UPGRADES : ASSASSIN_BOTTOM_UPGRADES;
     if (type === 'jtac') return path === 'top' ? JTAC_TOP_UPGRADES : JTAC_BOTTOM_UPGRADES;
     if (type === 'drone_operator') return path === 'top' ? DRONE_OPERATOR_TOP_UPGRADES : DRONE_OPERATOR_BOTTOM_UPGRADES;
-    if (type === 'cobalt_9') return path === 'top' ? COBALT_9_TOP_UPGRADES : COBALT_9_BOTTOM_UPGRADES;
+    if (type === 'cobalt_9') {
+      return path === 'top' ? getModDef('cobalt_9', this.getEquippedMod('cobalt_9')).upgrades : COBALT_9_BOTTOM_UPGRADES;
+    }
+    if (type === 'starbreaker') {
+      return getModDef('starbreaker', this.getEquippedMod('starbreaker')).upgrades;
+    }
     if (type === 'headhunter') return path === 'top' ? HEADHUNTER_TOP_UPGRADES : HEADHUNTER_BOTTOM_UPGRADES;
     if (type === 'leviathan') return path === 'top' ? LEVIATHAN_TOP_UPGRADES : LEVIATHAN_BOTTOM_UPGRADES;
     if (type === 'scrapyard') return path === 'top' ? SCRAPYARD_TOP_UPGRADES : SCRAPYARD_BOTTOM_UPGRADES;
@@ -5102,7 +6236,9 @@ export class VanguardEngine {
         : type === 'drone_operator'
         ? createDroneOperatorModel(0, 0).rootPivot
         : type === 'cobalt_9'
-        ? createCobalt9Model(0, 0).rootPivot
+        ? createCobalt9Model(0, 0, this.getEquippedMod('cobalt_9')).rootPivot
+        : type === 'starbreaker'
+        ? createStarbreakerModel(0, 0, this.getEquippedMod('starbreaker')).rootPivot
         : type === 'headhunter'
         ? createHeadhunterModel(0, 0).rootPivot
         : type === 'leviathan'
@@ -5192,7 +6328,7 @@ export class VanguardEngine {
     }
     const count = this.towers.filter((t) => t.type === type).length;
     if (count >= cfg.limit) return { ok: false, y: 0 };
-    const placeCost = Math.round(cfg.cost * this.getTowerCostMult());
+    const placeCost = this.getEffectiveTowerPlaceCost(type);
     if (this.cash < placeCost) return { ok: false, y: 0 };
 
     let placeY = 0;
@@ -5272,7 +6408,8 @@ export class VanguardEngine {
         this.selectedBuild === 'jtac' ||
         this.selectedBuild === 'drone_operator' ||
         this.selectedBuild === 'cobalt_9' ||
-        this.selectedBuild === 'marksman'
+        this.selectedBuild === 'marksman' ||
+        this.selectedBuild === 'scout'
       ? this.builtMap.isCliffPlaceable(x, z, cliffRadius).ok
         ? res.y
         : this.hoverWorld.y
@@ -5290,7 +6427,8 @@ export class VanguardEngine {
     const check = this.getPlacementCheck(type, x, z);
     if (!check.ok) return;
     const cfg = TOWER_CONFIGS[type];
-    const placeCost = Math.round(cfg.cost * this.getTowerCostMult());
+    const basePlaceCost = hasModBay(type) ? getModDef(type, this.getEquippedMod(type)).placeCost : cfg.cost;
+    const placeCost = Math.round(basePlaceCost * this.getTowerCostMult());
     this.cash -= placeCost;
 
     const placeY = check.y;
@@ -5315,7 +6453,7 @@ export class VanguardEngine {
     this.towerHitProxies.push(hitProxy);
 
     const initMaxHp = getTowerMaxHp(type, 0, 0, false);
-    this.matchInvestedByType[type] = (this.matchInvestedByType[type] ?? 0) + cfg.cost;
+    this.matchInvestedByType[type] = (this.matchInvestedByType[type] ?? 0) + basePlaceCost;
     const entity: TowerEntity = {
       id,
       type,
@@ -5324,7 +6462,10 @@ export class VanguardEngine {
       z,
       topTier: 0,
       bottomTier: 0,
-      totalInvested: cfg.cost,
+      stance: 'stand',
+      onCliff: this.builtMap.isCliffPlaceable(x, z, this.getCliffPlacementRadius(type)).ok || placeY > 0.6,
+      totalInvested: basePlaceCost,
+      activeModId: hasModBay(type) ? this.getEquippedMod(type) : undefined,
       priority: 'first',
       kills: 0,
       damageDealt: 0,
@@ -5473,11 +6614,18 @@ export class VanguardEngine {
       entity.droneOpRig = rig;
       entity.fpvTimer = 2.2;
     } else if (type === 'cobalt_9') {
-      const rig = createCobalt9Model(0, 0);
+      const modId = entity.activeModId ?? this.getEquippedMod('cobalt_9');
+      const rig = createCobalt9Model(0, 0, modId);
       rig.rootPivot.position.y = placeY > 0.05 ? (rig.groundOffsetY ?? 0.025) : 0;
       group.add(rig.rootPivot);
       entity.cobaltRig = rig;
-      entity.cobaltMode = 'minigun';
+      entity.cobaltMode = modId === 'heavy_laser_sniper' ? 'railgun' : 'minigun';
+    } else if (type === 'starbreaker') {
+      const modId = entity.activeModId ?? this.getEquippedMod('starbreaker');
+      const rig = createStarbreakerModel(0, 0, modId);
+      rig.rootPivot.position.y = placeY > 0.05 ? (rig.groundOffsetY ?? 0.02) : 0;
+      group.add(rig.rootPivot);
+      entity.starbreakerRig = rig;
     } else if (type === 'headhunter') {
       const rig = createHeadhunterModel(0, 0);
       group.add(rig.rootPivot);
@@ -5817,12 +6965,25 @@ export class VanguardEngine {
         t.group.remove(t.cobaltRig.rootPivot);
         disposeObject3D(t.cobaltRig.rootPivot);
       }
-      const st = getCobalt9Stats(t.topTier, t.bottomTier);
-      const rig = createCobalt9Model(vTop, vBot);
+      const modId = t.activeModId ?? 'default';
+      const rig = createCobalt9Model(vTop, vBot, modId);
       rig.rootPivot.position.y = t.y > 0.05 ? (rig.groundOffsetY ?? 0.025) : 0;
       rig.torsoPivot.rotation.y = t.angleY;
       t.group.add(rig.rootPivot);
       t.cobaltRig = rig;
+      t.ammo = 0;
+      t.reloading = false;
+      t.reloadTimer = 0;
+    } else if (t.type === 'starbreaker') {
+      if (t.starbreakerRig) {
+        t.group.remove(t.starbreakerRig.rootPivot);
+        disposeObject3D(t.starbreakerRig.rootPivot);
+      }
+      const rig = createStarbreakerModel(vTop, vBot, t.activeModId ?? 'default');
+      rig.rootPivot.position.y = t.y > 0.05 ? (rig.groundOffsetY ?? 0.02) : 0;
+      rig.torsoPivot.rotation.y = t.angleY;
+      t.group.add(rig.rootPivot);
+      t.starbreakerRig = rig;
       t.ammo = 0;
       t.reloading = false;
       t.reloadTimer = 0;
@@ -6146,7 +7307,9 @@ export class VanguardEngine {
         : t.type === 'drone_operator'
         ? getDroneOperatorStats(t.topTier, t.bottomTier, !!t.tier6).range
         : t.type === 'cobalt_9'
-        ? getCobalt9Stats(t.topTier, t.bottomTier).range
+        ? getModLevelRow('cobalt_9', t.activeModId ?? 'default', t.topTier).range
+        : t.type === 'starbreaker'
+        ? getModLevelRow('starbreaker', t.activeModId ?? 'default', t.topTier).range
         : t.type === 'headhunter'
         ? getHeadhunterStats(t.topTier, 0).range
         : t.type === 'leviathan'
@@ -6216,7 +7379,11 @@ export class VanguardEngine {
         : isBigBoss || isHeavyVehicle || isExo
         ? 0
         : (Math.random() - 0.5) * 1.9;
-    const lane: 0 | 1 = this.builtMap.secondaryTotalLength ? ((this.nextId % 2) as 0 | 1) : 0;
+    const lane: 0 | 1 | 2 = this.builtMap.tertiaryTotalLength
+      ? ((this.nextId % 3) as 0 | 1 | 2)
+      : this.builtMap.secondaryTotalLength
+      ? ((this.nextId % 2) as 0 | 1)
+      : 0;
     this.builtMap.getPointAtDistanceLane(lane, 0, _vecA, _vecB);
     const rightX = -_vecB.z;
     const rightZ = _vecB.x;
@@ -6234,12 +7401,27 @@ export class VanguardEngine {
     shadowMesh.position.set(x, 0.08, z);
     this.scene.add(shadowMesh);
 
+    const bossVariant = isBigBoss ? resolveBossVariant(this.difficulty) : null;
     const mods = this.getEffectiveModifiers();
     const isHeavyOrBoss = isBigBoss || isHeavyVehicle || isExo;
     const modHpMult = (mods?.enemyHpMult ?? 1) * (isHeavyOrBoss ? mods?.heavyBossHpMult ?? 1 : 1);
     const modSpeedMult = (mods?.enemySpeedMult ?? 1) * (st.flying ? mods?.flyingSpeedMult ?? 1 : 1);
     const voidCaveHpMult = this.voidCaveActivated ? 3 : 1;
-    const maxHp = Math.round(st.hp * hpMult * modHpMult * voidCaveHpMult);
+    const maxHp = Math.round(st.hp * hpMult * modHpMult * voidCaveHpMult * (bossVariant?.hpMult ?? 1));
+    if (bossVariant?.extraPlates) {
+      // Visual difficulty-variant shoulder armor plates / overdrive halo
+      const plateMat = new THREE.MeshStandardMaterial({
+        color: bossVariant.tintHex,
+        emissive: bossVariant.tintHex,
+        emissiveIntensity: this.difficulty === 'expert' ? 0.9 : 0.45,
+        metalness: 0.72,
+        roughness: 0.25,
+      });
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.08, 8, 24), plateMat);
+      halo.position.set(0, 3.6, 0);
+      halo.rotation.x = Math.PI / 2;
+      rig.rootPivot.add(halo);
+    }
     if (this.effectsQuality === 'low') applyLowDetailVisibility(rig.rootPivot, true);
     this.enemies.push({
       id: this.nextId++,
@@ -6254,7 +7436,7 @@ export class VanguardEngine {
       z,
       hp: maxHp,
       maxHp,
-      speed: st.speed * modSpeedMult,
+      speed: st.speed * modSpeedMult * (bossVariant?.speedMult ?? 1),
       reward: st.reward,
       baseDamage: st.baseDamage,
       hidden: !!st.hidden,
@@ -6279,7 +7461,39 @@ export class VanguardEngine {
       slowTimer: 0,
       slowMult: 1.0,
       entranceAge: st.isBoss ? 0 : 2,
+      bossVariantLabel: bossVariant?.tierLabel,
+      bossVariantColorHex: bossVariant?.badgeHex,
+      bossAbilityNote: bossVariant?.abilityNote,
+      bossOverdriveFlags: isBigBoss ? {} : undefined,
     });
+    if (type === 'astral_sovereign' && !this.detourWave13IntroPlayed) {
+      this.detourWave13IntroPlayed = true;
+      this.bossCommsPlayed = true;
+      this.emitComms('detour_boss_w13', DETOUR_COMMS.wave13_boss_arrival, 'critical');
+    } else if (type === 'harbor_leviathan') {
+      this.bossCommsPlayed = true;
+      this.emitComms('boss_typhoon', BOSS_INTRO_SCRIPTS.typhoon_dreadnought, 'critical');
+      if (!this.isSubmerged && !this.floodWarningActive) {
+        this.triggerFloodWarning('TYPHOON DREADNOUGHT SURGE!');
+      }
+    } else if (type === 'pmc_warlord') {
+      this.bossCommsPlayed = true;
+      this.emitComms('boss_vance', BOSS_INTRO_SCRIPTS.vance, 'critical');
+    } else if (type === 'elite_warlord') {
+      this.bossCommsPlayed = true;
+      this.emitComms('boss_kaelen', BOSS_INTRO_SCRIPTS.kaelen, 'critical');
+    } else if (type === 'globex_overlord') {
+      this.bossCommsPlayed = true;
+      this.emitComms('boss_kronos', BOSS_INTRO_SCRIPTS.kronos_rail, 'critical');
+    } else if (type === 'mire_leviathan') {
+      this.bossCommsPlayed = true;
+      this.emitComms('boss_bio_leviathan', BOSS_INTRO_SCRIPTS.bio_leviathan, 'critical');
+    } else if (st.isBoss && !this.bossCommsPlayed) {
+      this.bossCommsPlayed = true;
+      this.emitComms('boss_arrival', STRIKE_CALLOUTS.boss_arrival, 'critical');
+    } else if (st.hidden && !this.hiddenCommsPlayed) {
+      this.triggerHiddenSpottedComms();
+    }
   }
 
   private spawnBarracksUnit(
@@ -6298,13 +7512,16 @@ export class VanguardEngine {
       variantTag?: string;
       roleTag?: string;
       label?: string;
+      at?: { lane: number; dist: number; lateralOffset: number };
     }
   ) {
     const st = UNIT_STATS[type];
     const rig = createUnitModel(type, opts);
     const baseTorsoY = rig.torsoPivot.position.y;
     const isWaterBoat = type === 'response_boat';
-    if (!isWaterBoat && latOffset === 0) {
+    if (!isWaterBoat && opts?.at) {
+      latOffset = opts.at.lateralOffset;
+    } else if (!isWaterBoat && latOffset === 0) {
       const seq = owner.spawnStaggerSeq ?? 0;
       latOffset = getSpawnLateralStagger(seq);
       owner.spawnStaggerSeq = seq + 1;
@@ -6313,7 +7530,7 @@ export class VanguardEngine {
       latOffset = THREE.MathUtils.clamp(latOffset, -OVERTAKE_MAX_LATERAL, OVERTAKE_MAX_LATERAL);
     }
     const laneCount = !isWaterBoat && this.builtMap.secondaryTotalLength ? 2 : 1;
-    const assignedLane = isWaterBoat ? 0 : selectSpawnerLane(laneCount, owner);
+    const assignedLane = isWaterBoat ? 0 : opts?.at ? Math.min(opts.at.lane, laneCount - 1) : selectSpawnerLane(laneCount, owner);
     const laneTotal =
       assignedLane === 1 && this.builtMap.secondaryTotalLength
         ? this.builtMap.secondaryTotalLength
@@ -6321,7 +7538,7 @@ export class VanguardEngine {
     let x = 0;
     let z = 0;
     let y = 0;
-    let startDist = Math.max(2, laneTotal - 1.2 - longOffset);
+    let startDist = opts?.at ? opts.at.dist : Math.max(2, laneTotal - 1.2 - longOffset);
     let faceAngle = 0;
     let waterStationX: number | undefined;
     let waterStationZ: number | undefined;
@@ -6541,34 +7758,44 @@ export class VanguardEngine {
     color = '#fef08a',
     isBurn = false,
     kind: 'bullet' | 'rocket' | 'rail' | 'burn' | 'airstrike' | 'sniper' = isBurn ? 'burn' : 'bullet',
-    armorPiercing = false
+    armorPiercing = false,
+    tacticalType?: TacticalDamageType
   ) {
     if (e.hp <= 0) return;
     const st = ENEMY_STATS[e.type];
+    const owner = this.towers.find((t) => t.id === ownerTowerId);
+    const effType: TacticalDamageType =
+      tacticalType ??
+      (isBurn
+        ? 'blast'
+        : owner
+        ? getTowerDamageType(owner.type, owner.topTier, owner.bottomTier, !!owner.tier6, owner.activeModId)
+        : kind === 'airstrike' || kind === 'rocket'
+        ? 'blast'
+        : kind === 'rail'
+        ? 'laser'
+        : 'bullet');
     let effective = dmg;
     const shredAmt = (e.shredTimer ?? 0) > 0 ? Math.min(1, e.shredAmount ?? 0) : 0;
     const allResistsStripped = (e.shredTimer ?? 0) > 0 && !!e.shredAllResists;
-    // PMC ballistic plating resists light gunfire under 38 dmg (bypassed by armor-piercing or Headhunter shred!)
-    if (!armorPiercing && !allResistsStripped && kind === 'bullet' && st.lightFireResist && dmg < 38) {
-      const mitigated = THREE.MathUtils.lerp(st.lightFireResist, 1.0, shredAmt);
-      effective *= mitigated;
+
+    // Tactical Damage Type & Enemy Archetype Resistance Matrix
+    if (!isBurn) {
+      const archetypes = classifyEnemyArchetypes(e.type, st);
+      let resistMult = computeResistanceMultiplier(effType, archetypes);
+      if (resistMult === 0) {
+        // Air enemies are immune to ground Collision
+        return;
+      }
+      if (resistMult < 1 && !armorPiercing && effType !== 'nuclear') {
+        resistMult = allResistsStripped ? 1.0 : THREE.MathUtils.lerp(resistMult, 1.0, shredAmt);
+      }
+      effective *= resistMult;
     }
-    if (!armorPiercing && kind !== 'rail' && !allResistsStripped && st.armor > 0) {
-      effective *= 1 - Math.min(0.3, st.armor / 300);
-    }
-    if (
-      !armorPiercing &&
-      !allResistsStripped &&
-      (kind === 'rocket' || kind === 'airstrike') &&
-      st.explosiveResist
-    ) {
-      const mitigated = THREE.MathUtils.lerp(st.explosiveResist, 1.0, shredAmt);
-      effective *= mitigated;
-    }
-    // Radioactive mutant resistance (completely bypassed by Cobalt-9 Railgun Mode or Headhunter Purge!)
-    if (!armorPiercing && !allResistsStripped && kind !== 'rail' && st.radioactiveResist) {
-      const mitigated = THREE.MathUtils.lerp(st.radioactiveResist, 1.0, shredAmt);
-      effective *= mitigated;
+
+    // Legacy armor / modifier reductions (skipped for Nuclear which penetrates all non-nuclear resistances & shields)
+    if (effType !== 'nuclear' && !armorPiercing && kind !== 'rail' && !allResistsStripped && st.armor > 0) {
+      effective *= 1 - Math.min(0.25, st.armor / 360);
     }
     // Recon Tag / Bounty Hunter Mark damage bonus (takes the strongest active mark)
     const activeMarkBonus = Math.max(
@@ -6579,7 +7806,7 @@ export class VanguardEngine {
       effective *= 1 + activeMarkBonus;
     }
     // Siege Titan burst / airstrike resistance (removed by Headhunter Sundering Cleave+!)
-    if (st.burstResist && !allResistsStripped) {
+    if (effType !== 'nuclear' && st.burstResist && !allResistsStripped) {
       if (kind === 'airstrike') effective *= THREE.MathUtils.lerp(0.55, 1.0, shredAmt);
       else if (effective > 900) {
         const capMult = THREE.MathUtils.lerp(0.4, 1.0, shredAmt);
@@ -6588,16 +7815,20 @@ export class VanguardEngine {
     }
     // Custom Modifier: Hardened Plating (reduces non-AP damage)
     const modArmor = this.getEffectiveModifiers()?.enemyArmorBonus ?? 0;
-    if (!armorPiercing && !allResistsStripped && modArmor > 0) {
+    if (effType !== 'nuclear' && !armorPiercing && !allResistsStripped && modArmor > 0) {
       effective *= Math.max(0.4, 1 - modArmor);
     }
-    const owner = this.towers.find((t) => t.id === ownerTowerId);
     let finalDmg = effective;
     if (owner) {
       const mDmgMult = getMasteryDamageMult(this.profile, owner.type);
       if (mDmgMult > 1) finalDmg *= mDmgMult;
       const harvesterDmgMult = this.getHarvesterAura(owner.x, owner.z, owner.id).dmgMult;
       if (harvesterDmgMult > 1) finalDmg *= harvesterDmgMult;
+      // Prone stance crit bonus (+15% crit chance once settled)
+      if (!isBurn && owner.stance === 'prone' && isStanceSettled(owner, 'prone') && Math.random() < STANCE_MODIFIERS.prone.critBonus) {
+        finalDmg *= 1.5;
+        color = '#fde047';
+      }
       // Ranger Mastery III live passive: Overwatch Burst (every 5th non-burn hit +35% dmg)
       if (!isBurn && owner.type === 'ranger' && getMasteryTier(this.profile, 'ranger') >= 3) {
         owner.masteryShotCount = (owner.masteryShotCount ?? 0) + 1;
@@ -6619,7 +7850,12 @@ export class VanguardEngine {
     const actual = Math.max(1, Math.round(finalDmg));
     const hpBefore = Math.max(0, e.hp);
     const dmgForCash = Math.min(actual, hpBefore);
-    e.hp -= actual;
+    if (e.type === 'astral_sovereign') {
+      // Unkillable by standard towers: HP locks at 1% until Dropship Cannon / Mega-Beam finale resolves
+      e.hp = Math.max(Math.ceil(e.maxHp * 0.01), e.hp - actual);
+    } else {
+      e.hp -= actual;
+    }
     e.flashTimer = 0.08;
     if (!isBurn) {
       const isSignificant = actual >= Math.max(25, e.maxHp * 0.04) || kind === 'sniper' || kind === 'rail' || kind === 'rocket' || kind === 'airstrike';
@@ -6670,7 +7906,52 @@ export class VanguardEngine {
         actual >= 150 ? 1.15 : 0.86
       );
     }
+    // Boss Difficulty-Variant Overdrive Phases (75% / 50% / 25% HP thresholds)
+    if (st.isBoss && e.hp > 0 && e.bossOverdriveFlags) {
+      const ratio = e.hp / Math.max(1, e.maxHp);
+      const bv = resolveBossVariant(this.difficulty);
+      if (ratio <= 0.75 && !e.bossOverdriveFlags.p75) {
+        e.bossOverdriveFlags.p75 = true;
+        if (bv.shieldPlating) {
+          this.spawnEmpWave(e.x, e.y + 1.8, e.z, 6.2, bv.tintHex, false);
+          this.addFloatingText(e.x, e.y + 6.4, e.z, `${bv.titlePrefix}: SHIELD SURGE`, bv.badgeHex, 1.2);
+        }
+      }
+      if (ratio <= 0.5 && !e.bossOverdriveFlags.p50) {
+        e.bossOverdriveFlags.p50 = true;
+        if (bv.stealthPhase) {
+          e.hidden = true;
+          e.revealedTimer = 0;
+          this.addFloatingText(e.x, e.y + 6.6, e.z, 'STEALTH PHASE ENGAGED', bv.badgeHex, 1.2);
+        }
+        if (bv.escortSummon) {
+          const escortType: keyof typeof ENEMY_STATS = this.difficulty === 'expert' ? 'syn_flanker' : 'iron_shielder';
+          for (let i = 0; i < (this.difficulty === 'expert' ? 3 : 2); i++) {
+            this.spawnEnemy(escortType, 1.0, (i - 1) * 1.4);
+          }
+          this.addFloatingText(e.x, e.y + 7.2, e.z, 'ESCORT REINFORCEMENTS!', '#fb923c', 1.15);
+        }
+        if ((e.type === 'assault_sub' || e.type === 'zero_kelvin') && !this.isSubmerged && !this.floodWarningActive) {
+          this.triggerFloodWarning('BOSS FLOOD SURGE INBOUND!');
+        }
+      }
+      if (ratio <= 0.25 && !e.bossOverdriveFlags.p25 && this.difficulty === 'expert') {
+        e.bossOverdriveFlags.p25 = true;
+        e.speed *= 1.18;
+        this.spawnBurstParticles(e.x, e.y + 2.4, e.z, 0xf43f5e, 18, 7.5);
+        this.addFloatingText(e.x, e.y + 6.8, e.z, 'APEX OVERDRIVE!', '#fb7185', 1.3);
+      }
+    }
     if (e.hp <= 0) {
+      if (this.isDetour && !st.isBoss && this.wave <= 12 && Math.random() < 0.45) {
+        this.spawnDetourScrap(e.x, e.z);
+      }
+      if (st.isBoss) {
+        // Multi-explosion boss death sequence
+        this.spawnBurstParticles(e.x, e.y + 2.8, e.z, 0xf97316, 36, 12);
+        this.spawnBurstParticles(e.x + 1.8, e.y + 1.6, e.z - 1.2, 0xfbbf24, 24, 9);
+        this.spawnBurstParticles(e.x - 1.8, e.y + 2.0, e.z + 1.2, 0xef4444, 24, 10);
+      }
       this.totalKills += 1;
       if (e.isTraitor) {
         this.matchTraitorsEliminated += 1;
@@ -6679,7 +7960,7 @@ export class VanguardEngine {
         this.profile.stats.totalKills += 1;
         this.recordDailyMission('kills', 1);
         if (st.isBoss) {
-          this.triggerHeavyShake(0.22);
+          this.triggerHeavyShake(0.32);
           this.profile.stats.bossKills += 1;
           this.profile.bossKillsByType[e.type] = (this.profile.bossKillsByType[e.type] ?? 0) + 1;
           if (owner) {
@@ -6769,6 +8050,11 @@ export class VanguardEngine {
         this.matchKillsByType[owner.type] = (this.matchKillsByType[owner.type] ?? 0) + 1;
         if (!this.isSandbox) {
           this.profile.towerKills[owner.type] = (this.profile.towerKills[owner.type] ?? 0) + 1;
+          if (owner.type === 'starbreaker') {
+            this.profile.starbreakerKills = (this.profile.starbreakerKills ?? 0) + 1;
+          } else if (owner.type === 'cobalt_9') {
+            this.profile.cobalt9Kills = (this.profile.cobalt9Kills ?? 0) + 1;
+          }
         }
         if (owner.type === 'headhunter') {
           const hs = getHeadhunterStats(owner.topTier, 0);
@@ -7149,10 +8435,10 @@ export class VanguardEngine {
    * Cosmetic stray round: deflects 0.45 wide and lands beside/behind the target with a spark and dust puff.
    * There is no miss roll in the game, so damage is unaffected. Set the chance to 0 to turn it off.
    */
-  private spawnStrayRound(x: number, y: number, z: number, target: EnemyEntity, color: number) {
+  private spawnStrayRound(x: number, y: number, z: number, target: EnemyEntity, color: number, force = false) {
     const STRAY_ROUND_CHANCE = 0.14;
-    if (target.flying || this.effectsQuality === 'low') return;
-    if (Math.random() > STRAY_ROUND_CHANCE) return;
+    if (!force && (target.flying || this.effectsQuality === 'low')) return;
+    if (!force && Math.random() > STRAY_ROUND_CHANCE) return;
     const dx = target.x - x;
     const dz = target.z - z;
     const len = Math.hypot(dx, dz) || 1;
@@ -7326,13 +8612,10 @@ export class VanguardEngine {
         this.elapsedTime += dt;
         this.simTime += dt;
         this.camShake = Math.max(0, this.camShake - rawDt * 2.4);
-        // Smooth floodwater rise after Wave 18 in Project Mire
-        if (this.isSubmerged && this.floodMesh) {
-          this.floodCurrentY = THREE.MathUtils.lerp(this.floodCurrentY, 1.65, 1 - Math.exp(-0.55 * dt));
-          this.floodMesh.position.y = this.floodCurrentY;
-          this.syncSubmergedSupplyDecks();
-        }
+        // Smooth floodwater rise & 3.5s warning telegraph
+        this.updateFloodHazard(dt);
         this.updateDetourSurvival(dt);
+        this.updateDetourCommander(dt);
         this.updateWaveSpawner(dt);
         this.rigMotionBeginAll();
         this.updateTowers(dt);
@@ -7494,18 +8777,24 @@ export class VanguardEngine {
       moveZ /= len;
     }
 
-    const desiredVx = (moveX * cosY + moveZ * sinY) * maxSpeed;
-    const desiredVz = (-moveX * sinY + moveZ * cosY) * maxSpeed;
-    const velAlpha = 1 - Math.exp(-7.5 * dt);
-    this.camVel.x = THREE.MathUtils.lerp(this.camVel.x, desiredVx, velAlpha);
-    this.camVel.z = THREE.MathUtils.lerp(this.camVel.z, desiredVz, velAlpha);
+    if (this.isDetour && this.phase === 'playing' && !this.detourCutsceneActive) {
+      // Smoothly follow on-foot Commander so WASD moves the Commander instead of panning camera away
+      this.camTargetGoal.x = THREE.MathUtils.lerp(this.camTargetGoal.x, THREE.MathUtils.clamp(this.detourCommanderPos.x * 0.55, -20, 20), 1 - Math.exp(-5 * dt));
+      this.camTargetGoal.z = THREE.MathUtils.lerp(this.camTargetGoal.z, THREE.MathUtils.clamp(this.detourCommanderPos.z * 0.55, -14, 14), 1 - Math.exp(-5 * dt));
+    } else {
+      const desiredVx = (moveX * cosY + moveZ * sinY) * maxSpeed;
+      const desiredVz = (-moveX * sinY + moveZ * cosY) * maxSpeed;
+      const velAlpha = 1 - Math.exp(-7.5 * dt);
+      this.camVel.x = THREE.MathUtils.lerp(this.camVel.x, desiredVx, velAlpha);
+      this.camVel.z = THREE.MathUtils.lerp(this.camVel.z, desiredVz, velAlpha);
 
-    const minCamX = this.mapId === 'military_base' ? -31 : -26;
-    const maxCamX = this.mapId === 'military_base' ? 32 : 26;
-    const minCamZ = this.mapId === 'military_base' ? -27 : -18;
-    const maxCamZ = this.mapId === 'military_base' ? 23 : 18;
-    this.camTargetGoal.x = THREE.MathUtils.clamp(this.camTargetGoal.x + this.camVel.x * dt, minCamX, maxCamX);
-    this.camTargetGoal.z = THREE.MathUtils.clamp(this.camTargetGoal.z + this.camVel.z * dt, minCamZ, maxCamZ);
+      const minCamX = this.mapId === 'military_base' ? -31 : -26;
+      const maxCamX = this.mapId === 'military_base' ? 32 : 26;
+      const minCamZ = this.mapId === 'military_base' ? -27 : -18;
+      const maxCamZ = this.mapId === 'military_base' ? 23 : 18;
+      this.camTargetGoal.x = THREE.MathUtils.clamp(this.camTargetGoal.x + this.camVel.x * dt, minCamX, maxCamX);
+      this.camTargetGoal.z = THREE.MathUtils.clamp(this.camTargetGoal.z + this.camVel.z * dt, minCamZ, maxCamZ);
+    }
 
     // Track proximity to the hidden Missing Cave (only when revealed at Wave 11+ or Nightmare Ch1)
     if (this.phase === 'playing' && this.builtMap.missingCave && this.isVoidCaveRevealed()) {
@@ -7845,6 +9134,14 @@ export class VanguardEngine {
       return;
     }
     this.phase = 'victory';
+    // Track Starbreaker / Cobalt-9 match wins for Armory Mod Bay unlock milestones
+    if (!this.isSandbox) {
+      const usedStarbreaker = this.towers.some((t) => t.type === 'starbreaker') || this.profile.equippedTowers.includes('starbreaker');
+      const usedCobalt9 = this.towers.some((t) => t.type === 'cobalt_9') || this.profile.equippedTowers.includes('cobalt_9');
+      if (usedStarbreaker) this.profile.starbreakerWins = (this.profile.starbreakerWins ?? 0) + 1;
+      if (usedCobalt9) this.profile.cobalt9Wins = (this.profile.cobalt9Wins ?? 0) + 1;
+      if (usedStarbreaker || usedCobalt9) this.persistProfile();
+    }
     this.handleCampaignVictory();
     this.camShake = 0.9;
     this.fireworkSpawnTimer = 0.35;
@@ -7938,17 +9235,30 @@ export class VanguardEngine {
         1.35
       );
     } else if (this.isDetour) {
-      this.profile.credits += 1200;
-      this.matchCreditsEarned += 1200;
-      if (!this.profile.unlockedTowers.includes('meltdown')) {
-        this.profile.unlockedTowers.push('meltdown');
+      if (this.detourEnding === 'good') {
+        this.profile.credits += 1200;
+        this.matchCreditsEarned += 1200;
+        if (!this.profile.unlockedTowers.includes('meltdown')) {
+          this.profile.unlockedTowers.push('meltdown');
+        }
         this.detourMeltdownUnlocked = true;
+        if (!this.profile.earnedBadges.includes(DETOUR_CLEAN_ESCAPE_BADGE_ID)) {
+          this.profile.earnedBadges.push(DETOUR_CLEAN_ESCAPE_BADGE_ID);
+        }
+        if (!this.profile.earnedBadges.includes(DETOUR_SURVIVOR_BADGE_ID)) {
+          this.profile.earnedBadges.push(DETOUR_SURVIVOR_BADGE_ID);
+        }
+        this.persistProfile();
+        this.addFloatingText(0, 9.6, 0, 'CLEAN ESCAPE · MELTDOWN UNLOCKED! +1,200 CR', '#34d399', 1.45);
+      } else {
+        // Bad Ending: Dragged Down — grants ONLY the badge, does NOT unlock Meltdown
+        this.detourMeltdownUnlocked = false;
+        if (!this.profile.earnedBadges.includes(DETOUR_DRAGGED_DOWN_BADGE_ID)) {
+          this.profile.earnedBadges.push(DETOUR_DRAGGED_DOWN_BADGE_ID);
+        }
+        this.persistProfile();
+        this.addFloatingText(0, 9.6, 0, 'DRAGGED DOWN · BADGE EARNED (TARGET WINGS FOR MELTDOWN)', '#fb923c', 1.35);
       }
-      if (!this.profile.earnedBadges.includes(DETOUR_SURVIVOR_BADGE_ID)) {
-        this.profile.earnedBadges.push(DETOUR_SURVIVOR_BADGE_ID);
-      }
-      this.persistProfile();
-      this.addFloatingText(0, 9.6, 0, 'SHIP LAUNCHED HOME · MELTDOWN UNLOCKED! +1,200 CR', '#fb923c', 1.4);
     } else if (this.isHarborLeviathan) {
       this.profile.credits += 1200;
       this.matchCreditsEarned += 1200;
@@ -8124,8 +9434,8 @@ export class VanguardEngine {
               if (e.hp <= 0) continue;
               const d = Math.hypot(e.x - b.x, e.z - b.z);
               if (d <= 5.4) {
-                const dmg = d < 2.2 ? 290 : 210;
-                this.damageEnemy(e, dmg, -1, '#fb923c', false, 'airstrike');
+                const dmg = applyBlastFalloff(290, d);
+                this.damageEnemy(e, dmg, -1, '#fb923c', false, 'airstrike', false, 'blast');
               }
             }
           }
@@ -8232,6 +9542,8 @@ export class VanguardEngine {
         this.updateDroneOperatorTower(t, t.droneOpRig, dt);
       } else if (t.type === 'cobalt_9' && t.cobaltRig) {
         this.updateCobalt9Tower(t, t.cobaltRig, dt);
+      } else if (t.type === 'starbreaker' && t.starbreakerRig) {
+        this.updateStarbreakerTower(t, t.starbreakerRig, dt);
       } else if (t.type === 'headhunter' && t.headhunterRig) {
         this.updateHeadhunterTower(t, t.headhunterRig, dt);
       } else if (t.type === 'leviathan' && t.leviathanRig) {
@@ -8307,7 +9619,18 @@ export class VanguardEngine {
     for (const t of this.towers) {
       if (t.hp <= 0 || this.deployFx.isDeploying(t.group)) continue;
       const engaged = t.aimState !== 'idle' || !!t.reloading;
-      for (const rig of this.stanceRigsOf(t)) stanceApply(rig === t.assassinApprenticeRig ? rig : t, rig, { engaged, moving: false }, dt);
+      const allowProne = canTowerProne(t.type);
+      const targetStance: TacticalStance | undefined = canTowerChangeStance(t.type)
+        ? (t.stance ?? 'stand')
+        : undefined;
+      for (const rig of this.stanceRigsOf(t)) {
+        stanceApply(
+          rig === t.assassinApprenticeRig ? rig : t,
+          rig,
+          { engaged, moving: false, targetStance, allowProne },
+          dt
+        );
+      }
     }
     for (const u of this.units) {
       if (u.hp <= 0) continue;
@@ -9171,8 +10494,12 @@ export class VanguardEngine {
         this.spawnBurstParticles(d.x, d.y + 0.3, d.z, 0xfef08a, 8, 4.2);
         this.camShake = Math.max(this.camShake, 0.22);
         for (const e of this.enemies) {
-          if (e.hp > 0 && Math.hypot(e.x - d.x, e.z - d.z) <= d.splashRadius) {
-            this.damageEnemy(e, d.damage, d.ownerId, '#fb923c', false, 'rocket', true);
+          if (e.hp > 0) {
+            const ed = Math.hypot(e.x - d.x, e.z - d.z);
+            if (ed <= d.splashRadius) {
+              const dmg = applyBlastFalloff(d.damage, ed, ed <= AOE_CORE_RADIUS);
+              this.damageEnemy(e, dmg, d.ownerId, '#fb923c', false, 'rocket', true, 'blast');
+            }
           }
         }
         this.scene.remove(d.rig.rootPivot);
@@ -9637,7 +10964,8 @@ export class VanguardEngine {
     if (!this.waveActive) return;
     const st = getStrikeTeamStats(t.topTier, t.bottomTier);
     const tier = Math.min(10, Math.max(1, t.topTier + 1));
-    const squadRole = tier >= 6 ? 'squad_l6' : tier >= 3 ? 'squad_l3' : 'squad_l1';
+    // Slot 1 permanently stays Omega Assaulter (SCAR-H) from L3+; Slot 3 unlocks Tier-1 Marksman at L6
+    const squadRole = tier >= 3 ? 'squad_l3' : 'squad_l1';
     t.spawnTimer -= dt;
     if (t.spawnTimer <= 0) {
       const aliveSquad = this.units.filter(
@@ -9672,6 +11000,24 @@ export class VanguardEngine {
           t.strikeBreacherTimer = st.breacherInterval ?? 18;
         } else {
           t.strikeBreacherTimer = 1.2;
+        }
+      }
+    }
+    if (st.hasMarksman) {
+      t.strikeMarksmanTimer = (t.strikeMarksmanTimer ?? st.marksmanInterval ?? 20) - dt;
+      if (t.strikeMarksmanTimer <= 0) {
+        const aliveMarksman = this.units.filter(
+          (u) => u.ownerId === t.id && u.hp > 0 && u.spawnRoleTag === 'marksman_l6'
+        ).length;
+        if (aliveMarksman < (st.maxMarksmanAlive ?? 2)) {
+          this.spawnBarracksUnit(t, 'strike_trooper', 'special', -0.65, 0.4, 30, 18, {
+            weaponOverride: 'dmr',
+            roleTag: 'marksman_l6',
+            label: st.marksmanLabel ?? 'Tier-1 Marksman (M110)',
+          });
+          t.strikeMarksmanTimer = st.marksmanInterval ?? 20;
+        } else {
+          t.strikeMarksmanTimer = 1.2;
         }
       }
     }
@@ -9835,9 +11181,10 @@ export class VanguardEngine {
     for (const other of this.enemies) {
       if (other.hp <= 0) continue;
       if (Math.hypot(other.x - e.x, other.z - e.z) <= rad) {
+        // Slow debuff always applies at full strength even on Sonic-resilient enemies
         other.slowTimer = Math.max(other.slowTimer, slowDur);
         other.slowMult = Math.min(other.slowMult, slowMult);
-        this.damageEnemy(other, dmg, ownerId, '#7dd3fc', false, 'bullet', false);
+        this.damageEnemy(other, dmg, ownerId, '#7dd3fc', false, 'bullet', false, 'sonic');
       }
     }
   }
@@ -9846,28 +11193,64 @@ export class VanguardEngine {
     const laserMastery = t.topTier >= 5;
     const st = getContractorStats(t.topTier, 0, laserMastery);
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
 
-    // 1) Spawner cycle (prisoners + trained killers), accelerated by Mastery spawnrate bonus
+    // 1) 3 Separate Simultaneous Spawner Slots (Prisoner L1+, Crook L2+, Enforcer L4+)
     if (this.waveActive) {
       const spawnRateMult = getMasterySpawnRateMult(this.profile, 'contractor');
-      t.spawnTimer -= dt * spawnRateMult;
-      if (t.spawnTimer <= 0) {
-        const aliveP = this.units.filter((u) => u.ownerId === t.id && u.type === 'prisoner' && u.hp > 0).length;
-        const aliveK = this.units.filter((u) => u.ownerId === t.id && u.type === 'trained_killer' && u.hp > 0).length;
-        let spawnedAny = false;
-        if (aliveP < st.maxPrisoners) {
-          this.spawnBarracksUnit(t, 'prisoner', 'squad', 0, 0);
-          spawnedAny = true;
+      const hpBonus = Math.round((st.squadHpMult - 1) * 100);
+      const dmgBonus = Math.round((st.squadDmgMult - 1) * 12);
+
+      if (st.maxPrisoners > 0) {
+        t.spawnTimer -= dt * spawnRateMult;
+        if (t.spawnTimer <= 0) {
+          const aliveP = this.units.filter((u) => u.ownerId === t.id && u.type === 'prisoner' && u.hp > 0).length;
+          if (aliveP < st.maxPrisoners) {
+            this.spawnBarracksUnit(t, 'prisoner', 'squad', 0, 0, hpBonus, dmgBonus, {
+              roleTag: 'contractor_prisoner',
+              label: 'Prisoner (Crowbar)',
+            });
+            t.spawnTimer = st.prisonerInterval;
+          } else {
+            t.spawnTimer = 1.0;
+          }
         }
-        if (st.killerCount > 0 && aliveK < st.maxKillers) {
-          this.spawnBarracksUnit(t, 'trained_killer', 'special', 0, 0.9, 0, 0, {
-            weaponOverride: t.topTier >= 4 ? 'rifle' : 'smg_mp7',
-          });
-          spawnedAny = true;
+      }
+
+      if (st.hasCrook) {
+        t.contractorCrookTimer = (t.contractorCrookTimer ?? st.crookInterval) - dt * spawnRateMult;
+        if (t.contractorCrookTimer <= 0) {
+          const aliveC = this.units.filter((u) => u.ownerId === t.id && u.spawnRoleTag === 'contractor_crook' && u.hp > 0).length;
+          if (aliveC < st.maxCrooks) {
+            this.spawnBarracksUnit(t, 'trained_killer', 'special', -0.45, 0.7, hpBonus, dmgBonus, {
+              weaponOverride: 'pistol',
+              roleTag: 'contractor_crook',
+              label: 'Crook (Pistol)',
+            });
+            t.contractorCrookTimer = st.crookInterval;
+          } else {
+            t.contractorCrookTimer = 1.0;
+          }
         }
-        t.spawnTimer = spawnedAny ? st.spawnInterval : 1.0;
+      }
+
+      if (st.hasEnforcer) {
+        t.contractorEnforcerTimer = (t.contractorEnforcerTimer ?? st.enforcerInterval) - dt * spawnRateMult;
+        if (t.contractorEnforcerTimer <= 0) {
+          const aliveE = this.units.filter((u) => u.ownerId === t.id && u.spawnRoleTag === 'contractor_enforcer' && u.hp > 0).length;
+          if (aliveE < st.maxEnforcers) {
+            this.spawnBarracksUnit(t, 'trained_killer', 'special', 0.45, 1.0, hpBonus + 40, dmgBonus + 8, {
+              weaponOverride: 'smg_mp7',
+              roleTag: 'contractor_enforcer',
+              label: 'Enforcer (Heavy SMG)',
+            });
+            t.contractorEnforcerTimer = st.enforcerInterval;
+          } else {
+            t.contractorEnforcerTimer = 1.0;
+          }
+        }
       }
     }
     // Holding-cell door: slides open just before a spawn, closes after
@@ -9912,7 +11295,9 @@ export class VanguardEngine {
         this.spawnBurstParticles(tgt.x, tgt.y + 1.15, tgt.z, 0x38bdf8, 4, 3.2);
       }
       this.audio.playPistolPop(laserMastery ? false : t.topTier >= 2);
-      this.damageEnemy(tgt, st.damage, t.id, laserMastery ? '#38bdf8' : '#e2e8f0', false, 'bullet', laserMastery);
+      if (this.rollBallisticHit(t, tgt, _vecA.x, _vecA.y, _vecA.z, laserMastery ? 0x38bdf8 : 0xfbbf24)) {
+        this.damageEnemy(tgt, st.damage, t.id, laserMastery ? '#38bdf8' : '#e2e8f0', false, 'bullet', laserMastery, laserMastery ? 'laser' : 'bullet');
+      }
       t.flashTimer = 0.07;
       t.ammo = Math.max(0, t.ammo - 1);
       if (t.ammo <= 0) {
@@ -9939,11 +11324,11 @@ export class VanguardEngine {
     if (!target) return;
 
     const desiredAngle = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredAngle, Math.min(1, dt * 14));
+    t.angleY = lerpAngle(t.angleY, desiredAngle, Math.min(1, dt * 14 * stanceInfo.turnSpeedMult));
     rig.upperBody.rotation.y = t.angleY;
 
     if (t.cooldown > 0 || (t.contractorBurstRemaining ?? 0) > 0 || t.reloading) return;
-    t.cooldown = 1 / st.fireRate;
+    t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
     fireSingleShot(target);
     if (st.burstCount > 1 && !t.reloading) {
       t.contractorBurstRemaining = st.burstCount - 1;
@@ -10012,7 +11397,7 @@ export class VanguardEngine {
       target.sonicOwnerId = t.id;
       target.slowTimer = Math.max(target.slowTimer, st.slowDuration);
       target.slowMult = Math.min(target.slowMult, st.slowMult);
-      this.damageEnemy(target, st.damage, t.id, '#fde047', false, 'bullet', false);
+      this.damageEnemy(target, st.damage, t.id, '#fde047', false, 'bullet', false, 'sonic');
       this.addFloatingText(target.x, target.y + 2.7, target.z, `WAVE x${target.sonicSticks}`, '#fde047', 0.92);
       if (target.sonicSticks >= st.maxSticksPerEnemy && target.hp > 0) {
         this.triggerSonicBoom(target);
@@ -10055,7 +11440,7 @@ export class VanguardEngine {
       const hit = pierced[i].e;
       hit.slowTimer = Math.max(hit.slowTimer, st.slowDuration);
       hit.slowMult = Math.min(hit.slowMult, st.slowMult);
-      this.damageEnemy(hit, st.damage, t.id, '#38bdf8', false, 'bullet', false);
+      this.damageEnemy(hit, st.damage, t.id, '#38bdf8', false, 'bullet', false, 'sonic');
       if (i < 2) {
         this.spawnBurstParticles(hit.x, hit.y + 1.1, hit.z, 0x7dd3fc, 3, 2.8);
       }
@@ -10129,8 +11514,11 @@ export class VanguardEngine {
       }
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
-        if (Math.hypot(e.x - ix, e.z - iz) <= st.blastRadius) {
-          this.damageEnemy(e, s === 0 ? st.damage : Math.round(st.damage * 0.65), t.id, '#fb923c', false, 'rocket', t.topTier >= 4);
+        const d = Math.hypot(e.x - ix, e.z - iz);
+        if (d <= st.blastRadius) {
+          const base = s === 0 ? st.damage : Math.round(st.damage * 0.65);
+          const falloffDmg = applyBlastFalloff(base, d, e.id === target.id && s === 0);
+          this.damageEnemy(e, falloffDmg, t.id, '#fb923c', false, 'rocket', t.topTier >= 4, 'blast');
           e.slowTimer = Math.max(e.slowTimer, 3.2);
           e.slowMult = Math.min(e.slowMult, st.slowMult);
           e.burnTimer = Math.max(e.burnTimer, st.burnDuration);
@@ -10149,8 +11537,9 @@ export class VanguardEngine {
       this.spawnBurstParticles(bx, 0.55, bz, 0xfbbf24, 6, 4.5);
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
-        if (Math.hypot(e.x - bx, e.z - bz) <= 2.6) {
-          this.damageEnemy(e, st.clusterDamage, t.id, '#f97316', false, 'rocket', false);
+        const d = Math.hypot(e.x - bx, e.z - bz);
+        if (d <= 2.6) {
+          this.damageEnemy(e, applyBlastFalloff(st.clusterDamage, d), t.id, '#f97316', false, 'rocket', false, 'blast');
           e.burnTimer = Math.max(e.burnTimer, 2.5);
           e.burnDps = Math.max(e.burnDps, Math.round(st.burnDps * 0.5));
           e.burnOwnerId = t.id;
@@ -10252,8 +11641,9 @@ export class VanguardEngine {
         this.spawnBurstParticles(target.x, target.y + 1.0, target.z, beamHex, 5, 4.0);
         for (const e of this.enemies) {
           if (e.id === target.id || e.hp <= 0) continue;
-          if (Math.hypot(e.x - target.x, e.z - target.z) <= 2.9) {
-            this.damageEnemy(e, Math.round(dmg * 0.45), t.id, dmgCol, false, 'rocket', hasAp);
+          const d = Math.hypot(e.x - target.x, e.z - target.z);
+          if (d <= 2.9) {
+            this.damageEnemy(e, applyBlastFalloff(dmg, d, false), t.id, dmgCol, false, 'rocket', hasAp, 'blast');
           }
         }
       }
@@ -10265,7 +11655,120 @@ export class VanguardEngine {
     }
   }
 
+  private updateStarbreakerTower(t: TowerEntity, rig: StarbreakerRig, dt: number) {
+    const modId = t.activeModId ?? 'default';
+    const row = getModLevelRow('starbreaker', modId, t.topTier);
+    const aura = this.getRadarAura(t.x, t.z, t.type);
+    const effRange = row.range * aura.rangeMult;
+    const effHidden = row.hidden || aura.hidden;
+
+    this.pulseMuzzleFlash(rig.muzzleFlash, t.flashTimer, 0.08, modId === 'default' ? 1.45 : 0.8);
+    t.reloading = false;
+    t.reloadTimer = 0;
+
+    const target = this.findTarget(t.x, t.z, effRange, t.priority, effHidden, row.air);
+    if (!target) {
+      t.noTargetTimer += dt;
+      return;
+    }
+    t.noTargetTimer = 0;
+    const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-13 * dt));
+    rig.rootPivot.rotation.y = 0;
+    rig.torsoPivot.rotation.y = t.angleY;
+
+    t.cooldown -= dt;
+    if (t.cooldown <= 0) {
+      t.cooldown = row.cooldown;
+      t.recoil = modId === 'default' ? 1.0 : 0.55;
+      t.flashTimer = modId === 'default' ? 0.1 : 0.06;
+      rig.muzzlePoint.getWorldPosition(_vecA);
+      const beamHex = modId === 'disruptor' ? 0x818cf8 : 0x38bdf8;
+      this.audio.playCobaltRailgun();
+      this.spawnBeam(
+        _vecA.x,
+        _vecA.y,
+        _vecA.z,
+        target.x,
+        target.y + (target.flying ? 0 : 1.15),
+        target.z,
+        beamHex,
+        modId === 'default' ? 0.34 : 0.16
+      );
+      this.spawnBurstParticles(target.x, target.y + 1.15, target.z, beamHex, modId === 'default' ? 14 : 6, 5.2);
+
+      // Disruptor Mod: stuns Armored/Robotic enemies & strips shield resistance
+      if (modId === 'disruptor') {
+        const archetypes = classifyEnemyArchetypes(target.type, ENEMY_STATS[target.type]);
+        const isArmoredOrBot = archetypes.includes('armored') || archetypes.includes('shielded');
+        if (isArmoredOrBot && !ENEMY_STATS[target.type].isBoss) {
+          target.stunTimer = Math.max(target.stunTimer, t.topTier >= 3 ? 1.1 : t.topTier >= 1 ? 0.85 : 0.65);
+        }
+        target.shredTimer = Math.max(target.shredTimer ?? 0, 3.5);
+        target.shredAmount = Math.max(target.shredAmount ?? 0, t.topTier >= 3 ? 0.6 : t.topTier >= 2 ? 0.45 : t.topTier >= 1 ? 0.3 : 0.2);
+      }
+
+      this.damageEnemy(target, row.damage, t.id, modId === 'disruptor' ? '#a5b4fc' : '#38bdf8', false, 'rail', true, 'laser');
+
+      if (row.pierce > 1) {
+        let hit = 1;
+        for (const e of this.enemies) {
+          if (hit >= row.pierce || e.hp <= 0 || e.id === target.id) continue;
+          if (Math.hypot(e.x - target.x, e.z - target.z) <= 3.6) {
+            this.damageEnemy(e, Math.round(row.damage * 0.82), t.id, '#7dd3fc', false, 'rail', true, 'laser');
+            hit += 1;
+          }
+        }
+      }
+    }
+  }
+
   private updateCobalt9Tower(t: TowerEntity, rig: Cobalt9Rig, dt: number) {
+    const modId = t.activeModId ?? 'default';
+    if (modId === 'rotary_minigun' || modId === 'heavy_laser_sniper') {
+      const row = getModLevelRow('cobalt_9', modId, t.topTier);
+      const aura = this.getRadarAura(t.x, t.z, t.type);
+      const effRange = row.range * aura.rangeMult;
+      const effHidden = row.hidden || aura.hidden;
+      t.reloading = false;
+      t.reloadTimer = 0;
+      const isSniper = modId === 'heavy_laser_sniper';
+      this.pulseMuzzleFlash(rig.muzzleFlash, t.flashTimer, isSniper ? 0.09 : 0.04, isSniper ? 1.35 : 0.65);
+      const target = this.findTarget(t.x, t.z, effRange, t.priority, effHidden, row.air);
+      if (!target) {
+        t.noTargetTimer += dt;
+        return;
+      }
+      t.noTargetTimer = 0;
+      const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
+      t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-15 * dt));
+      rig.rootPivot.rotation.y = 0;
+      rig.torsoPivot.rotation.y = t.angleY;
+      if (!isSniper) {
+        rig.rotaryBarrel.rotation.z += dt * 36;
+      }
+      t.cooldown -= dt;
+      if (t.cooldown <= 0) {
+        t.cooldown = row.cooldown;
+        t.recoil = isSniper ? 1.0 : 0.3;
+        t.flashTimer = isSniper ? 0.09 : 0.04;
+        rig.muzzlePoint.getWorldPosition(_vecA);
+        if (isSniper) {
+          // Heavy Laser Sniper: extreme range, anti-armor heavy_laser beam, innate Hidden+Air
+          this.audio.playCobaltRailgun();
+          this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + (target.flying ? 0 : 1.15), target.z, 0xfbbf24, 0.32);
+          this.spawnBurstParticles(target.x, target.y + 1.15, target.z, 0xfbbf24, 12, 5.5);
+          this.damageEnemy(target, row.damage, t.id, '#fde047', false, 'rail', true, 'heavy_laser');
+        } else {
+          // Rotary Plasma Minigun: relentless single-target rapid fire (NO PIERCE!)
+          this.audio.playGunshot(false);
+          this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + (target.flying ? 0 : 1.1), target.z, 0x38bdf8, 0.09);
+          this.damageEnemy(target, row.damage, t.id, '#60a5fa', false, 'bullet', false, 'laser');
+        }
+      }
+      return;
+    }
+
     const st = getCobalt9Stats(t.topTier, t.bottomTier);
     const aura = this.getRadarAura(t.x, t.z, t.type);
     const effRange = st.range * aura.rangeMult;
@@ -10589,18 +12092,23 @@ export class VanguardEngine {
       launchPlane('a10', 11.2, 2.0, true, false, -1.6);
       launchPlane('stratofortress', 14.5, 2.45, false, true, 1.6);
       this.addFloatingText(centerX, 6.2, centerZ, 'SKY-MARSHAL INBOUND!', '#fde047', 1.25);
+      this.emitComms('jtac_apex', STRIKE_CALLOUTS.jtac_apex, 'critical');
     } else if (st.jetKind === 'a10') {
       launchPlane('a10', 11.4, 2.05, true, false);
       this.addFloatingText(centerX, 5.8, centerZ, 'A-10 BRRRT!', '#fbbf24', 1.2);
+      this.emitComms('jtac_a10', STRIKE_CALLOUTS.jtac_a10, 'critical');
     } else if (st.jetKind === 'strike_jet') {
       launchPlane('strike_jet', 11.8, 1.85, true, false);
       this.addFloatingText(centerX, 5.4, centerZ, 'CLOSE AIR SUPPORT', '#38bdf8', 1.1);
+      this.emitComms('jtac_strike_jet', STRIKE_CALLOUTS.jtac_strike_jet, 'critical');
     } else if (st.jetKind === 'stratofortress') {
       launchPlane('stratofortress', 14.2, 2.5, false, true);
       this.addFloatingText(centerX, 6.0, centerZ, 'CARPET BOMBING!', '#fb923c', 1.2);
+      this.emitComms('jtac_bomber', STRIKE_CALLOUTS.jtac_bomber, 'critical');
     } else if (st.jetKind === 'napalm_heavy' || st.jetKind === 'napalm_light') {
       launchPlane(st.jetKind, 12.6, 2.1, false, true);
       this.addFloatingText(centerX, 5.4, centerZ, 'NAPALM & FLARES', '#fb923c', 1.1);
+      this.emitComms('jtac_napalm', STRIKE_CALLOUTS.jtac_napalm, 'critical');
     }
   }
 
@@ -11081,20 +12589,22 @@ export class VanguardEngine {
           if (d <= st.splashRadius) {
             this.damageEnemy(
               e,
-              e.id === target.id ? dmg : dmg * 0.65,
+              applyBlastFalloff(dmg, d, e.id === target.id),
               t.id,
               isCrit ? '#e879f9' : '#fdba74',
               false,
               'sniper',
-              st.armorPiercing
+              st.armorPiercing,
+              'blast'
             );
           }
         }
       } else if (isSniper) {
         this.audio.playGunshot(true);
         this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + (target.flying ? 0 : 1.2), target.z, 0xfbbf24, 0.14);
-        this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, 0xfbbf24);
-        this.damageEnemy(target, dmg, t.id, isCrit ? '#fde047' : '#fef08a', false, 'sniper', st.armorPiercing);
+        if (this.rollBallisticHit(t, target, _vecA.x, _vecA.y, _vecA.z, 0xfbbf24)) {
+          this.damageEnemy(target, dmg, t.id, isCrit ? '#fde047' : '#fef08a', false, 'sniper', st.armorPiercing, 'bullet');
+        }
       } else {
         this.audio.playGunshot(false);
         this.spawnProjectile({
@@ -11422,8 +12932,9 @@ export class VanguardEngine {
       );
       this.audio.playGunshot(true);
       this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + (target.flying ? 0 : 1.25), target.z, 0xfef08a, 0.18);
-      this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, 0xfef08a);
-      this.damageEnemy(target, st.damage, t.id, '#fef08a', false, 'sniper', true);
+      if (this.rollBallisticHit(t, target, _vecA.x, _vecA.y, _vecA.z, 0xfef08a)) {
+        this.damageEnemy(target, st.damage, t.id, '#fef08a', false, 'sniper', true, 'bullet');
+      }
     } else {
       // Base Revolver, Bounty Hunter Quick-Draw / Fan-the-Hammer, or APEX Legend of the West
       t.recoil = 1.05;
@@ -11450,14 +12961,14 @@ export class VanguardEngine {
         shotDmg = Math.round(st.damage * st.highNoonMult * markExtra);
         this.audio.playGunshot(true);
         this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + (target.flying ? 0 : 1.25), target.z, 0xfbbf24, 0.24);
-        this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, 0xfbbf24);
-        this.damageEnemy(target, shotDmg, t.id, '#fbbf24', false, 'sniper', true);
+        this.damageEnemy(target, shotDmg, t.id, '#fbbf24', false, 'sniper', true, 'bullet');
         this.addFloatingText(target.x, target.y + 3.8, target.z, 'HIGH NOON!', '#fde047', 1.2);
       } else if (isApexPrecision) {
         this.audio.playGunshot(true);
         this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, target.y + (target.flying ? 0 : 1.25), target.z, 0xfde047, 0.16);
-        this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, 0xfde047);
-        this.damageEnemy(target, Math.round(st.damage * 4.2), t.id, '#fde047', false, 'sniper', true);
+        if (this.rollBallisticHit(t, target, _vecA.x, _vecA.y, _vecA.z, 0xfde047)) {
+          this.damageEnemy(target, Math.round(st.damage * 4.2), t.id, '#fde047', false, 'sniper', true, 'bullet');
+        }
       } else {
         this.audio.playPistolPop(false);
         if (st.weaponMode === 'apex') {
@@ -12028,8 +13539,9 @@ export class VanguardEngine {
       if (d <= sh.splashRadius + e.hitRadius * 0.5) {
         const est = ENEMY_STATS[e.type];
         const isHeavy = est.armor >= 25 || !!est.lightFireResist;
-        const dmg = sh.damage * (isHeavy ? sh.armorBonusMult : 1);
-        this.damageEnemy(e, dmg, sh.ownerId, sh.firePoolDuration > 0 ? '#fb923c' : sh.hitFlying ? '#7dd3fc' : '#fde047', false, 'rocket', isHeavy && sh.armorBonusMult > 1);
+        const baseDmg = sh.damage * (isHeavy ? sh.armorBonusMult : 1);
+        const dmg = applyBlastFalloff(baseDmg, d);
+        this.damageEnemy(e, dmg, sh.ownerId, sh.firePoolDuration > 0 ? '#fb923c' : sh.hitFlying ? '#7dd3fc' : '#fde047', false, 'rocket', isHeavy && sh.armorBonusMult > 1, 'blast');
         if (sh.stunDuration > 0 && !est.isBoss) {
           e.stunTimer = Math.max(e.stunTimer, sh.stunDuration);
         }
@@ -12851,13 +14363,18 @@ export class VanguardEngine {
       this.spawnEmpWave(target.x, 0.35, target.z, st.splashRadius, 0x84cc16, false);
       this.triggerHeavyShake(0.24);
       this.audio.playNuclearDetonation();
-      this.damageEnemy(target, hitDmg, t.id, '#a3e635', false, 'sniper', true);
+      const nowMs = Date.now();
+      if (nowMs - this.lastNukeCommsMs > 16000) {
+        this.lastNukeCommsMs = nowMs;
+        this.emitComms('marksman_nuke', STRIKE_CALLOUTS.nuke, 'critical');
+      }
+      this.damageEnemy(target, hitDmg, t.id, '#a3e635', false, 'sniper', true, 'nuclear');
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
         const d = Math.hypot(e.x - target.x, e.z - target.z);
         if (d <= st.splashRadius) {
           if (e.id !== target.id) {
-            this.damageEnemy(e, Math.round(hitDmg * 0.65), t.id, '#bef264', false, 'sniper', true);
+            this.damageEnemy(e, applyBlastFalloff(hitDmg, d, false), t.id, '#bef264', false, 'sniper', true, 'nuclear');
           }
           e.burnTimer = Math.max(e.burnTimer, st.radDuration);
           e.burnDps = Math.max(e.burnDps, st.radDps);
@@ -12870,13 +14387,14 @@ export class VanguardEngine {
       // Laser Sniper: high-energy piercing cyan beam (+ splash on Tier 4)
       this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, ty, target.z, 0x22d3ee, 0.24);
       this.spawnMuzzleFlashParticles(_vecA.x, _vecA.y, _vecA.z, target.x - _vecA.x, ty - _vecA.y, target.z - _vecA.z, 0x22d3ee, 1.2, false);
-      this.damageEnemy(target, hitDmg, t.id, '#22d3ee', false, 'sniper', true);
+      this.damageEnemy(target, hitDmg, t.id, '#22d3ee', false, 'sniper', true, 'laser');
       if (st.splashRadius > 0) {
         this.spawnBurstParticles(target.x, ty, target.z, 0x38bdf8, 12, 5.5);
         for (const e of this.enemies) {
           if (e.id === target.id || e.hp <= 0) continue;
-          if (Math.hypot(e.x - target.x, e.z - target.z) <= st.splashRadius) {
-            this.damageEnemy(e, Math.round(hitDmg * 0.55), t.id, '#67e8f9', false, 'sniper', true);
+          const d = Math.hypot(e.x - target.x, e.z - target.z);
+          if (d <= st.splashRadius) {
+            this.damageEnemy(e, applyBlastFalloff(hitDmg, d, false), t.id, '#67e8f9', false, 'sniper', true, 'laser');
           }
         }
       }
@@ -13103,16 +14621,18 @@ export class VanguardEngine {
         const isReconM3 = getMasteryTier(this.profile, 'recon_sniper') >= 3;
         const beamColor = isReconM3 ? 0x22d3ee : st.isAntiMateriel ? 0xbae6fd : 0xfef08a;
         this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, target.x, ty, target.z, beamColor, isReconM3 ? 0.28 : 0.22);
-        this.spawnStrayRound(_vecA.x, _vecA.y, _vecA.z, target, beamColor);
-        this.damageEnemy(
-          target,
-          st.damage,
-          t.id,
-          isReconM3 ? '#22d3ee' : st.armorPiercing ? '#7dd3fc' : '#fef08a',
-          false,
-          isReconM3 ? 'rail' : 'sniper',
-          isReconM3 || st.armorPiercing
-        );
+        if (this.rollBallisticHit(t, target, _vecA.x, _vecA.y, _vecA.z, beamColor)) {
+          this.damageEnemy(
+            target,
+            st.damage,
+            t.id,
+            isReconM3 ? '#22d3ee' : st.armorPiercing ? '#7dd3fc' : '#fef08a',
+            false,
+            isReconM3 ? 'rail' : 'sniper',
+            isReconM3 || st.armorPiercing,
+            isReconM3 ? 'laser' : 'bullet'
+          );
+        }
         // APEX Ghost Marksman: Recon Tag/Reveal passive (NO fire DPS)
         if (st.revealDuration > 0) {
           target.revealedTimer = Math.max(target.revealedTimer, st.revealDuration);
@@ -13219,8 +14739,9 @@ export class VanguardEngine {
       }
     }
 
+    const stanceInfo = this.getTowerStanceInfo(t);
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-16 * dt));
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-16 * stanceInfo.turnSpeedMult * dt));
     rig.torsoPivot.rotation.y = t.angleY;
     const aimAlpha = t.aimState === 'aiming' ? 1 - Math.exp(-9 * dt) : 1 - Math.exp(-20 * dt);
     lerpRot(rig.rightArmPivot, -Math.PI / 2 + 0.14 + t.recoil * 0.2, 0, -0.22, aimAlpha);
@@ -13230,27 +14751,29 @@ export class VanguardEngine {
 
     t.cooldown -= dt;
     if (t.cooldown <= 0) {
-      t.cooldown = 1 / st.fireRate;
+      t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
       t.ammo -= 1;
       t.recoil = 0.72;
       t.flashTimer = 0.05;
       rig.muzzlePoint.getWorldPosition(_vecA);
-      this.spawnProjectile({
-        x: _vecA.x,
-        y: _vecA.y,
-        z: _vecA.z,
-        tx: target.x,
-        ty: target.y + (target.flying ? 0 : 1.15),
-        tz: target.z,
-        speed: 52,
-        damage: st.damage,
-        splashRadius: 0,
-        targetEnemyId: target.id,
-        targetUnitId: null,
-        ownerTowerId: t.id,
-        isEnemyShot: false,
-        isRocket: false,
-      });
+      if (this.rollBallisticHit(t, target, _vecA.x, _vecA.y, _vecA.z, 0xfef08a)) {
+        this.spawnProjectile({
+          x: _vecA.x,
+          y: _vecA.y,
+          z: _vecA.z,
+          tx: target.x,
+          ty: target.y + (target.flying ? 0 : 1.15),
+          tz: target.z,
+          speed: 52,
+          damage: st.damage,
+          splashRadius: 0,
+          targetEnemyId: target.id,
+          targetUnitId: null,
+          ownerTowerId: t.id,
+          isEnemyShot: false,
+          isRocket: false,
+        });
+      }
       this.audio.playGunshot(false);
       if (t.ammo <= 0) {
         t.reloading = true;
@@ -13284,10 +14807,11 @@ export class VanguardEngine {
     }
 
     const rAura = this.getRadarAura(t.x, t.z, t.type);
+    const stanceInfo = this.getTowerStanceInfo(t);
     const target = this.findTarget(
       t.x,
       t.z,
-      st.range * rAura.rangeMult,
+      st.range * rAura.rangeMult * stanceInfo.rangeMult,
       t.priority,
       st.hiddenDetection || rAura.hidden,
       st.flyingDetection
@@ -13326,7 +14850,7 @@ export class VanguardEngine {
     }
 
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * dt));
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * stanceInfo.turnSpeedMult * dt));
     rig.torsoPivot.rotation.y = t.angleY;
 
     // Smoothly raise from low-ready during 0.5s aim-up, then track recoil once ready
@@ -13339,7 +14863,7 @@ export class VanguardEngine {
 
     t.cooldown -= dt;
     if (t.cooldown <= 0) {
-      t.cooldown = 1 / st.fireRate;
+      t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
       t.ammo -= 1;
       t.recoil = 1.0;
       t.flashTimer = 0.06;
@@ -13356,22 +14880,24 @@ export class VanguardEngine {
         t.bottomTier >= 3 ? 0.95 : 0.78,
         false
       );
-      this.spawnProjectile({
-        x: _vecA.x,
-        y: _vecA.y,
-        z: _vecA.z,
-        tx: target.x,
-        ty: target.y + (target.flying ? 0 : 1.2),
-        tz: target.z,
-        speed: 48,
-        damage: st.damage,
-        splashRadius: 0,
-        targetEnemyId: target.id,
-        targetUnitId: null,
-        ownerTowerId: t.id,
-        isEnemyShot: false,
-        isRocket: false,
-      });
+      if (this.rollBallisticHit(t, target, _vecA.x, _vecA.y, _vecA.z, 0xfef08a)) {
+        this.spawnProjectile({
+          x: _vecA.x,
+          y: _vecA.y,
+          z: _vecA.z,
+          tx: target.x,
+          ty: target.y + (target.flying ? 0 : 1.2),
+          tz: target.z,
+          speed: 48,
+          damage: st.damage,
+          splashRadius: 0,
+          targetEnemyId: target.id,
+          targetUnitId: null,
+          ownerTowerId: t.id,
+          isEnemyShot: false,
+          isRocket: false,
+        });
+      }
       this.audio.playGunshot(t.bottomTier >= 3);
 
       // Top Path Tiers 3–5: Ballistic micro-rockets alongside LMG rounds
@@ -15686,13 +17212,19 @@ export class VanguardEngine {
       // Movement along assigned lane path (stun or solid freeze stops non-boss)
       const lane = e.lane ?? 0;
       const laneLen =
-        lane === 1 && this.builtMap.secondaryTotalLength
+        lane === 2 && this.builtMap.tertiaryTotalLength
+          ? this.builtMap.tertiaryTotalLength
+          : lane === 1 && this.builtMap.secondaryTotalLength
           ? this.builtMap.secondaryTotalLength
           : this.builtMap.totalLength;
       const speedMult = e.stunTimer > 0 || (e.freezeTimer ?? 0) > 0 ? 0 : e.slowMult;
       e.dist += e.speed * speedMult * dt;
       if (e.dist >= laneLen) {
         this.baseHp = Math.max(0, this.baseHp - e.baseDamage);
+        if (!this.lowHpCommsPlayed && this.baseHp > 0 && this.baseHp / this.maxBaseHp < 0.35) {
+          this.lowHpCommsPlayed = true;
+          this.emitComms('low_hp', STRIKE_CALLOUTS.low_hp, 'critical');
+        }
         this.addFloatingText(e.x, 3.6, e.z, `-${e.baseDamage} HQ`, '#ef4444', 1.2);
         e.skipDeathAnim = true;
         e.hp = 0;
@@ -15721,6 +17253,19 @@ export class VanguardEngine {
       _vecC.set(e.x, e.y, e.z);
       const isDistant = this.camera.position.distanceToSquared(_vecC) > (this.effectsQuality === 'low' ? 900 : 1600);
       applyEnemyLocomotion(e, e.speed * speedMult, moveYaw, this.simTime, dt, isDistant, this.effectsQuality, !!st.isBoss);
+      // Boss HP threshold (75% / 50% / 25%) overdrive phase vent glow
+      const vents = e.rig.rootPivot.userData.phaseVents as THREE.Mesh[] | undefined;
+      if (vents && vents.length > 0 && e.maxHp > 0) {
+        const hpRatio = e.hp / e.maxHp;
+        const intensity = hpRatio <= 0.25 ? 2.8 : hpRatio <= 0.5 ? 1.85 : hpRatio <= 0.75 ? 1.15 : 0.45;
+        const pulse = intensity + Math.sin(this.simTime * (hpRatio <= 0.25 ? 11 : 5)) * 0.35;
+        for (const v of vents) {
+          const m = v.material as THREE.MeshStandardMaterial;
+          if (m && 'emissiveIntensity' in m) {
+            m.emissiveIntensity = pulse;
+          }
+        }
+      }
 
       // EMP Drone periodic disruption pulse against nearby Ranger & Gunboat towers
       if (st.empPulse && st.empRadius && st.empCooldown && st.empStunDuration) {
@@ -15730,7 +17275,8 @@ export class VanguardEngine {
           for (const t of this.towers) {
             if (t.type === 'barracks' || t.type === 'pmc_base') continue;
             if (Math.hypot(t.x - e.x, t.z - e.z) <= st.empRadius) {
-              const dur = t.topTier >= 4 || t.bottomTier >= 4 ? st.empStunDuration * 0.65 : st.empStunDuration;
+              let dur = t.topTier >= 4 || t.bottomTier >= 4 ? st.empStunDuration * 0.65 : st.empStunDuration;
+              if (t.stance === 'crouch') dur *= 1 - STANCE_MODIFIERS.crouch.stunReduction;
               t.stunTimer = Math.max(t.stunTimer, dur);
               t.stunDuration = Math.max(t.stunDuration, dur);
               this.addFloatingText(t.x, 3.6, t.z, 'EMP', '#38bdf8', 0.95);
@@ -15784,6 +17330,10 @@ export class VanguardEngine {
           const resist = Math.min(0.75, this.baseDefenseLevel * 0.25);
           const actualDmg = Math.max(1, Math.round(st.baseShootDamage * (1 - resist)));
           this.baseHp = Math.max(0, this.baseHp - actualDmg);
+          if (!this.lowHpCommsPlayed && this.baseHp > 0 && this.baseHp / this.maxBaseHp < 0.35) {
+            this.lowHpCommsPlayed = true;
+            this.emitComms('low_hp', STRIKE_CALLOUTS.low_hp, 'critical');
+          }
           this.spawnBeam(e.x, e.y + 2.4, e.z, 28, 3.0, -13, 0x4ade80, 0.28);
           this.addFloatingText(e.x, e.y + 4.4, e.z, `BASE -${actualDmg}`, '#4ade80', 1.0);
           this.camShake = Math.max(this.camShake, e.type === 'mire_leviathan' ? 0.36 : 0.14);
@@ -15967,6 +17517,7 @@ export class VanguardEngine {
               let dmg = p.damage;
               if (e.flying && p.flyingBonusMult) dmg *= p.flyingBonusMult;
               if (!e.flying && ENEMY_STATS[e.type].armor >= 25 && p.armorBonusMult) dmg *= p.armorBonusMult;
+              dmg = applyBlastFalloff(dmg, d, e.id === p.targetEnemyId);
               this.damageEnemy(
                 e,
                 dmg,
@@ -15974,7 +17525,8 @@ export class VanguardEngine {
                 e.flying && p.flyingBonusMult ? '#7dd3fc' : '#fdba74',
                 false,
                 p.isRocket ? 'rocket' : 'bullet',
-                (p.armorBonusMult ?? 1) > 1
+                (p.armorBonusMult ?? 1) > 1,
+                'blast'
               );
               if (p.burnDps && p.burnDuration) {
                 e.burnDps = Math.max(e.burnDps, p.burnDps);
@@ -16128,6 +17680,7 @@ export class VanguardEngine {
   }
 
   private clearEntities() {
+    this.clearDetourCommanderAndPickups();
     this.deployFx.clear();
     this.deathFx.clear();
     this.upgradeFx.clear();
@@ -16724,31 +18277,48 @@ export class VanguardEngine {
     if (t.type === 'contractor') {
       const st = getContractorStats(t.topTier, 0, t.topTier >= 5);
       const rateMult = getMasterySpawnRateMult(this.profile, 'contractor');
-      const aliveP = aliveOf((u) => u.type === 'prisoner');
-      slots.push({
-        id: 'contractor_prisoner',
-        label: 'Prisoner',
-        unitType: 'prisoner',
-        countPerCycle: st.prisonerCount,
-        alive: aliveP,
-        maxAlive: st.maxPrisoners,
-        timer: Math.max(0, t.spawnTimer / rateMult),
-        interval: st.spawnInterval / rateMult,
-        status: !this.waveActive ? 'paused' : aliveP >= st.maxPrisoners ? 'capped' : 'spawning',
-        accent: 'amber',
-      });
-      if (st.killerCount > 0) {
-        const aliveK = aliveOf((u) => u.type === 'trained_killer');
+      if (st.maxPrisoners > 0) {
+        const aliveP = aliveOf((u) => u.type === 'prisoner');
         slots.push({
-          id: 'contractor_killer',
-          label: 'Trained Killer',
-          unitType: 'trained_killer',
-          countPerCycle: st.killerCount,
-          alive: aliveK,
-          maxAlive: st.maxKillers,
+          id: 'contractor_prisoner',
+          label: 'Prisoner',
+          unitType: 'prisoner',
+          countPerCycle: 1,
+          alive: aliveP,
+          maxAlive: st.maxPrisoners,
           timer: Math.max(0, t.spawnTimer / rateMult),
-          interval: st.spawnInterval / rateMult,
-          status: !this.waveActive ? 'paused' : aliveK >= st.maxKillers ? 'capped' : 'spawning',
+          interval: st.prisonerInterval / rateMult,
+          status: !this.waveActive ? 'paused' : aliveP >= st.maxPrisoners ? 'capped' : 'spawning',
+          accent: 'amber',
+        });
+      }
+      if (st.hasCrook) {
+        const aliveC = aliveOf((u) => u.spawnRoleTag === 'contractor_crook');
+        slots.push({
+          id: 'contractor_crook',
+          label: 'Crook',
+          unitType: 'trained_killer',
+          countPerCycle: 1,
+          alive: aliveC,
+          maxAlive: st.maxCrooks,
+          timer: Math.max(0, (t.contractorCrookTimer ?? st.crookInterval) / rateMult),
+          interval: st.crookInterval / rateMult,
+          status: !this.waveActive ? 'paused' : aliveC >= st.maxCrooks ? 'capped' : 'spawning',
+          accent: 'sky',
+        });
+      }
+      if (st.hasEnforcer) {
+        const aliveE = aliveOf((u) => u.spawnRoleTag === 'contractor_enforcer');
+        slots.push({
+          id: 'contractor_enforcer',
+          label: 'Enforcer',
+          unitType: 'trained_killer',
+          countPerCycle: 1,
+          alive: aliveE,
+          maxAlive: st.maxEnforcers,
+          timer: Math.max(0, (t.contractorEnforcerTimer ?? st.enforcerInterval) / rateMult),
+          interval: st.enforcerInterval / rateMult,
+          status: !this.waveActive ? 'paused' : aliveE >= st.maxEnforcers ? 'capped' : 'spawning',
           accent: 'rose',
         });
       }
@@ -16897,6 +18467,21 @@ export class VanguardEngine {
           accent: 'violet',
         });
       }
+      if (st.hasMarksman) {
+        const aliveMarksman = aliveOf((u) => u.spawnRoleTag === 'marksman_l6');
+        slots.push({
+          id: 'strike_marksman',
+          label: st.marksmanLabel ?? 'Tier-1 Marksman (M110)',
+          unitType: 'strike_trooper',
+          countPerCycle: 1,
+          alive: aliveMarksman,
+          maxAlive: st.maxMarksmanAlive ?? 2,
+          timer: Math.max(0, t.strikeMarksmanTimer ?? st.marksmanInterval ?? 20),
+          interval: st.marksmanInterval ?? 20,
+          status: !this.waveActive ? 'paused' : aliveMarksman >= (st.maxMarksmanAlive ?? 2) ? 'capped' : 'spawning',
+          accent: 'emerald',
+        });
+      }
       if (st.hasTruck) {
         const aliveTruck = aliveOf((u) => u.type === 'strike_turret_truck');
         slots.push({
@@ -17016,12 +18601,16 @@ export class VanguardEngine {
       ? false
       : (this.isSandbox ? this.sandboxAllowTier6 : this.profile.unlockedTier6.includes(t.type));
     const apexLimitReached = !isTier6 && this.hasApexOfType(t.type, t.id);
-    const maxTier = getMaxTowerLevel(t.type);
+    const maxTier = hasModBay(t.type)
+      ? Math.max(0, getModDef(t.type, t.activeModId ?? 'default').levels.length - 1)
+      : getMaxTowerLevel(t.type);
     const nextTier6 = !isTier6 && (t.topTier >= maxTier || t.bottomTier >= 5) ? t6Info : null;
     const isOnePath = isOnePathTower(t.type);
     const topLocked = isTier6 || (!isOnePath && t.bottomTier > 2 && t.topTier >= 2);
     const bottomLocked = isTier6 || isOnePath || (t.topTier > 2 && t.bottomTier >= 2);
-    const topList = this.getUpgradeList(t.type, 'top');
+    const topList = hasModBay(t.type)
+      ? getModDef(t.type, t.activeModId ?? 'default').upgrades
+      : this.getUpgradeList(t.type, 'top');
     const bottomList = this.getUpgradeList(t.type, 'bottom');
     const costMult = this.getTowerCostMult();
     const rawNextTop = !topLocked && t.topTier < maxTier ? topList[t.topTier] : null;
@@ -17759,9 +19348,12 @@ export class VanguardEngine {
     }
 
     if (t.type === 'cobalt_9') {
+      const modId = t.activeModId ?? 'default';
+      const modDef = getModDef('cobalt_9', modId);
+      const row = getModLevelRow('cobalt_9', modId, t.topTier);
       const st = getCobalt9Stats(t.topTier, t.bottomTier);
       const aura = this.getRadarAura(t.x, t.z, t.type);
-      const isRail = t.cobaltMode === 'railgun';
+      const isRail = modId === 'heavy_laser_sniper' || (modId === 'default' && t.cobaltMode === 'railgun');
       return {
         id: t.id,
         type: t.type,
@@ -17770,12 +19362,12 @@ export class VanguardEngine {
         bottomTier: t.bottomTier,
         totalInvested: t.totalInvested,
         sellValue: Math.floor(t.totalInvested * 0.5),
-        range: st.range * aura.rangeMult,
-        damage: isRail ? st.railgunDamage : st.minigunDamage,
-        fireRate: isRail ? st.railgunFireRate : st.minigunFireRate,
+        range: (modId === 'default' ? st.range : row.range) * aura.rangeMult,
+        damage: modId === 'default' ? (isRail ? st.railgunDamage : st.minigunDamage) : row.damage,
+        fireRate: modId === 'default' ? (isRail ? st.railgunFireRate : st.minigunFireRate) : Number((1 / row.cooldown).toFixed(2)),
         priority: t.priority,
-        hiddenDetection: st.hiddenDetection || aura.hidden,
-        flyingDetection: st.flyingDetection,
+        hiddenDetection: (modId === 'default' ? st.hiddenDetection : row.hidden) || aura.hidden,
+        flyingDetection: modId === 'default' ? st.flyingDetection : row.air,
         ammo: 0,
         maxAmmo: 0,
         reloading: false,
@@ -17790,20 +19382,65 @@ export class VanguardEngine {
         aliveRail: 0,
         maxRail: 0,
         aliveSpecial: 0,
-        cobaltMode: t.cobaltMode ?? 'minigun',
+        cobaltMode: modId === 'heavy_laser_sniper' ? 'railgun' : modId === 'rotary_minigun' ? 'minigun' : t.cobaltMode ?? 'minigun',
         submerged: this.isTowerSubmerged(t),
         kills: t.kills,
         damageDealt: t.damageDealt,
-        branchLabel: st.branchLabel,
+        branchLabel: modId === 'default' ? st.branchLabel : modDef.name,
+        activeModId: modId,
+        modLabel: modDef.shortLabel,
         topLocked,
         bottomLocked,
         nextTop,
         nextBottom: null,
-        isOnePath: true,
-        isTier6: false,
-        tier6Unlocked: false,
-        apexLimitReached: false,
-        nextTier6: null,
+        ...apexFields,
+      };
+    }
+
+    if (t.type === 'starbreaker') {
+      const modId = t.activeModId ?? 'default';
+      const modDef = getModDef('starbreaker', modId);
+      const row = getModLevelRow('starbreaker', modId, t.topTier);
+      const aura = this.getRadarAura(t.x, t.z, t.type);
+      return {
+        id: t.id,
+        type: t.type,
+        name: cfg.name,
+        topTier: t.topTier,
+        bottomTier: t.bottomTier,
+        totalInvested: t.totalInvested,
+        sellValue: Math.floor(t.totalInvested * 0.5),
+        range: row.range * aura.rangeMult,
+        damage: row.damage,
+        fireRate: Number((1 / row.cooldown).toFixed(2)),
+        priority: t.priority,
+        hiddenDetection: row.hidden || aura.hidden,
+        flyingDetection: row.air,
+        ammo: 0,
+        maxAmmo: 0,
+        reloading: false,
+        reloadProgress: 1,
+        unlimitedAmmo: true,
+        spawnTimer: 0,
+        spawnInterval: 0,
+        railTimer: 0,
+        shieldTimer: 0,
+        aliveSquad: 0,
+        maxSquad: 0,
+        aliveRail: 0,
+        maxRail: 0,
+        aliveSpecial: 0,
+        submerged: this.isTowerSubmerged(t),
+        kills: t.kills,
+        damageDealt: t.damageDealt,
+        branchLabel: modDef.name,
+        activeModId: modId,
+        modLabel: modDef.shortLabel,
+        topLocked,
+        bottomLocked,
+        nextTop,
+        nextBottom: null,
+        ...apexFields,
       };
     }
 
@@ -18635,6 +20272,14 @@ export class VanguardEngine {
           })()
         : undefined,
       isSubmerged: this.isSubmerged,
+      isStormSurge: this.isStormSurge,
+      floodWarning: this.floodWarningActive
+        ? {
+            active: true,
+            remaining: Number(this.floodWarningTimer.toFixed(1)),
+            duration: this.floodWarningDuration,
+          }
+        : undefined,
       detour: this.isDetour
         ? (() => {
             const t = this.detourCutsceneElapsed;
@@ -18642,20 +20287,25 @@ export class VanguardEngine {
               t < 2.8 ? 'crash' : t < 5.6 ? 'breach' : t < 8.4 ? 'swarm' : 'orders';
             const cutsceneTitle =
               beat === 'crash'
-                ? 'THE DETOUR · CRASH LANDING'
+                ? 'DETOUR · STRANDED WORLD'
                 : beat === 'breach'
                 ? 'HULL BREACH · CRITICAL'
                 : beat === 'swarm'
-                ? 'HOSTILES INBOUND · 3-WIDE'
-                : 'REPAIR THE SHIP HOME';
+                ? 'THREE CONVERGING PATHS'
+                : 'SCAVENGE, FIGHT & ESCAPE';
             const cutsceneBody =
               beat === 'crash'
-                ? 'Emergency thrusters failed over an uncharted volcanic world. Shipping vessel downed!'
+                ? 'Emergency thrusters failed over an uncharted alien world. Dropship downed!'
                 : beat === 'breach'
-                ? 'Ambient heat soaring. Oxygen leaking from cargo deck — life support reserves active.'
+                ? 'Switch [1] COMBAT RIFLE to shoot hostiles & grab Alien Scrap, [2] FIELD RADIO for towers.'
                 : beat === 'swarm'
-                ? 'Monsters detected advancing down the crash corridor three abreast!'
-                : 'Hold with your first 3 equipped towers. Maintain O₂/Thermals, repair hull to 100%, unlock MELTDOWN.';
+                ? 'Hostiles converge along 3 flat alien paths. Zero cliffs, zero water.'
+                : 'Repair hull to 100%, cripple the Winged Astral Sovereign wings on Wave 13, and board before the Mega-Beam!';
+            const shipPos = this.builtMap.detourShip?.position ?? new THREE.Vector3(26, 0, 0);
+            const inRamp = Math.hypot(
+              this.detourCommanderPos.x - (shipPos.x - 5.5),
+              this.detourCommanderPos.z - shipPos.z
+            ) <= 6.2;
             return {
               active: true,
               oxygen: Math.round(this.detourOxygen),
@@ -18674,7 +20324,24 @@ export class VanguardEngine {
               cutsceneBeat: beat,
               cutsceneTitle,
               cutsceneBody,
-              meltdownUnlocked: this.detourMeltdownUnlocked || this.profile.unlockedTowers.includes('meltdown'),
+              meltdownUnlocked: this.detourMeltdownUnlocked,
+              weaponMode: this.detourWeaponMode,
+              ammo: this.detourAmmo,
+              maxAmmo: this.detourMaxAmmo,
+              reloading: this.detourReloading,
+              scrapCollected: this.detourScrapCollected,
+              cannonReady: this.detourRepairStage >= this.detourMaxRepairStages && this.wave >= 13 && !this.detourMegaBeamActive,
+              cannonCooldown: Number(this.detourCannonCooldown.toFixed(1)),
+              cannonTarget: this.detourCannonTarget,
+              cannonHits: this.detourCannonHits,
+              leftWingPct: Math.round(this.detourLeftWingHp),
+              rightWingPct: Math.round(this.detourRightWingHp),
+              wingsCrippled: this.detourLeftWingHp <= 0 && this.detourRightWingHp <= 0,
+              megaBeamActive: this.detourMegaBeamActive,
+              megaBeamTimer: Number(this.detourMegaBeamTimer.toFixed(1)),
+              megaBeamDuration: this.detourMegaBeamDuration,
+              commanderInRamp: inRamp,
+              ending: this.detourEnding,
             };
           })()
         : undefined,
@@ -18714,7 +20381,7 @@ export class VanguardEngine {
         : this.activeChallenge
         ? [...this.activeChallenge.allowedTowers]
         : this.isSandbox
-        ? ['ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'droid_station', 'supply_line']
+        ? ['ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'droid_station', 'supply_line']
         : [...this.profile.unlockedTowers],
       wave: this.wave,
       maxWaves: waves.length,
@@ -18737,6 +20404,8 @@ export class VanguardEngine {
       musicTrack: this.audio.getActiveTrack(),
       musicVolume: this.audio.musicVolume,
       sfxVolume: this.audio.sfxVolume,
+      radioCommsEnabled: this.profile.radioCommsEnabled !== false,
+      commsEvent: this.latestCommsEvent,
       musicPreviewTrack: this.audio.getPreviewTrack(),
       musicLayer: this.getMusicLayer(),
       effectsQuality: this.effectsQuality,
@@ -18755,6 +20424,7 @@ export class VanguardEngine {
         jtac: this.towers.filter((t) => t.type === 'jtac').length,
         drone_operator: this.towers.filter((t) => t.type === 'drone_operator').length,
         cobalt_9: this.towers.filter((t) => t.type === 'cobalt_9').length,
+        starbreaker: this.towers.filter((t) => t.type === 'starbreaker').length,
         headhunter: this.towers.filter((t) => t.type === 'headhunter').length,
         leviathan: this.towers.filter((t) => t.type === 'leviathan').length,
         scrapyard: this.towers.filter((t) => t.type === 'scrapyard').length,
@@ -18773,7 +20443,22 @@ export class VanguardEngine {
         supply_line: this.towers.filter((t) => t.type === 'supply_line').length,
       },
       selectedBuild: this.selectedBuild,
-      selectedTower: sel ? this.buildTowerSnapshot(sel) : null,
+      selectedTower: sel ? (() => {
+        const snap = this.buildTowerSnapshot(sel);
+        const info = this.getTowerStanceInfo(sel);
+        return {
+          ...snap,
+          range: snap.range * info.rangeMult,
+          fireRate: snap.fireRate * info.fireRateMult,
+          damageType: info.damageType,
+          stance: info.stance,
+          canStance: info.canStance,
+          canProne: info.canProne,
+          stanceReady: info.stanceReady,
+          accuracy: info.accuracy,
+          onCliff: info.onCliff,
+        };
+      })() : null,
       totalKills: this.totalKills,
       elapsedTime: this.elapsedTime,
       waveNote: this.waveActive ? this.waveBanner : '',
@@ -18788,8 +20473,11 @@ export class VanguardEngine {
           name: bst.name,
           hp: Math.max(0, Math.round(boss.hp)),
           maxHp: boss.maxHp,
-          armor: bst.armor,
+          armor: bst.armor + resolveBossVariant(this.difficulty).armorAdd,
           isSiegeTitan: boss.type === 'pmc_warlord' || boss.type === 'elite_warlord' || boss.type === 'globex_overlord',
+          variantLabel: boss.bossVariantLabel,
+          variantColorHex: boss.bossVariantColorHex,
+          abilityNote: boss.bossAbilityNote,
         };
       })(),
       airstrike: {

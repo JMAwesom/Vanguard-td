@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3, Eye, Plane, Shield, X } from 'lucide-react';
+import { getModDef } from '../game/mods';
 import {
   AA_GUNNER_BOTTOM_UPGRADES,
   AA_GUNNER_TOP_UPGRADES,
@@ -202,6 +203,8 @@ function getUpgradeList(type: TowerType, path: 'top' | 'bottom'): UpgradeInfo[] 
       return path === 'top' ? DRONE_OPERATOR_TOP_UPGRADES : DRONE_OPERATOR_BOTTOM_UPGRADES;
     case 'cobalt_9':
       return path === 'top' ? COBALT_9_TOP_UPGRADES : COBALT_9_BOTTOM_UPGRADES;
+    case 'starbreaker':
+      return path === 'top' ? getModDef('starbreaker', 'default').upgrades : [];
     case 'headhunter':
       return path === 'top' ? HEADHUNTER_TOP_UPGRADES : HEADHUNTER_BOTTOM_UPGRADES;
     case 'leviathan':

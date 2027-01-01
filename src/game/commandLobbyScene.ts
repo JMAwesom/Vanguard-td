@@ -102,7 +102,7 @@ export interface CommandLobbyScene {
   syncProfileState: (opts: {
     accountLevel: number;
     equippedTowers: TowerType[];
-    activeBlueprint: 'cobalt_9' | 'headhunter' | 'vanguard_mech';
+    activeBlueprint: 'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker';
     blueprintProgress: number;
     createTowerPreview?: (type: TowerType) => THREE.Object3D | null;
   }) => void;

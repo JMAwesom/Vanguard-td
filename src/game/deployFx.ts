@@ -61,6 +61,7 @@ const STYLE_MAP: Record<TowerType, DeployStyle> = {
   scout: 'truck',
   droid_station: 'build',
   supply_line: 'plane_drop',
+  starbreaker: 'plane_drop',
 };
 
 export function getDeployStyle(type: TowerType): DeployStyle {
