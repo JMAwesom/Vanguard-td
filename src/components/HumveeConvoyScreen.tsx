@@ -21,10 +21,14 @@ import {
 import { HumveeConvoyScene } from '../game/convoyScene';
 import type { DifficultyId } from '../game/types';
 import { ConvoyTheaterMap } from './ConvoyTheaterMap';
+import { ConvoyChallengeList, ConvoyEventList, type ConvoyEventId } from './ConvoyMissionBoard';
+import { CHALLENGES, type PlayerProfile } from '../game/profile';
 
 interface HumveeConvoyScreenProps {
   initialDifficulty: DifficultyId;
   initialSandbox: boolean;
+  profile: PlayerProfile;
+  onDeployChallenge: (challengeId: string) => void;
   accountLevel: number;
   completedCampaignNodes: readonly string[];
   onSelectNodeDeploy: (node: CampaignMapNode, isSandbox: boolean) => void;
@@ -32,7 +36,7 @@ interface HumveeConvoyScreenProps {
   onEngineAudio: (level: number) => void;
   onSlapSfx: () => void;
   onUiClick: () => void;
-  onSelectEventDeploy?: (eventId: 'detour' | 'project_mire' | 'harbor' | 'storm_surge') => void;
+  onSelectEventDeploy: (eventId: ConvoyEventId) => void;
 }
 
 const ARRIVAL_STAGES = [
@@ -52,6 +56,8 @@ const WEATHER_LABELS: Record<CampaignMapNode['theme']['weather'], string> = {
 export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
   initialDifficulty,
   initialSandbox,
+  profile,
+  onDeployChallenge,
   accountLevel,
   completedCampaignNodes,
   onSelectNodeDeploy,
@@ -71,8 +77,12 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
   const [selectedKey, setSelectedKey] = useState<string>(`${initialDifficulty}:map1`);
   const [slapBubble, setSlapBubble] = useState(false);
   const [slapFlash, setSlapFlash] = useState(false);
-  const [fuelPct, setFuelPct] = useState(100);
+  const [tab, setTab] = useState<'sectors' | 'challenges' | 'events'>('sectors');
   const [idleSec, setIdleSec] = useState(0);
+  const fuelPct = Math.max(0, Math.round(100 - (idleSec * 100) / 45));
+  const idleRef = useRef(0);
+  const returnRef = useRef(onReturnToBase);
+  returnRef.current = onReturnToBase;
   const [arrivalStage, setArrivalStage] = useState<number | null>(null);
   const arrivalTimersRef = useRef<number[]>([]);
 
@@ -128,41 +138,32 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
     sceneRef.current?.setNightmareMode(isNightmareConvoy);
   }, [activeOp, sandboxMode, isPaperMap, selectedNode.theme.weather, isNightmareConvoy]);
 
-  // 45s fuel cycle: 100% -> 0%. 25s head-slap reminder, then 20s repeats.
+  // 45s fuel cycle: 100% -> 0%. Head-slap reminder at 25s, then every 20s.
+  // The clock stops while the player is reading Challenges or Events.
   useEffect(() => {
-    if (arrivalStage !== null) return;
-    let elapsed = 0;
-    let nextSlapAt = 25;
-    let outOfGasStarted = false;
+    if (arrivalStage !== null || tab !== 'sectors') return;
+    let sendHome = 0;
     const timer = window.setInterval(() => {
-      elapsed += 1;
+      const elapsed = ++idleRef.current;
       setIdleSec(elapsed);
-      setFuelPct((f) => {
-        const next = Math.max(0, f - 100 / 45);
-        if (next === 0) {
-          sceneRef.current?.triggerDriverSlap();
-        }
-        return next;
-      });
-
-      if (elapsed >= nextSlapAt) {
-        sceneRef.current?.triggerDriverSlap();
-        nextSlapAt = elapsed + 20;
-      }
-
-      if (elapsed >= 45 && !outOfGasStarted) {
-        outOfGasStarted = true;
+      if (elapsed >= 45) {
         window.clearInterval(timer);
+        sceneRef.current?.triggerDriverSlap();
         sceneRef.current?.triggerArrival();
         setSlapBubble(true);
-        window.setTimeout(() => {
+        sendHome = window.setTimeout(() => {
           setSlapBubble(false);
-          onReturnToBase();
+          returnRef.current();
         }, 4000);
+      } else if (elapsed >= 25 && (elapsed - 25) % 20 === 0) {
+        sceneRef.current?.triggerDriverSlap();
       }
     }, 1000);
-    return () => window.clearInterval(timer);
-  }, [arrivalStage, onReturnToBase]);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(sendHome);
+    };
+  }, [arrivalStage, tab]);
 
   const handleSelectOp = (diff: DifficultyId) => {
     if (arrivalStage !== null) return;
@@ -258,14 +259,14 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
 
       {/* Passenger Mounted Tactical Map Frame (Digital Tablet vs Physical Field Clipboard) */}
       <div
-        className={`fixed bottom-3 left-3 right-3 z-20 flex max-h-[64vh] flex-col overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.72)] backdrop-blur-[2px] md:bottom-5 md:left-auto md:right-5 md:top-16 md:w-[465px] md:max-h-none lg:w-[505px] ${
+        className={`fixed bottom-3 left-3 right-3 z-20 flex max-h-[64vh] flex-col overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.72)] backdrop-blur-[2px] md:bottom-5 md:left-auto md:right-5 md:top-16 md:w-[465px] md:max-h-none lg:w-[505px] short:bottom-1 short:left-auto short:right-1 short:top-12 short:w-[390px] short:max-h-none ${
           isPaperMap
             ? 'border-2 border-[#6e5c3e] bg-[#2a2319]/92'
             : 'border border-[#2f6069] bg-[#0a161a]/90'
         }`}
       >
         <div
-          className={`flex shrink-0 items-center justify-between border-b px-3.5 py-2 ${
+          className={`flex shrink-0 items-center justify-between border-b px-3.5 py-2 short:hidden ${
             isPaperMap
               ? 'border-[#5c4c34] bg-[#362c1e]/95'
               : 'border-[#254950] bg-[#0d1f24]/95'
@@ -283,30 +284,42 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
               {sandboxMode ? 'SANDBOX WARGAME' : `${op.codename} · ${op.title}`}
             </h2>
           </div>
-          {onSelectEventDeploy && (
-            <div className="flex shrink-0 gap-1">
-              {[
-                ['detour', 'Detour'],
-                ['project_mire', 'Mire'],
-                ['harbor', 'Leviathan'],
-                ['storm_surge', 'Storm Surge'],
-              ].map(([id, label]) => (
-                <button
-                  key={id}
-                  disabled={arrivalStage !== null}
-                  onClick={() => {
-                    onUiClick();
-                    onSelectEventDeploy(id as 'detour' | 'project_mire' | 'harbor' | 'storm_surge');
-                  }}
-                  className="inline-flex items-center border border-[#38bdf8]/50 bg-[#102833] px-1.5 py-1 font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-[#7dd3fc] hover:border-[#7dd3fc] cursor-pointer disabled:opacity-50"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
+        {/* Mission board tabs */}
+        <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-[#213e44] bg-[#081316] p-1.5">
+          {(
+            [
+              ['sectors', 'Operations'],
+              ['challenges', `Challenges ${profile.completedChallenges.length}/${CHALLENGES.length}`],
+              ['events', 'Events'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              disabled={arrivalStage !== null}
+              onClick={() => {
+                onUiClick();
+                setTab(id);
+              }}
+              className={`min-h-[34px] border font-stencil text-[11px] font-bold uppercase tracking-[0.1em] cursor-pointer ${
+                tab === id
+                  ? 'border-[#f0ad42] bg-[#302916] text-[#f5d590]'
+                  : 'border-[#2b4950] bg-[#0e1f24] text-[#9ec2c9] hover:border-[#48d1e8]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'challenges' && (
+          <ConvoyChallengeList profile={profile} disabled={arrivalStage !== null} onDeploy={onDeployChallenge} />
+        )}
+        {tab === 'events' && <ConvoyEventList disabled={arrivalStage !== null} onDeploy={onSelectEventDeploy} />}
+
+        {tab === 'sectors' && (
+        <div className="flex min-h-0 flex-1 flex-col short:block short:overflow-y-auto">
         {/* Difficulty Switcher Strip */}
         <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[#213e44] bg-[#0a181c] px-2.5 py-1.5">
           {CAMPAIGN_OPERATION_LIST.map((def) => {
@@ -364,7 +377,7 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
         />
 
         {/* Selected Sector Briefing & Deploy CTA */}
-        <div className="flex flex-1 flex-col justify-between gap-2.5 overflow-y-auto p-3.5">
+        <div className="flex flex-1 flex-col justify-between gap-2.5 overflow-y-auto p-3.5 short:contents">
           <div className="space-y-1.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -402,7 +415,7 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
             </div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 short:sticky short:bottom-0 short:z-10 short:bg-[#0a161a] short:p-1.5">
             {!opUnlocked && (
               <div className="border border-[#9e2a24]/70 bg-[#2a1412] px-2.5 py-1.5 text-center font-mono text-[10px] text-[#f0b4b0]">
                 LOCKED · Requires Level {sandboxMode ? SANDBOX_LEVEL_REQ : op.levelReq} (Current: Lv.{accountLevel})
@@ -433,6 +446,8 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
             </button>
           </div>
         </div>
+        </div>
+        )}
       </div>
 
       {/* Animated AO Arrival & Recon Drone Prep Sequence */}

@@ -1030,24 +1030,6 @@ export default function App() {
                 }
               );
             }}
-            onLaunchChallenge={(challengeId) => {
-              engineRef.current?.startChallenge(challengeId);
-              setShowCampaign(false);
-              setLobbyPanelOpen(false);
-            }}
-            onLaunchEvent={(eventId) => {
-              setShowCampaign(false);
-              setLobbyPanelOpen(false);
-              if (eventId === 'detour') {
-                setConvoyState({ difficulty: 'intermediate', isSandbox: false });
-              } else if (eventId === 'mire') {
-                launchEventWithTransition('PROJECT MIRE', () => engineRef.current?.startProjectMire());
-              } else if (eventId === 'harbor') {
-                launchEventWithTransition('HARBOR LEVIATHAN', () => engineRef.current?.startHarborLeviathan());
-              } else {
-                setConvoyState({ difficulty: 'elite', isSandbox: false });
-              }
-            }}
           />
 
           {modBayTower && (
@@ -7612,6 +7594,13 @@ export default function App() {
           onUiClick={() => engineRef.current?.playUiClick()}
           onEngineAudio={(lvl) => engineRef.current?.setConvoyEngine(lvl)}
           onSlapSfx={() => engineRef.current?.playHeadSlap()}
+          profile={profile}
+          onDeployChallenge={(challengeId) => {
+            engineRef.current?.playUiLatch();
+            setConvoyState(null);
+            engineRef.current?.setExternalRenderSuspended(false);
+            engineRef.current?.startChallenge(challengeId);
+          }}
           onSelectEventDeploy={(eventId) => {
             setConvoyState(null);
             engineRef.current?.setExternalRenderSuspended(false);
