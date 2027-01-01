@@ -43,7 +43,8 @@ export type TowerType =
   | 'scout'
   | 'droid_station'
   | 'supply_line'
-  | 'starbreaker';
+  | 'starbreaker'
+  | 'shotgunner';
 
 export type TargetPriority = 'first' | 'strongest' | 'closest';
 
@@ -416,6 +417,15 @@ export interface TowerSnapshot {
   onCliff?: boolean;
   activeModId?: string;
   modLabel?: string;
+  mechVariant?: 'default' | 'titan' | 'rail_mech';
+  mechAirlifting?: boolean;
+  mechShieldBashReady?: boolean;
+  mechShieldBashCooldown?: number;
+  mechPodLReady?: boolean;
+  mechPodLCooldown?: number;
+  mechPodRReady?: boolean;
+  mechPodRCooldown?: number;
+  mechLockingOn?: boolean;
 }
 
 export interface SpawnerSlotSnapshot {
@@ -523,6 +533,7 @@ export const ONE_PATH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
   'droid_station',
   'supply_line',
   'starbreaker',
+  'shotgunner',
 ]);
 
 /** Linear through level 2, then the player picks path A (topTier 3-5) or path B (bottomTier 3-5). */
@@ -542,7 +553,7 @@ export function isOnePathTower(type: TowerType): boolean {
 export function getMaxTowerLevel(type: TowerType): number {
   if (type === 'strike_team') return 9; // Base L1 + 9 upgrades (Lv.1/10 → Lv.10/10)
   if (type === 'barracks') return 8;
-  if (type === 'pmc_base') return 6; // Base L1 + 6 upgrades (Lv.1/7 → Lv.7/7)
+  if (type === 'pmc_base' || type === 'marksman') return 6;
   if (type === 'droid_station' || type === 'supply_line') return 4; // Base L1 + 4 upgrades (Lv.1/5 → Lv.5/5)
   return 5;
 }
@@ -604,6 +615,7 @@ export function getTowerMaxHp(type: TowerType, topTier: number, bottomTier: numb
     droid_station: 1150,
     supply_line: 680,
     starbreaker: 1350,
+    shotgunner: 540,
   };
   const tierSum = topTier + bottomTier;
   const armorBonus = type === 'supply_truck' && (tier6 || topTier >= 5) ? 1.55 : 1.0;
@@ -651,6 +663,7 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     droid_station: '',
     supply_line: '',
     starbreaker: '',
+    shotgunner: '',
   },
   airstrike: '',
 };
@@ -857,9 +870,9 @@ export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
   marksman: {
     name: 'Nuclear Payload Shot',
     cost: 85000,
-    summary: 'ONLY ACTIVE L6 · Fires 1 devastating Nuclear Payload round every 7 seconds (0.14/s ROF)',
+    summary: 'Integrated directly into Marksman Level 6 upgrade track.',
     challengeId: '',
-    enabled: true,
+    enabled: false,
   },
   vanguard_mech: {
     name: 'Level 6 Disabled',
@@ -893,6 +906,13 @@ export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
     name: 'Level 6 Disabled',
     cost: 99999,
     summary: 'Use the Armory // Mod Bay to equip Compact or Disruptor weapon conversions.',
+    challengeId: '',
+    enabled: false,
+  },
+  shotgunner: {
+    name: 'Level 6 Disabled',
+    cost: 99999,
+    summary: 'Use the Armory // Mod Bay to equip Buck-Breaker or Viper-Choke conversions.',
     challengeId: '',
     enabled: false,
   },
@@ -1039,6 +1059,11 @@ export interface GameSnapshot {
     hasRockets: boolean;
     docking: boolean;
     undocking: boolean;
+    variant?: 'default' | 'titan' | 'rail_mech';
+    shieldBashCooldown?: number;
+    podLCooldown?: number;
+    podRCooldown?: number;
+    lockingOn?: boolean;
   } | null;
   saviorCutscene?: {
     active: boolean;
@@ -1670,7 +1695,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'cliff',
     range: 26.0,
     footprint: 1.38,
-    summary: 'Linear + L6 Nuclear Payload ($85k) · Sniper → Laser → Nuclear',
+    summary: 'Linear 6-Level · Sniper → Laser → Nuclear Payload ($85k)',
     hotkey: 'X',
   },
   vanguard_mech: {
@@ -1726,6 +1751,17 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     range: 40.0,
     footprint: 1.48,
     summary: 'Prototype Forge (Lv.75) · Heavy orbital rail-cannon trooper · Mod Bay enabled',
+    hotkey: '',
+  },
+  shotgunner: {
+    type: 'shotgunner',
+    name: 'Shotgunner',
+    cost: 1500,
+    limit: 10,
+    placement: 'land',
+    range: 15.0,
+    footprint: 1.05,
+    summary: 'Close-Quarters Breacher · Heavy Bullet pellets pierce ranks · Burn at Max Lv · Mod Bay enabled',
     hotkey: '',
   },
 };
@@ -3517,6 +3553,7 @@ export const MARKSMAN_TOP_UPGRADES: UpgradeInfo[] = [
   { name: 'Laser Sniper', cost: 9800, summary: 'Swaps to Laser Sniper · Instant piercing cyan laser beams (pierce 4, 540 DMG)' },
   { name: 'Overcharged Laser', cost: 21000, summary: 'High-energy laser splash (3.2r) · 880 DMG, pierce 5, 37 Rng' },
   { name: 'Nuclear Sniper', cost: 42000, summary: 'Nuclear Bullets · 6.8r blast, 1,850 DMG, heavy Radiation DoT & 22% slow' },
+  { name: 'Nuclear Payload Shot', cost: 85000, summary: 'Fires 1 devastating Nuclear Payload round every 7s · 18,500 DMG, 9.5r blast, 420 Rad/s & 35% slow' },
 ];
 
 export const MARKSMAN_BOTTOM_UPGRADES: UpgradeInfo[] = [];
@@ -3540,7 +3577,7 @@ export interface MarksmanStats {
 }
 
 export function getMarksmanStats(topTier: number, _bottomTier = 0, tier6 = false): MarksmanStats {
-  if (tier6) {
+  if (tier6 || topTier >= 6) {
     return {
       damage: 18500,
       fireRate: 0.14, // 1 Nuclear Payload round every 7 seconds
@@ -5866,6 +5903,173 @@ export function getSupplyLineStats(topTier: number): SupplyLineStats {
     repairsStructures: tier >= 4,
     range: 12.5 + tier * 1.4,
     branchLabel: labels[tier],
+  };
+}
+
+// ---------- SHOTGUNNER (5-Level Linear Heavy Bullet Breacher · Mod Bay Enabled · Limit 10 · Base $1,500) ----------
+export const SHOTGUNNER_TOP_UPGRADES: UpgradeInfo[] = [
+  {
+    name: 'Wrist Sleight',
+    cost: 750,
+    summary: 'Polished bolt track and taped forend cut critical shell-cycling time.',
+    deltas: '+4 Dmg · -0.25s CD',
+  },
+  {
+    name: 'Bunker Buster',
+    cost: 1600,
+    summary: 'Heavy high-brass breaching shells punch cleanly through packed ranks.',
+    deltas: '+6 Dmg · +2 Pierce · +2.0 Rng',
+  },
+  {
+    name: 'Agile Hands & NVG',
+    cost: 3100,
+    summary: 'Flip-down NVG optic locks onto stealth runners pushing the wire.',
+    deltas: '+HIDDEN · -0.30s CD · +6 Dmg',
+    grantsHidden: true,
+  },
+  {
+    name: 'Choked Barrel & Flechette',
+    cost: 6400,
+    summary: 'Choked tactical barrel condenses flechette spread into a brutal wall.',
+    deltas: '6° Spread · +8 Dmg · +2.0 Rng',
+    grantsHidden: true,
+  },
+  {
+    name: "Dragon's Breath Incendiary Shells",
+    cost: 13500,
+    summary: "Dragon's Breath magnesium loads light the entire corridor ablaze.",
+    deltas: '+12 Dmg · +BURN DoT [15/s for 4s] · +2 Pellets',
+    grantsHidden: true,
+  },
+];
+export const SHOTGUNNER_BOTTOM_UPGRADES: UpgradeInfo[] = [];
+
+export interface ShotgunnerStats {
+  damage: number;
+  cooldown: number;
+  range: number;
+  pellets: number;
+  spreadDeg: number;
+  pierce: number;
+  burst: number;
+  accuracy: number;
+  hidden: boolean;
+  air: boolean;
+  burnDps: number;
+  burnDuration: number;
+  poisonDps: number;
+  poisonDuration: number;
+  branchLabel: string;
+}
+
+export function getShotgunnerStats(topTier: number, modId?: string | null): ShotgunnerStats {
+  const t = Math.min(5, Math.max(0, Math.floor(topTier)));
+  if (modId === 'buck_breaker') {
+    const damage = [6, 9, 13, 17, 23, 32][t];
+    const cooldown = [2.0, 1.8, 1.8, 1.55, 1.45, 1.35][t];
+    const range = [17, 17, 19, 19, 21, 21][t];
+    const pellets = [5, 5, 5, 5, 6, 7][t];
+    const spreadDeg = [8, 8, 8, 8, 7, 6][t];
+    const pierce = [8, 8, 10, 10, 12, 12][t];
+    const hidden = t >= 3;
+    const burnDps = t >= 5 ? 18 : 0;
+    const burnDuration = t >= 5 ? 4 : 0;
+    const labels = [
+      'Placed · Buck-Breaker',
+      'Lv.1 · Wrist Sleight',
+      'Lv.2 · Bunker Buster',
+      'Lv.3 · Agile Hands',
+      'Lv.4 · Twin-Mag Overdrive',
+      'Lv.5 · Hellfire Double-Tap',
+    ];
+    return {
+      damage,
+      cooldown,
+      range,
+      pellets,
+      spreadDeg,
+      pierce,
+      burst: 2,
+      accuracy: 86,
+      hidden,
+      air: false,
+      burnDps,
+      burnDuration,
+      poisonDps: 0,
+      poisonDuration: 0,
+      branchLabel: labels[t],
+    };
+  }
+  if (modId === 'viper_choke') {
+    const damage = [8, 11, 15, 20, 26, 36][t];
+    const cooldown = [1.65, 1.45, 1.45, 1.25, 1.15, 1.05][t];
+    const range = [20, 20, 22, 24, 25, 26][t];
+    const pellets = [5, 5, 5, 5, 6, 7][t];
+    const spreadDeg = [2, 2, 2, 1.5, 1.5, 1.0][t];
+    const pierce = [8, 8, 10, 10, 12, 14][t];
+    const hidden = t >= 3;
+    const poisonDps = [10, 10, 18, 22, 30, 45][t];
+    const poisonDuration = [5, 5, 6, 6, 7, 8][t];
+    const labels = [
+      'Placed · Viper-Choke',
+      'Lv.1 · Wrist Sleight',
+      'Lv.2 · Venom Pressurizer',
+      'Lv.3 · Long-Choke Rifling',
+      'Lv.4 · Bio-Muzzle Suppressor',
+      'Lv.5 · Apex Neurotoxin',
+    ];
+    return {
+      damage,
+      cooldown,
+      range,
+      pellets,
+      spreadDeg,
+      pierce,
+      burst: 1,
+      accuracy: 86,
+      hidden,
+      air: true,
+      burnDps: 0,
+      burnDuration: 0,
+      poisonDps,
+      poisonDuration,
+      branchLabel: labels[t],
+    };
+  }
+  // Default Shotgunner
+  const damage = [10, 14, 20, 26, 34, 46][t];
+  const cooldown = [2.15, 1.9, 1.9, 1.6, 1.6, 1.6][t];
+  const range = [15, 15, 17, 17, 19, 19][t];
+  const pellets = [5, 5, 5, 5, 5, 7][t];
+  const spreadDeg = [8, 8, 8, 8, 6, 6][t];
+  const pierce = [8, 8, 10, 10, 10, 10][t];
+  const hidden = t >= 3;
+  const burnDps = t >= 5 ? 15 : 0;
+  const burnDuration = t >= 5 ? 4 : 0;
+  const labels = [
+    'Placed · Shotgunner',
+    'Lv.1 · Wrist Sleight',
+    'Lv.2 · Bunker Buster',
+    'Lv.3 · Agile Hands & NVG',
+    'Lv.4 · Choked Barrel & Flechette',
+    "Lv.5 · Dragon's Breath",
+  ];
+  return {
+    damage,
+    cooldown,
+    range,
+    pellets,
+    spreadDeg,
+    pierce,
+    burst: 1,
+    accuracy: 86,
+    hidden,
+    air: false,
+    burnDps,
+    burnDuration,
+    poisonDps: 0,
+    poisonDuration: 0,
+    branchLabel: labels[t],
   };
 }
 

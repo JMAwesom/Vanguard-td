@@ -115,6 +115,9 @@ import {
   SCOUT_BOTTOM_UPGRADES,
   SCOUT_TOP_UPGRADES,
   getScoutStats,
+  SHOTGUNNER_BOTTOM_UPGRADES,
+  SHOTGUNNER_TOP_UPGRADES,
+  getShotgunnerStats,
   VANGUARD_MECH_BOTTOM_UPGRADES,
   VANGUARD_MECH_TOP_UPGRADES,
   getVanguardMechStats,
@@ -169,7 +172,7 @@ import {
   TacticalDamageType,
   TacticalStance,
 } from './combatRules';
-import { getModDef, getModLevelRow, hasModBay, type TowerModId } from './mods';
+import { getModDef, getModLevelRow, hasModBay, type ModBayTowerType, type TowerModId } from './mods';
 import { getSignatureBossForMap, resolveBossVariant } from './mapBosses';
 import { buildMap, BuiltMap } from './maps';
 import {
@@ -267,6 +270,7 @@ import {
   createFirstRespondersModel,
   createMarksmanModel,
   createScoutModel,
+  createShotgunnerModel,
   VanguardMechRig,
   createVanguardMechModel,
   StarbreakerRig,
@@ -435,10 +439,21 @@ interface TowerEntity {
   frSalvageEarned?: number;
   marksmanRig?: R6Rig;
   scoutRig?: R6Rig;
+  shotgunnerRig?: R6Rig;
+  shotgunBurstRemaining?: number;
+  shotgunBurstTimer?: number;
   aaSelfRepairsLeft?: number;
   engTruckRepairTimer?: number;
   vanguardMechRig?: VanguardMechRig;
   mechRocketCooldown?: number;
+  mechPodLCooldown?: number;
+  mechPodRCooldown?: number;
+  mechShieldBashCooldown?: number;
+  mechShieldBashAnim?: number;
+  mechKneelTimer?: number;
+  mechLockOnTimer?: number;
+  mechLockOnTargetIds?: number[];
+  mechLockOnAim?: { x: number; y: number; z: number };
   mechRailCooldown?: number;
   mechAltMuzzle?: boolean;
   barracksTimers?: Record<string, number>;
@@ -642,6 +657,11 @@ interface EnemyEntity {
   burnTickTimer: number;
   burnParticleTimer: number;
   burnOwnerId?: number;
+  poisonDps?: number;
+  poisonTimer?: number;
+  poisonTickTimer?: number;
+  poisonParticleTimer?: number;
+  poisonOwnerId?: number;
   empCooldown: number;
   revealedTimer: number;
   tagTimer: number;
@@ -777,6 +797,13 @@ interface ProjectileEntity {
   isEnemyShot: boolean;
   isRocket: boolean;
   isHoming?: boolean;
+  erraticPhase?: number;
+  erraticAmp?: number;
+  erraticFreq?: number;
+  erraticDirX?: number;
+  erraticDirZ?: number;
+  erraticDriftX?: number;
+  erraticDriftZ?: number;
   flyingBonusMult?: number;
   armorBonusMult?: number;
   trailTimer?: number;
@@ -923,6 +950,18 @@ function detectSoftwareGl(): boolean {
   } catch {
     return true;
   }
+}
+
+export interface OrbitalLaserTabletSnapshot {
+  mapName: string;
+  halfW: number;
+  halfD: number;
+  roadPoints: Array<{ x: number; z: number }>;
+  towers: Array<{ id: number; x: number; z: number; type: string; isSource: boolean }>;
+  enemies: Array<{ id: number; x: number; z: number; isBoss: boolean; flying: boolean; hpPct: number }>;
+  blastRadius: number;
+  ready: boolean;
+  cooldown: number;
 }
 
 export class VanguardEngine {
@@ -1154,6 +1193,34 @@ export class VanguardEngine {
   // First-person cockpit camera mouse look (independent of chassis heading)
   private mechPilotCamYaw = 0;
   private mechPilotCamPitch = 0;
+  private mechPilotEnemyMeshes: THREE.Object3D[] = [];
+  private readonly mechPilotTempVecA = new THREE.Vector3();
+  private readonly mechPilotTempVecB = new THREE.Vector3();
+  private readonly mechPilotRay = new THREE.Raycaster();
+  private mechAirlifts: Array<{
+    towerId: number;
+    x: number;
+    y: number;
+    z: number;
+    dirX: number;
+    dirZ: number;
+    elapsed: number;
+    plane: THREE.Group;
+    cableL: THREE.Mesh;
+    cableR: THREE.Mesh;
+    dustRing1: THREE.Mesh;
+    dustRing2: THREE.Mesh;
+    oldRoot: THREE.Group | null;
+    oldDisposed: boolean;
+    dropStarted: boolean;
+    touchdownFired: boolean;
+    cablesDetached: boolean;
+    newRoot: THREE.Group;
+  }> = [];
+  private mechAirliftCableGeo: THREE.CylinderGeometry | null = null;
+  private mechAirliftCableMat: THREE.MeshBasicMaterial | null = null;
+  private mechAirliftDustGeo: THREE.RingGeometry | null = null;
+  private mechAirliftDustMat: THREE.MeshBasicMaterial | null = null;
   private saviorCutsceneActive = false;
   private saviorCutsceneElapsed = 0;
   private readonly saviorCutsceneDuration = 11.8;
@@ -1677,6 +1744,31 @@ export class VanguardEngine {
     }
   }
 
+  private externalRenderSuspended = false;
+
+  public setExternalRenderSuspended(suspended: boolean) {
+    if (this.externalRenderSuspended === suspended) return;
+    this.externalRenderSuspended = suspended;
+    if (suspended) {
+      cancelAnimationFrame(this.frameId);
+      clearTimeout(this.frameId);
+      this.frameId = 0;
+      this.audio.setVtolHum(0);
+    } else if (!this.disposed) {
+      this.lastFrameMs = performance.now();
+      this.handleResize();
+      this.tick();
+    }
+  }
+
+  public setConvoyEngine(level: number) {
+    this.audio.setConvoyEngine(level);
+  }
+
+  public playHeadSlap() {
+    this.audio.playHeadSlap();
+  }
+
   private enterBackgroundLoop() {
     if (this.isBgMode) return;
     this.isBgMode = true;
@@ -2025,15 +2117,16 @@ export class VanguardEngine {
     this.ac130AimScreenY = THREE.MathUtils.clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
     if (this.mechPilotTowerId !== null && this.mechPilotState === 'active') {
       // Mouse look for first-person cockpit camera (when pointer locked)
-      if (document.pointerLockElement) {
+      const isLocked = !!document.pointerLockElement;
+      if (isLocked) {
         const dx = e.movementX * 0.004;
         const dy = e.movementY * 0.004;
         this.mechPilotCamYaw -= dx;
         this.mechPilotCamPitch = THREE.MathUtils.clamp(this.mechPilotCamPitch - dy, THREE.MathUtils.degToRad(-65), THREE.MathUtils.degToRad(55));
       }
       this.updateNdc(e);
-      this.raycaster.setFromCamera(this.ndc, this.camera);
-      this.raycaster.ray.intersectPlane(_groundPlane, this.mechPilotAim);
+      const t = this.towers.find((tw) => tw.id === this.mechPilotTowerId && tw.type === 'vanguard_mech');
+      if (t) this.computeMechPilotAimWorld(t, !isLocked);
       return;
     }
     if (this.ac130Active) {
@@ -2143,7 +2236,8 @@ export class VanguardEngine {
     this.raycaster.setFromCamera(this.ndc, this.camera);
 
     if (this.mechPilotTowerId !== null && this.mechPilotState === 'active') {
-      this.raycaster.ray.intersectPlane(_groundPlane, this.mechPilotAim);
+      const t = this.towers.find((tw) => tw.id === this.mechPilotTowerId && tw.type === 'vanguard_mech');
+      if (t) this.computeMechPilotAimWorld(t, !document.pointerLockElement);
       this.mechPilotFiring = true;
       return;
     }
@@ -2335,9 +2429,7 @@ export class VanguardEngine {
     if (this.profile.unlockedTowers.includes(type)) return true;
     const item = TOWER_SHOP_ITEMS.find((i) => i.type === type);
     if (!item || this.profile.credits < item.cost) return false;
-    if (item.requiredMasteredTowers && getMasteredTowerCount(this.profile) < item.requiredMasteredTowers) {
-      return false;
-    }
+    if (item.requiredLevel && getLevelFromXp(this.profile.xp).level < item.requiredLevel) return false;
     this.profile.credits -= item.cost;
     this.profile.unlockedTowers.push(type);
     this.audio.playUpgrade();
@@ -3820,31 +3912,113 @@ export class VanguardEngine {
     this.emitSnapshot(true);
   }
 
-  public triggerMeltdownOrbitalLaser(towerId: number) {
+  public getOrbitalLaserTabletSnapshot(towerId: number): OrbitalLaserTabletSnapshot | null {
+    const t = this.towers.find((tw) => tw.id === towerId);
+    if (!t || t.type !== 'meltdown') return null;
+    const def = this.builtMap.definition;
+    const halfW = Math.max(24, Math.abs(def.bounds.minX), Math.abs(def.bounds.maxX));
+    const halfD = Math.max(24, Math.abs(def.bounds.minZ), Math.abs(def.bounds.maxZ));
+    const roadPoints = this.builtMap.pathPoints.map((p) => ({ x: p.x, z: p.z }));
+    const towers = this.towers
+      .filter((tw) => tw.hp > 0)
+      .map((tw) => ({
+        id: tw.id,
+        x: tw.x,
+        z: tw.z,
+        type: tw.type,
+        isSource: tw.id === towerId,
+      }));
+    const enemies = this.enemies
+      .filter((e) => e.hp > 0)
+      .map((e) => ({
+        id: e.id,
+        x: e.x,
+        z: e.z,
+        isBoss: !!ENEMY_STATS[e.type].isBoss,
+        flying: !!e.flying,
+        hpPct: e.maxHp > 0 ? Math.max(0, Math.min(1, e.hp / e.maxHp)) : 0,
+      }));
+    const cooldown = Math.max(0, t.orbitalLaserCooldown ?? 0);
+    return {
+      mapName: def.name ?? this.mapId,
+      halfW,
+      halfD,
+      roadPoints,
+      towers,
+      enemies,
+      blastRadius: 11.5,
+      ready: t.hp > 0 && cooldown <= 0,
+      cooldown,
+    };
+  }
+
+  public triggerMeltdownOrbitalLaser(towerId: number, targetPos?: { x: number; z: number }) {
     const t = this.towers.find((tw) => tw.id === towerId);
     if (!t || t.type !== 'meltdown' || t.hp <= 0) return;
     if ((t.orbitalLaserCooldown ?? 0) > 0) return;
     const isM3 = this.isSandbox || getMasteryTier(this.profile, 'meltdown') >= 3;
-    const target = this.enemies
-      .filter((e) => e.hp > 0)
-      .sort((a, b) => (ENEMY_STATS[b.type].isBoss ? 1 : 0) - (ENEMY_STATS[a.type].isBoss ? 1 : 0) || b.maxHp - a.maxHp)[0];
-    if (!target) return;
+
+    let sx: number;
+    let sz: number;
+    if (targetPos && Number.isFinite(targetPos.x) && Number.isFinite(targetPos.z)) {
+      sx = targetPos.x;
+      sz = targetPos.z;
+    } else {
+      const target = this.enemies
+        .filter((e) => e.hp > 0)
+        .sort((a, b) => (ENEMY_STATS[b.type].isBoss ? 1 : 0) - (ENEMY_STATS[a.type].isBoss ? 1 : 0) || b.maxHp - a.maxHp)[0];
+      if (target) {
+        sx = target.x;
+        sz = target.z;
+      } else {
+        const mid = this.builtMap.pathPoints[Math.floor(this.builtMap.pathPoints.length * 0.5)];
+        sx = mid ? mid.x : t.x;
+        sz = mid ? mid.z : t.z;
+      }
+    }
 
     t.orbitalLaserCooldown = isM3 ? 22 : 38;
-    const est = ENEMY_STATS[target.type];
-    const orbDmg = est.isBoss ? Math.round(target.maxHp * 0.75) : Math.max(target.hp + 100, target.maxHp);
-    this.spawnBeam(target.x, 34, target.z, target.x, target.y, target.z, 0xf97316, 0.72);
-    this.spawnBeam(target.x, 34, target.z, target.x, target.y, target.z, 0xfef08a, 0.34);
-    this.spawnEmpWave(target.x, 0.4, target.z, 8.5, 0xf97316, true);
-    this.spawnBurstParticles(target.x, target.y + 1.5, target.z, 0xfbbf24, 34, 11);
-    this.camShake = Math.max(this.camShake, 0.95);
+    const innerRadius = 4.8;
+    const outerRadius = 11.5;
+
+    // Dramatic orbital column + core flash + shockwave rings + explosion SFX
+    this.spawnBeam(sx, 48, sz, sx, 0.2, sz, 0xf97316, 1.35);
+    this.spawnBeam(sx, 48, sz, sx, 0.2, sz, 0xfef08a, 0.58);
+    this.spawnBeam(sx, 48, sz, sx, 0.2, sz, 0xffffff, 0.26);
+    this.spawnEmpWave(sx, 0.45, sz, outerRadius, 0xf97316, true);
+    this.spawnEmpWave(sx, 0.6, sz, innerRadius, 0xfef08a, false);
+    this.spawnBurstParticles(sx, 1.4, sz, 0xfbbf24, 42, 13.5);
+    this.spawnBurstParticles(sx, 2.2, sz, 0xf97316, 26, 9.5);
+    this.camShake = Math.max(this.camShake, 1.1);
     this.audio.playExplosion();
-    this.damageEnemy(target, orbDmg, t.id, '#fef08a', false, 'rail', true);
+
+    let hits = 0;
+    let bossHit = false;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const dist = Math.hypot(e.x - sx, e.z - sz);
+      if (dist > outerRadius) continue;
+      const est = ENEMY_STATS[e.type];
+      const direct = dist <= innerRadius;
+      const orbDmg = est.isBoss
+        ? Math.round(e.maxHp * (direct ? 0.75 : 0.35))
+        : direct
+        ? Math.max(e.hp + 250, e.maxHp)
+        : Math.max(Math.round(e.maxHp * 0.65), 1400);
+      this.damageEnemy(e, orbDmg, t.id, '#fef08a', false, 'rail', true, 'nuclear');
+      hits += 1;
+      if (est.isBoss) bossHit = true;
+    }
+
     this.addFloatingText(
-      target.x,
-      target.y + 6.2,
-      target.z,
-      est.isBoss ? 'ORBITAL LASER · 75% BOSS HP!' : 'ORBITAL LASER · ANNIHILATED!',
+      sx,
+      6.4,
+      sz,
+      bossHit
+        ? 'ORBITAL LASER · 75% BOSS HP!'
+        : hits > 0
+        ? `ORBITAL STRIKE · ${hits} HIT${hits > 1 ? 'S' : ''}!`
+        : 'ORBITAL STRIKE · SECTOR CLEAR',
       '#fef08a',
       1.35
     );
@@ -4710,18 +4884,18 @@ export class VanguardEngine {
     }
   }
 
-  // ── Armory // Mod Bay (Starbreaker + Cobalt-9 + Vanguard Mech) ───────────────────────────
+  // ── Armory // Mod Bay (Starbreaker + Cobalt-9 + Vanguard Mech + Shotgunner) ──────────────
 
-  public getEquippedMod(towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech'): TowerModId {
+  public getEquippedMod(towerType: ModBayTowerType): TowerModId {
     return (this.profile.equippedMods?.[towerType] as TowerModId | undefined) ?? 'default';
   }
 
-  public isModUnlocked(towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId): boolean {
+  public isModUnlocked(towerType: ModBayTowerType, modId: TowerModId): boolean {
     if (modId === 'default') return true;
     return !!(this.profile.unlockedMods?.[towerType] ?? []).includes(modId);
   }
 
-  public unlockTowerMod(towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId): boolean {
+  public unlockTowerMod(towerType: ModBayTowerType, modId: TowerModId): boolean {
     if (modId === 'default') return true;
     const def = getModDef(towerType, modId);
     if (this.isModUnlocked(towerType, modId)) return true;
@@ -4730,18 +4904,22 @@ export class VanguardEngine {
       ? (this.profile.starbreakerKills ?? 0)
       : towerType === 'cobalt_9'
       ? (this.profile.cobalt9Kills ?? 0)
+      : towerType === 'shotgunner'
+      ? (this.profile.shotgunnerKills ?? 0)
       : (this.profile.vanguardMechKills ?? 0);
     const wins = towerType === 'starbreaker'
       ? (this.profile.starbreakerWins ?? 0)
       : towerType === 'cobalt_9'
       ? (this.profile.cobalt9Wins ?? 0)
+      : towerType === 'shotgunner'
+      ? (this.profile.shotgunnerWins ?? 0)
       : (this.profile.vanguardMechWins ?? 0);
     if (lvl < def.unlock.accountLevel || kills < def.unlock.kills || wins < def.unlock.wins || this.profile.credits < def.unlock.credits) {
       return false;
     }
     this.profile.credits -= def.unlock.credits;
     if (!this.profile.unlockedMods) {
-      this.profile.unlockedMods = { starbreaker: ['default'], cobalt_9: ['default'], vanguard_mech: ['default'] };
+      this.profile.unlockedMods = { starbreaker: ['default'], cobalt_9: ['default'], vanguard_mech: ['default'], shotgunner: ['default'] };
     }
     const list = this.profile.unlockedMods[towerType] ?? ['default'];
     if (!list.includes(modId)) list.push(modId);
@@ -4751,10 +4929,10 @@ export class VanguardEngine {
     return true;
   }
 
-  public equipTowerMod(towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId): boolean {
+  public equipTowerMod(towerType: ModBayTowerType, modId: TowerModId): boolean {
     if (!this.isModUnlocked(towerType, modId)) return false;
     if (!this.profile.equippedMods) {
-      this.profile.equippedMods = { starbreaker: 'default', cobalt_9: 'default', vanguard_mech: 'default' };
+      this.profile.equippedMods = { starbreaker: 'default', cobalt_9: 'default', vanguard_mech: 'default', shotgunner: 'default' };
     }
     this.profile.equippedMods[towerType] = modId;
     this.persistProfile();
@@ -5410,6 +5588,7 @@ export class VanguardEngine {
     this.voidCaveBreachActive = false;
     this.voidCaveBreachCleared = false;
     this.cleanupMechPilotDrone();
+    this.cleanupAllMechAirlifts();
     this.mechPilotTowerId = null;
     this.mechPilotState = 'idle';
     this.mechPilotFiring = false;
@@ -5914,13 +6093,14 @@ export class VanguardEngine {
     }
     if (gated && path === 'top' && t.bottomTier > 0) return 0;
     if (path === 'top') {
-      const effMax = hasModBay(t.type)
-        ? Math.max(0, getModDef(t.type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', t.activeModId ?? 'default').levels.length - 1)
+      const useModTrack = hasModBay(t.type) && !(t.type === 'vanguard_mech' && (!t.activeModId || t.activeModId === 'default'));
+      const effMax = useModTrack
+        ? Math.max(0, getModDef(t.type as ModBayTowerType, t.activeModId ?? 'default').levels.length - 1)
         : getMaxTowerLevel(t.type);
       if (t.topTier >= effMax) return 0;
       if (!isOnePathTower(t.type) && t.bottomTier > 2 && t.topTier >= 2) return 0;
-      const list = hasModBay(t.type)
-        ? getModDef(t.type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', t.activeModId ?? 'default').upgrades
+      const list = useModTrack
+        ? getModDef(t.type as ModBayTowerType, t.activeModId ?? 'default').upgrades
         : this.getUpgradeList(t.type, 'top');
       const info = list[t.topTier];
       if (!info) return 0;
@@ -5972,7 +6152,9 @@ export class VanguardEngine {
     this.applyTowerVisualUpgrade(t);
     this.spawnUpgradedUnitsImmediately(t);
 
-    this.deployFx.startBuilderConstruction(this.scene, t.x, t.y, t.z, 1.5, this.effectsQuality);
+    if (!(t.type === 'vanguard_mech' && this.effectsQuality === 'high')) {
+      this.deployFx.startBuilderConstruction(this.scene, t.x, t.y, t.z, 1.5, this.effectsQuality);
+    }
     this.updateSelectedRing();
     this.audio.playUpgrade();
     this.spawnBurstParticles(t.x, t.y + 2.2, t.z, 0xfbbf24, stepsBought > 1 ? 22 : 14, 5.2);
@@ -6381,9 +6563,17 @@ export class VanguardEngine {
     }
   }
 
+  public isMechAirlifting(towerId: number): boolean {
+    return this.mechAirlifts.some((a) => a.towerId === towerId);
+  }
+
   public upgradeTower(towerId: number, path: 'top' | 'bottom') {
     const t = this.towers.find((x) => x.id === towerId);
     if (!t) return;
+    if (t.type === 'vanguard_mech' && this.isMechAirlifting(t.id)) {
+      this.addFloatingText(t.x, t.y + 3.6, t.z, 'AIRLIFT IN PROGRESS', '#fbbf24', 1.05);
+      return;
+    }
     const spent = this.tryBuyUpgradeStep(t, path);
     if (spent <= 0) return;
     this.finalizeTowerUpgrade(t, 1, path, spent);
@@ -6392,6 +6582,11 @@ export class VanguardEngine {
   public autoMaxUpgradeTower(towerId: number, primaryPath: 'top' | 'bottom') {
     const t = this.towers.find((x) => x.id === towerId);
     if (!t) return;
+    if (t.type === 'vanguard_mech') {
+      // Single-upgrade restriction per airlift cycle
+      this.upgradeTower(towerId, primaryPath);
+      return;
+    }
     const oppositePath: 'top' | 'bottom' = primaryPath === 'top' ? 'bottom' : 'top';
     let steps = 0;
     let totalSpent = 0;
@@ -6429,6 +6624,10 @@ export class VanguardEngine {
   public upgradeTowerTier6(towerId: number) {
     const t = this.towers.find((x) => x.id === towerId);
     if (!t || t.tier6) return;
+    if (t.type === 'vanguard_mech' && this.isMechAirlifting(t.id)) {
+      this.addFloatingText(t.x, t.y + 3.6, t.z, 'AIRLIFT IN PROGRESS', '#fbbf24', 1.05);
+      return;
+    }
     if (t.topTier < getMaxTowerLevel(t.type) && t.bottomTier < 5) return;
     if (this.hasApexOfType(t.type, t.id)) return;
     const info = TIER6_UPGRADES[t.type];
@@ -6570,6 +6769,7 @@ export class VanguardEngine {
     // Clean up any Sentries & Repair Drone owned by this Engineer, or Drones owned by Drone Operator
     this.removeEngineerAssets(towerId);
     this.removeOperatorDrones(towerId);
+    this.cleanupMechAirliftForTower(towerId, true);
     if (this.mechPilotTowerId === towerId) {
       this.cleanupMechPilotDrone();
       this.mechPilotTowerId = null;
@@ -6624,6 +6824,9 @@ export class VanguardEngine {
     if (type === 'first_responders') return path === 'top' ? FIRST_RESPONDERS_TOP_UPGRADES : FIRST_RESPONDERS_BOTTOM_UPGRADES;
     if (type === 'marksman') return path === 'top' ? MARKSMAN_TOP_UPGRADES : MARKSMAN_BOTTOM_UPGRADES;
     if (type === 'scout') return path === 'top' ? SCOUT_TOP_UPGRADES : SCOUT_BOTTOM_UPGRADES;
+    if (type === 'shotgunner') {
+      return path === 'top' ? getModDef('shotgunner', this.getEquippedMod('shotgunner')).upgrades : SHOTGUNNER_BOTTOM_UPGRADES;
+    }
     if (type === 'vanguard_mech') return path === 'top' ? VANGUARD_MECH_TOP_UPGRADES : VANGUARD_MECH_BOTTOM_UPGRADES;
     if (type === 'supply_truck') return path === 'top' ? SUPPLY_TRUCK_TOP_UPGRADES : SUPPLY_TRUCK_BOTTOM_UPGRADES;
     if (type === 'gunboat') return path === 'top' ? GUNBOAT_TOP_UPGRADES : GUNBOAT_BOTTOM_UPGRADES;
@@ -6685,6 +6888,8 @@ export class VanguardEngine {
         ? createMarksmanModel(0).rootPivot
         : type === 'scout'
         ? createScoutModel(0).rootPivot
+        : type === 'shotgunner'
+        ? createShotgunnerModel(0, this.getEquippedMod('shotgunner')).rootPivot
         : type === 'vanguard_mech'
         ? createVanguardMechModel(0, false).rootPivot
         : type === 'supply_truck'
@@ -6854,7 +7059,7 @@ export class VanguardEngine {
     const check = this.getPlacementCheck(type, x, z);
     if (!check.ok) return;
     const cfg = TOWER_CONFIGS[type];
-    const basePlaceCost = hasModBay(type) ? getModDef(type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', this.getEquippedMod(type)).placeCost : cfg.cost;
+    const basePlaceCost = hasModBay(type) ? getModDef(type as ModBayTowerType, this.getEquippedMod(type)).placeCost : cfg.cost;
     const placeCost = Math.round(basePlaceCost * this.getTowerCostMult());
     this.cash -= placeCost;
 
@@ -6992,11 +7197,23 @@ export class VanguardEngine {
       const rig = createScoutModel(0);
       group.add(rig.rootPivot);
       entity.scoutRig = rig;
+    } else if (type === 'shotgunner') {
+      const rig = createShotgunnerModel(0, entity.activeModId ?? 'default');
+      group.add(rig.rootPivot);
+      entity.shotgunnerRig = rig;
+      entity.shotgunBurstRemaining = 0;
+      entity.shotgunBurstTimer = 0;
     } else if (type === 'vanguard_mech') {
       const rig = createVanguardMechModel(0, false, entity.activeModId ?? 'default');
       group.add(rig.rootPivot);
       entity.vanguardMechRig = rig;
       entity.mechRocketCooldown = 1.5;
+      entity.mechPodLCooldown = 0;
+      entity.mechPodRCooldown = 0;
+      entity.mechShieldBashCooldown = 0;
+      entity.mechShieldBashAnim = 0;
+      entity.mechKneelTimer = 0;
+      entity.mechLockOnTimer = 0;
       entity.mechRailCooldown = 2.0;
       entity.mechAltMuzzle = false;
     } else if (type === 'engineer') {
@@ -7569,19 +7786,41 @@ export class VanguardEngine {
       const st = getScoutStats(t.topTier);
       t.ammo = Math.min(t.ammo || st.maxAmmo, st.maxAmmo);
       t.reloading = false;
-    } else if (t.type === 'vanguard_mech') {
-      if (t.vanguardMechRig) {
-        t.group.remove(t.vanguardMechRig.rootPivot);
-        disposeObject3D(t.vanguardMechRig.rootPivot);
+    } else if (t.type === 'shotgunner') {
+      if (t.shotgunnerRig) {
+        t.group.remove(t.shotgunnerRig.rootPivot);
+        disposeObject3D(t.shotgunnerRig.rootPivot);
       }
-      const rig = createVanguardMechModel(vTop, !!t.tier6, t.activeModId ?? 'default');
+      const rig = createShotgunnerModel(vTop, t.activeModId ?? 'default');
       rig.torsoPivot.rotation.y = t.angleY;
+      t.group.add(rig.rootPivot);
+      t.shotgunnerRig = rig;
+      t.reloading = false;
+    } else if (t.type === 'vanguard_mech') {
+      // Preserve live world coordinates, chassis heading, and torso yaw during upgrades
+      const prevTorsoYaw = t.vanguardMechRig?.torsoPivot.rotation.y ?? t.angleY;
+      const prevRoot = t.vanguardMechRig?.rootPivot ?? null;
+      t.group.position.set(t.x, t.y, t.z);
+      t.hitProxy.position.set(0, 1.6, 0);
+
+      const rig = createVanguardMechModel(vTop, !!t.tier6, t.activeModId ?? 'default');
+      rig.torsoPivot.rotation.y = prevTorsoYaw;
       t.group.add(rig.rootPivot);
       t.vanguardMechRig = rig;
       const st = getVanguardMechStats(t.topTier, !!t.tier6);
       t.ammo = Math.min(t.ammo || st.maxAmmo, st.maxAmmo);
       if (t.ammo <= 0) t.ammo = st.maxAmmo;
       t.reloading = false;
+
+      if (prevRoot) {
+        t.group.remove(prevRoot);
+        if (this.effectsQuality === 'high' && this.mechPilotTowerId !== t.id) {
+          this.startMechAirliftUpgrade(t, prevRoot, rig.rootPivot);
+        } else {
+          disposeObject3D(prevRoot);
+          this.spawnBurstParticles(t.x, t.y + 1.8, t.z, 0xfbbf24, 12, 4.5);
+        }
+      }
     } else if (t.type === 'supply_truck') {
       if (t.supplyTruckRig) {
         t.group.remove(t.supplyTruckRig.rootPivot);
@@ -7757,6 +7996,8 @@ export class VanguardEngine {
         ? getMarksmanStats(t.topTier, 0, !!t.tier6).range
         : t.type === 'scout'
         ? getScoutStats(t.topTier).range
+        : t.type === 'shotgunner'
+        ? getShotgunnerStats(t.topTier, t.activeModId).range
         : t.type === 'vanguard_mech'
         ? getVanguardMechStats(t.topTier, !!t.tier6).range
         : t.type === 'supply_truck'
@@ -8517,6 +8758,8 @@ export class VanguardEngine {
             this.profile.cobalt9Kills = (this.profile.cobalt9Kills ?? 0) + 1;
           } else if (owner.type === 'vanguard_mech') {
             this.profile.vanguardMechKills = (this.profile.vanguardMechKills ?? 0) + 1;
+          } else if (owner.type === 'shotgunner') {
+            this.profile.shotgunnerKills = (this.profile.shotgunnerKills ?? 0) + 1;
           }
         }
         if (owner.type === 'headhunter') {
@@ -8824,6 +9067,7 @@ export class VanguardEngine {
     isEnemyShot: boolean;
     isRocket: boolean;
     isHoming?: boolean;
+    erratic?: boolean;
     flyingBonusMult?: number;
     armorBonusMult?: number;
     burnDps?: number;
@@ -8845,6 +9089,13 @@ export class VanguardEngine {
     const dy = opts.ty - opts.y;
     const dz = opts.tz - opts.z;
     const len = Math.max(0.01, Math.hypot(dx, dy, dz));
+    const useErratic = opts.isRocket && !opts.isHoming && opts.erratic !== false;
+    const hLen = Math.max(0.01, Math.hypot(dx, dz));
+    const perpX = -dz / hLen;
+    const perpZ = dx / hLen;
+    const scatterMag = useErratic ? (Math.random() - 0.5) * 4.4 : 0;
+    const aimTx = opts.tx + perpX * scatterMag;
+    const aimTz = opts.tz + perpZ * scatterMag;
     this.projectiles.push({
       mesh,
       x: opts.x,
@@ -8854,18 +9105,25 @@ export class VanguardEngine {
       vy: (dy / len) * opts.speed,
       vz: (dz / len) * opts.speed,
       speed: opts.speed,
-      targetEnemyId: opts.targetEnemyId,
+      targetEnemyId: opts.isHoming ? opts.targetEnemyId : useErratic ? null : opts.targetEnemyId,
       targetUnitId: opts.targetUnitId,
       targetTowerId: opts.targetTowerId ?? null,
-      targetX: opts.tx,
+      targetX: aimTx,
       targetY: opts.ty,
-      targetZ: opts.tz,
+      targetZ: aimTz,
       damage: opts.damage,
       splashRadius: opts.splashRadius,
       ownerTowerId: opts.ownerTowerId,
       isEnemyShot: opts.isEnemyShot,
       isRocket: opts.isRocket,
       isHoming: opts.isHoming,
+      erraticPhase: useErratic ? Math.random() * Math.PI * 2 : undefined,
+      erraticAmp: useErratic ? 3.6 + Math.random() * 4.2 : undefined,
+      erraticFreq: useErratic ? 9.5 + Math.random() * 7.5 : undefined,
+      erraticDirX: useErratic ? perpX : undefined,
+      erraticDirZ: useErratic ? perpZ : undefined,
+      erraticDriftX: useErratic ? (Math.random() - 0.5) * 2.2 : undefined,
+      erraticDriftZ: useErratic ? (Math.random() - 0.5) * 2.2 : undefined,
       flyingBonusMult: opts.flyingBonusMult,
       armorBonusMult: opts.armorBonusMult,
       trailTimer: 0,
@@ -8875,7 +9133,7 @@ export class VanguardEngine {
       revealDuration: opts.revealDuration,
       tagBonus: opts.tagBonus,
       life: 0,
-      maxLife: Math.min(opts.isHoming ? 3.2 : 2.2, len / opts.speed + (opts.isHoming ? 1.0 : 0.5)),
+      maxLife: Math.min(opts.isHoming ? 3.8 : 2.6, len / opts.speed + (opts.isHoming ? 1.4 : 0.7)),
     });
   }
 
@@ -9050,6 +9308,7 @@ export class VanguardEngine {
   private stepSimulation(rawDt: number, skipVisuals: boolean) {
     // Arrival effects run even while paused so a new tower never sits half-built.
     this.deployFx.update(rawDt);
+    this.updateMechAirlifts(rawDt);
     if (this.saviorCutsceneActive) {
       this.updateSaviorCutscene(rawDt);
       this.updateBeamsAndParticles(rawDt);
@@ -9160,7 +9419,7 @@ export class VanguardEngine {
   }
 
   private tick(fromBg = false, forceCatchUp = false) {
-    if (this.disposed) return;
+    if (this.disposed || this.externalRenderSuspended) return;
     const now = performance.now();
     const isHidden = document.hidden;
     const elapsedSec = Math.max(0.001, (now - this.lastFrameMs) / 1000);
@@ -9603,10 +9862,12 @@ export class VanguardEngine {
       const usedStarbreaker = this.towers.some((t) => t.type === 'starbreaker') || this.profile.equippedTowers.includes('starbreaker');
       const usedCobalt9 = this.towers.some((t) => t.type === 'cobalt_9') || this.profile.equippedTowers.includes('cobalt_9');
       const usedVanguard = this.towers.some((t) => t.type === 'vanguard_mech') || this.profile.equippedTowers.includes('vanguard_mech');
+      const usedShotgunner = this.towers.some((t) => t.type === 'shotgunner') || this.profile.equippedTowers.includes('shotgunner');
       if (usedStarbreaker) this.profile.starbreakerWins = (this.profile.starbreakerWins ?? 0) + 1;
       if (usedCobalt9) this.profile.cobalt9Wins = (this.profile.cobalt9Wins ?? 0) + 1;
       if (usedVanguard) this.profile.vanguardMechWins = (this.profile.vanguardMechWins ?? 0) + 1;
-      if (usedStarbreaker || usedCobalt9 || usedVanguard) this.persistProfile();
+      if (usedShotgunner) this.profile.shotgunnerWins = (this.profile.shotgunnerWins ?? 0) + 1;
+      if (usedStarbreaker || usedCobalt9 || usedVanguard || usedShotgunner) this.persistProfile();
     }
     this.handleCampaignVictory();
     this.camShake = 0.9;
@@ -10036,6 +10297,8 @@ export class VanguardEngine {
         this.updateMarksmanTower(t, t.marksmanRig, dt);
       } else if (t.type === 'scout' && t.scoutRig) {
         this.updateScoutTower(t, t.scoutRig, dt);
+      } else if (t.type === 'shotgunner' && t.shotgunnerRig) {
+        this.updateShotgunnerTower(t, t.shotgunnerRig, dt);
       } else if (t.type === 'vanguard_mech' && t.vanguardMechRig) {
         this.updateVanguardMechTower(t, t.vanguardMechRig, dt);
       } else if (t.type === 'supply_truck' && t.supplyTruckRig) {
@@ -10075,7 +10338,7 @@ export class VanguardEngine {
   /** Every humanoid rig a tower owns (vehicle and turret rigs are filtered out inside the stance layer). */
   private stanceRigsOf(t: TowerEntity): R6Rig[] {
     const rigs = [
-      this.towerRigOf(t), t.scoutRig, t.cobaltRig, t.assassinApprenticeRig,
+      this.towerRigOf(t), t.scoutRig, t.shotgunnerRig, t.cobaltRig, t.assassinApprenticeRig,
       t.aaRig && !t.aaRig.turretPivot ? t.aaRig.operatorRig : undefined,
     ] as (R6Rig | undefined)[];
     return rigs.filter((r): r is R6Rig => !!r);
@@ -10167,6 +10430,7 @@ export class VanguardEngine {
         t.headhunterRig ??
         t.marksmanRig ??
         t.scoutRig ??
+        t.shotgunnerRig ??
         t.leviathanRig;
       if (rig && HERO_IK_TOWERS.has(t.type)) {
         applyTowerMotion(t, undefined, this.simTime, dt, this.effectsQuality === 'low', true);
@@ -10514,7 +10778,8 @@ export class VanguardEngine {
   private updateJtacTower(t: TowerEntity, rig: R6Rig, dt: number) {
     const st = getJTACStats(t.topTier, t.bottomTier, !!t.tier6);
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
 
     // Manual Tactical Tablet control only (AC-130 & VTOL) — no automatic random airstrikes.
@@ -10557,7 +10822,7 @@ export class VanguardEngine {
 
     t.noTargetTimer = 0;
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * dt));
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * stanceInfo.turnSpeedMult * dt));
     rig.rootPivot.rotation.y = 0;
     rig.torsoPivot.rotation.y = t.angleY;
 
@@ -10581,7 +10846,7 @@ export class VanguardEngine {
 
     t.cooldown -= dt;
     if (t.cooldown <= 0) {
-      t.cooldown = 1 / st.fireRate;
+      t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
       t.ammo = Math.max(0, t.ammo - 1);
       t.recoil = 0.68;
       t.flashTimer = 0.055;
@@ -10682,7 +10947,8 @@ export class VanguardEngine {
   private updateDroneOperatorTower(t: TowerEntity, rig: R6Rig, dt: number) {
     const st = getDroneOperatorStats(t.topTier, t.bottomTier, !!t.tier6);
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
 
     const myDrones = this.operatorDrones.filter((d) => d.ownerId === t.id);
@@ -10713,7 +10979,7 @@ export class VanguardEngine {
     const desiredYaw = activeTarget
       ? Math.atan2(activeTarget.x - t.x, activeTarget.z - t.z)
       : Math.atan2(nearestRoad.x - t.x, nearestRoad.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-8 * dt));
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-8 * stanceInfo.turnSpeedMult * dt));
     rig.rootPivot.rotation.y = 0;
     rig.torsoPivot.rotation.y = t.angleY;
 
@@ -10985,7 +11251,8 @@ export class VanguardEngine {
   private updateHeadhunterTower(t: TowerEntity, rig: HeadhunterRig, dt: number) {
     const st = getHeadhunterStats(t.topTier, 0);
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
     const stacks = Math.min(t.trophyStacks ?? 0, st.maxTrophyStacks);
     const stackMult = 1 + stacks * st.stackDamageBonus;
@@ -11054,7 +11321,7 @@ export class VanguardEngine {
 
     const desiredAngle = Math.atan2(target.x - t.x, target.z - t.z);
     const angleDiff = Math.atan2(Math.sin(desiredAngle - t.angleY), Math.cos(desiredAngle - t.angleY));
-    t.angleY += angleDiff * Math.min(1, dt * 14);
+    t.angleY += angleDiff * Math.min(1, dt * 14 * stanceInfo.turnSpeedMult);
     if ((t.slashAnimTimer ?? 0) <= 0) {
       rig.torsoPivot.rotation.y = t.angleY;
     }
@@ -11062,7 +11329,7 @@ export class VanguardEngine {
     if (t.cooldown > 0) return;
 
     const isHhM3 = getMasteryTier(this.profile, 'headhunter') >= 3;
-    t.cooldown = 1 / Math.max(0.2, st.fireRate * (isHhM3 ? 1.3 : 1.0));
+    t.cooldown = 1 / Math.max(0.2, st.fireRate * stanceInfo.fireRateMult * (isHhM3 ? 1.3 : 1.0));
     t.slashAnimTimer = swingDur;
     t.slashSwingDir = -(t.slashSwingDir ?? 1);
     const swingCount = (t.headhunterCritCount ?? 0) + 1;
@@ -11573,7 +11840,8 @@ export class VanguardEngine {
   private updateArbalistTower(t: TowerEntity, rig: ArbalistRig, dt: number) {
     const st = getArbalistStats(t.topTier, 0);
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
 
     if (t.reloading) {
@@ -11599,7 +11867,7 @@ export class VanguardEngine {
     if (!target) return;
 
     const desiredAngle = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredAngle, Math.min(1, dt * 11));
+    t.angleY = lerpAngle(t.angleY, desiredAngle, Math.min(1, dt * 11 * stanceInfo.turnSpeedMult));
     rig.upperBody.rotation.y = t.angleY;
 
     if (t.cooldown > 0) return;
@@ -11631,7 +11899,7 @@ export class VanguardEngine {
       t.reloading = true;
       t.reloadTimer = st.reloadTime;
     } else {
-      t.cooldown = 1 / st.fireRate;
+      t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
     }
   }
 
@@ -11813,7 +12081,8 @@ export class VanguardEngine {
   private updateSonicSoldierTower(t: TowerEntity, rig: SonicSoldierRig, dt: number) {
     const st = getSonicSoldierStats(t.topTier, 0);
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
 
     const curCharge = t.sonicOverchargeCount ?? 0;
@@ -11843,12 +12112,12 @@ export class VanguardEngine {
     if (!target) return;
 
     const desiredAngle = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredAngle, Math.min(1, dt * 11));
+    t.angleY = lerpAngle(t.angleY, desiredAngle, Math.min(1, dt * 11 * stanceInfo.turnSpeedMult));
     rig.upperBody.rotation.y = t.angleY;
 
     if (t.cooldown > 0) return;
     const isSonicM3 = getMasteryTier(this.profile, 'sonic_soldier') >= 3;
-    t.cooldown = 1 / (st.fireRate * (isSonicM3 ? 1.25 : 1.0));
+    t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult * (isSonicM3 ? 1.25 : 1.0));
     t.flashTimer = 0.12;
     t.ammo = Math.max(0, t.ammo - 1);
 
@@ -11928,7 +12197,8 @@ export class VanguardEngine {
   private updateMeltdownTower(t: TowerEntity, rig: MeltdownRig, dt: number) {
     const st = getMeltdownStats(t.topTier, 0);
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
 
     t.cooldown = Math.max(0, t.cooldown - dt);
@@ -11954,13 +12224,13 @@ export class VanguardEngine {
     if (!target) return;
 
     const desiredAngle = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredAngle, Math.min(1, dt * 7.5));
+    t.angleY = lerpAngle(t.angleY, desiredAngle, Math.min(1, dt * 7.5 * stanceInfo.turnSpeedMult));
     rig.upperBody.rotation.y = t.angleY;
 
     if (t.cooldown > 0) return;
     t.ammo = 0; // 1-round heavy cluster mortar tube -> reload after each shot
     t.reloading = true;
-    t.reloadTimer = st.reloadTime;
+    t.reloadTimer = st.reloadTime / Math.max(0.5, stanceInfo.fireRateMult);
     t.cooldown = 0.25;
     t.flashTimer = 0.14;
 
@@ -12244,7 +12514,8 @@ export class VanguardEngine {
 
     const st = getCobalt9Stats(t.topTier, t.bottomTier);
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
 
     this.pulseMuzzleFlash(rig.muzzleFlash, t.flashTimer, 0.06, t.cobaltMode === 'railgun' ? 1.25 : 0.72);
@@ -12274,7 +12545,7 @@ export class VanguardEngine {
 
     t.noTargetTimer = 0;
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-15 * dt));
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-15 * stanceInfo.turnSpeedMult * dt));
     rig.rootPivot.rotation.y = 0;
     rig.torsoPivot.rotation.y = t.angleY;
 
@@ -12394,7 +12665,7 @@ export class VanguardEngine {
     if (t.cooldown <= 0) {
       rig.muzzlePoint.getWorldPosition(_vecA);
       if (desiredMode === 'railgun') {
-        t.cooldown = 1 / st.railgunFireRate;
+        t.cooldown = 1 / (st.railgunFireRate * stanceInfo.fireRateMult);
         t.recoil = 1.0;
         t.flashTimer = 0.08;
         this.audio.playCobaltRailgun();
@@ -12439,7 +12710,7 @@ export class VanguardEngine {
           }
         }
       } else {
-        t.cooldown = 1 / st.minigunFireRate;
+        t.cooldown = 1 / (st.minigunFireRate * stanceInfo.fireRateMult);
         t.recoil = 0.48;
         t.flashTimer = 0.045;
         this.audio.playGunshot(false);
@@ -12869,7 +13140,8 @@ export class VanguardEngine {
     const st = getAssassinStats(t.topTier, t.bottomTier, !!t.tier6);
     const hasM3 = getMasteryTier(this.profile, 'assassin') >= 3;
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden || hasM3;
 
     // Ensure Apprentice rig exists when Mastery III is active
@@ -12987,7 +13259,7 @@ export class VanguardEngine {
 
     t.noTargetTimer = 0;
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * dt));
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * stanceInfo.turnSpeedMult * dt));
     if (isSniper) {
       rig.rootPivot.rotation.y = t.angleY;
       rig.torsoPivot.rotation.y = 0;
@@ -13030,7 +13302,7 @@ export class VanguardEngine {
 
     t.cooldown -= dt;
     if (t.cooldown <= 0) {
-      t.cooldown = 1 / st.fireRate;
+      t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
       t.ammo = Math.max(0, t.ammo - 1);
       t.recoil = isSniper ? 1.18 : 0.72;
       t.flashTimer = isSniper ? 0.075 : 0.055;
@@ -13112,7 +13384,8 @@ export class VanguardEngine {
   private updateGunslingerTower(t: TowerEntity, rig: GunslingerRig, dt: number) {
     const st = getGunslingerStats(t.topTier, t.bottomTier, !!t.tier6, t.gunslingerWeapon);
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effectiveRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effectiveRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effectiveHidden = st.hiddenDetection || aura.hidden;
 
     t.leftFlashTimer = Math.max(0, t.leftFlashTimer - dt);
@@ -13283,7 +13556,7 @@ export class VanguardEngine {
     if (rig.handRevolver) rig.handRevolver.visible = true;
 
     const targetYaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, targetYaw, 1 - Math.exp(-15 * dt));
+    t.angleY = lerpAngle(t.angleY, targetYaw, 1 - Math.exp(-15 * stanceInfo.turnSpeedMult * dt));
     rig.torsoPivot.rotation.y = t.angleY;
 
     const aimAlpha = tAlpha(t.aimState, dt);
@@ -13309,7 +13582,7 @@ export class VanguardEngine {
     t.cooldown -= dt;
     if (t.cooldown > 0) return;
 
-    t.cooldown = 1 / st.fireRate;
+    t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
     t.ammo -= 1;
 
     if (st.weaponMode === 'shotgun') {
@@ -13483,7 +13756,8 @@ export class VanguardEngine {
       this.addFloatingText(t.x, t.y + 3.6, t.z, `SELF-REPAIR (${t.aaSelfRepairsLeft} left)`, '#38bdf8', 1.0);
     }
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effectiveRange = st.range * aura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effectiveRange = st.range * aura.rangeMult * stanceInfo.rangeMult;
     const effectiveHidden = st.hiddenDetection || aura.hidden;
 
     this.pulseMuzzleFlash(rig.muzzleFlash, t.flashTimer, 0.08, 1.25);
@@ -13569,7 +13843,7 @@ export class VanguardEngine {
     }
 
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * dt));
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * stanceInfo.turnSpeedMult * dt));
     const pitchUp = target.flying ? -0.34 : 0; // visibly elevate toward airborne targets
 
     if (rig.turretPivot && rig.weaponPivot) {
@@ -13679,7 +13953,7 @@ export class VanguardEngine {
     // Base Flak Launcher & Bottom Path Radar Flak / Twin Vulcan
     t.cooldown -= dt;
     if (t.cooldown <= 0) {
-      t.cooldown = 1 / st.fireRate;
+      t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
       t.ammo -= 1;
       t.recoil = 0.65;
       t.flashTimer = 0.055;
@@ -14376,10 +14650,11 @@ export class VanguardEngine {
     }
 
     const engAura = this.getRadarAura(t.x, t.z, t.type);
+    const stanceInfo = this.getTowerStanceInfo(t);
     const target = this.findTarget(
       t.x,
       t.z,
-      st.range * engAura.rangeMult,
+      st.range * engAura.rangeMult * stanceInfo.rangeMult,
       t.priority,
       st.hiddenDetection || engAura.hidden,
       st.flyingDetection
@@ -14425,7 +14700,7 @@ export class VanguardEngine {
     }
 
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * dt));
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * stanceInfo.turnSpeedMult * dt));
     rig.torsoPivot.rotation.y = t.angleY;
 
     const aimAlpha = t.aimState === 'aiming' ? 1 - Math.exp(-8.5 * dt) : 1 - Math.exp(-20 * dt);
@@ -14443,7 +14718,7 @@ export class VanguardEngine {
 
     t.cooldown -= dt;
     if (t.cooldown <= 0) {
-      t.cooldown = 1 / st.fireRate;
+      t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
       t.ammo -= 1;
       t.recoil = st.isSmg ? 0.85 : 1.0;
       t.flashTimer = 0.055;
@@ -14772,7 +15047,8 @@ export class VanguardEngine {
 
     const capAura = this.getMarksmanCaptainAura(t);
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * rangeMult * aura.rangeMult * capAura.rangeMult;
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * rangeMult * aura.rangeMult * capAura.rangeMult * stanceInfo.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
     const target = this.findTarget(t.x, t.z, effRange, t.priority, effHidden, st.flyingDetection);
     if (!target) {
@@ -14809,7 +15085,7 @@ export class VanguardEngine {
     }
 
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * dt));
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-14 * stanceInfo.turnSpeedMult * dt));
     rig.rootPivot.rotation.y = t.angleY;
 
     // Raise smoothly from low-ready during aim-up, then track sharp recoil kick & recovery
@@ -14823,7 +15099,7 @@ export class VanguardEngine {
     t.cooldown -= dt;
     if (t.cooldown > 0) return;
 
-    t.cooldown = 1 / st.fireRate;
+    t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
     t.ammo -= 1;
     t.recoil = st.weaponMode === 'nuclear' ? 1.55 : st.weaponMode === 'laser' ? 0.85 : 1.15;
     t.flashTimer = st.weaponMode === 'nuclear' ? 0.14 : 0.09;
@@ -14986,11 +15262,12 @@ export class VanguardEngine {
     }
 
     const snAura = this.getRadarAura(t.x, t.z, t.type);
+    const stanceInfo = this.getTowerStanceInfo(t);
     const effHidden = st.hiddenDetection || snAura.hidden || abilityActive;
     const target = this.findTarget(
       t.x,
       t.z,
-      st.range * snAura.rangeMult,
+      st.range * snAura.rangeMult * stanceInfo.rangeMult,
       t.priority,
       effHidden,
       st.flyingDetection
@@ -15044,7 +15321,7 @@ export class VanguardEngine {
 
     // Rotate the entire sniper horizontally around Y-axis to track target
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-15 * dt));
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-15 * stanceInfo.turnSpeedMult * dt));
     rig.rootPivot.rotation.y = t.angleY;
 
     // Smoothly raise rifle barrel from low-ready over 0.5s aim-up time
@@ -15066,7 +15343,7 @@ export class VanguardEngine {
 
     t.cooldown -= dt;
     if (t.cooldown <= 0) {
-      t.cooldown = 1 / st.fireRate;
+      t.cooldown = 1 / (st.fireRate * stanceInfo.fireRateMult);
       t.ammo -= 1;
       t.recoil = st.isAutoSniper ? 0.65 : 1.25;
       t.flashTimer = st.isAutoSniper ? 0.05 : 0.09;
@@ -15267,6 +15544,172 @@ export class VanguardEngine {
       if (t.ammo <= 0) {
         t.reloading = true;
         t.reloadTimer = st.reloadTime;
+      }
+    }
+  }
+
+  private fireShotgunnerBlast(
+    t: TowerEntity,
+    rig: R6Rig,
+    target: EnemyEntity,
+    st: ReturnType<typeof getShotgunnerStats>,
+    range: number,
+    canHidden: boolean
+  ) {
+    rig.muzzlePoint.getWorldPosition(_vecA);
+    const originX = _vecA.x;
+    const originY = _vecA.y;
+    const originZ = _vecA.z;
+    const baseYaw = Math.atan2(target.x - originX, target.z - originZ);
+    const halfSpreadRad = THREE.MathUtils.degToRad(st.spreadDeg * 0.5);
+    const isViper = t.activeModId === 'viper_choke';
+    const isDragon = st.burnDps > 0;
+    const tracerHex = isViper ? 0x84cc16 : isDragon ? 0xf97316 : 0xf59e0b;
+    const dmgColor = isViper ? '#a3e635' : isDragon ? '#fb923c' : '#fcd34d';
+
+    t.recoil = 1.0;
+    t.flashTimer = 0.08;
+    this.audio.playGunshot(true);
+
+    // Build candidate list once per blast (avoiding allocations per pellet)
+    const candidates: EnemyEntity[] = [];
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      if (e.hidden && !canHidden && e.revealedTimer <= 0) continue;
+      if (e.flying && !st.air) continue;
+      const dx = e.x - originX;
+      const dz = e.z - originZ;
+      if (dx * dx + dz * dz <= (range + 1.5) * (range + 1.5)) {
+        candidates.push(e);
+      }
+    }
+
+    const pelletCount = Math.max(1, st.pellets);
+    const maxPierce = Math.max(1, st.pierce);
+    const hitCorridor = 0.95;
+
+    for (let p = 0; p < pelletCount; p++) {
+      // Fan pellets evenly across the spread cone with slight micro-jitter
+      const frac = pelletCount > 1 ? p / (pelletCount - 1) - 0.5 : 0;
+      const jitter = (Math.random() - 0.5) * halfSpreadRad * 0.28;
+      const yaw = baseYaw + frac * 2 * halfSpreadRad + jitter;
+      const dirX = Math.sin(yaw);
+      const dirZ = Math.cos(yaw);
+      const endX = originX + dirX * range;
+      const endZ = originZ + dirZ * range;
+      const endY = Math.max(0.5, target.y + (target.flying ? 0 : 1.05));
+
+      this.spawnBeam(originX, originY, originZ, endX, endY, endZ, tracerHex, 0.11);
+
+      // Sort intersecting enemies by forward distance along pellet ray
+      const hitList: { e: EnemyEntity; dist: number }[] = [];
+      for (const e of candidates) {
+        if (e.hp <= 0) continue;
+        const rx = e.x - originX;
+        const rz = e.z - originZ;
+        const proj = rx * dirX + rz * dirZ;
+        if (proj < -0.5 || proj > range + 0.8) continue;
+        const perp = Math.abs(rx * -dirZ + rz * dirX);
+        if (perp <= (e.hitRadius || 0.7) + hitCorridor) {
+          hitList.push({ e, dist: proj });
+        }
+      }
+      hitList.sort((a, b) => a.dist - b.dist);
+
+      let hits = 0;
+      for (const h of hitList) {
+        if (hits >= maxPierce) break;
+        const e = h.e;
+        if (e.hp <= 0) continue;
+        this.damageEnemy(e, st.damage, t.id, dmgColor, false, 'bullet', false, 'heavy_bullet');
+        if (e.hp > 0) {
+          if (st.burnDps > 0 && st.burnDuration > 0) {
+            e.burnDps = Math.max(e.burnDps, st.burnDps);
+            e.burnTimer = Math.max(e.burnTimer, st.burnDuration);
+            e.burnOwnerId = t.id;
+          }
+          if (st.poisonDps > 0 && st.poisonDuration > 0) {
+            e.poisonDps = Math.max(e.poisonDps ?? 0, st.poisonDps);
+            e.poisonTimer = Math.max(e.poisonTimer ?? 0, st.poisonDuration);
+            e.poisonOwnerId = t.id;
+          }
+        }
+        hits++;
+      }
+    }
+  }
+
+  private updateShotgunnerTower(t: TowerEntity, rig: R6Rig, dt: number) {
+    const st = getShotgunnerStats(t.topTier, t.activeModId);
+    this.pulseMuzzleFlash(rig.muzzleFlash, t.flashTimer, 0.08, 1.35);
+    const a = 1 - Math.exp(-10 * dt);
+    const lerpRot = (obj: THREE.Object3D, tx: number, ty: number, tz: number, alpha = a) => {
+      obj.rotation.x = THREE.MathUtils.lerp(obj.rotation.x, tx, alpha);
+      obj.rotation.y = THREE.MathUtils.lerp(obj.rotation.y, ty, alpha);
+      obj.rotation.z = THREE.MathUtils.lerp(obj.rotation.z, tz, alpha);
+    };
+
+    const rAura = this.getRadarAura(t.x, t.z, t.type);
+    const stanceRangeInfo = this.getTowerStanceInfo(t);
+    const effRange = st.range * rAura.rangeMult * stanceRangeInfo.rangeMult;
+    const canHidden = st.hidden || rAura.hidden;
+    const target = this.findTarget(t.x, t.z, effRange, t.priority, canHidden, st.air);
+
+    // Handle queued burst shots (Buck-Breaker 2-round rapid burst)
+    if ((t.shotgunBurstRemaining ?? 0) > 0) {
+      t.shotgunBurstTimer = (t.shotgunBurstTimer ?? 0) - dt;
+      if (t.shotgunBurstTimer <= 0) {
+        t.shotgunBurstRemaining = (t.shotgunBurstRemaining ?? 1) - 1;
+        t.shotgunBurstTimer = 0.16;
+        if (target) {
+          this.fireShotgunnerBlast(t, rig, target, st, effRange, canHidden);
+        }
+      }
+    }
+
+    if (!target) {
+      if (t.aimState !== 'idle') {
+        t.noTargetTimer += dt;
+        if (t.noTargetTimer >= 1.0) {
+          t.aimState = 'idle';
+          t.aimTimer = 0;
+        }
+      }
+      lerpRot(rig.rightArmPivot, t.aimState === 'idle' ? -Math.PI / 2 + 0.62 : -Math.PI / 2 + 0.18 + t.recoil * 0.24, 0, -0.18);
+      lerpRot(rig.leftArmPivot, t.aimState === 'idle' ? -Math.PI / 2 + 0.72 : -Math.PI / 2 + 0.28 + t.recoil * 0.22, 0, 0.42);
+      lerpRot(rig.weaponPivot, Math.PI / 2 - 0.18 - t.recoil * 0.28, 0, 0.18);
+      return;
+    }
+
+    t.noTargetTimer = 0;
+    if (t.aimState === 'idle') {
+      t.aimState = 'aiming';
+      t.aimTimer = 0.35;
+    } else if (t.aimState === 'aiming') {
+      t.aimTimer -= dt;
+      if (t.aimTimer <= 0) {
+        t.aimState = 'ready';
+        t.aimTimer = 0;
+      }
+    }
+
+    const stanceInfo = this.getTowerStanceInfo(t);
+    const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
+    t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-15 * stanceInfo.turnSpeedMult * dt));
+    rig.torsoPivot.rotation.y = t.angleY;
+    const aimAlpha = t.aimState === 'aiming' ? 1 - Math.exp(-9 * dt) : 1 - Math.exp(-20 * dt);
+    lerpRot(rig.rightArmPivot, -Math.PI / 2 + 0.18 + t.recoil * 0.28, 0, -0.18, aimAlpha);
+    lerpRot(rig.leftArmPivot, -Math.PI / 2 + 0.28 + t.recoil * 0.24, 0, 0.42, aimAlpha);
+    lerpRot(rig.weaponPivot, Math.PI / 2 - 0.18 - t.recoil * 0.32, 0, 0.18, aimAlpha);
+    if (t.aimState !== 'ready') return;
+
+    t.cooldown -= dt;
+    if (t.cooldown <= 0 && (t.shotgunBurstRemaining ?? 0) <= 0) {
+      t.cooldown = st.cooldown / Math.max(0.25, stanceInfo.fireRateMult);
+      this.fireShotgunnerBlast(t, rig, target, st, effRange, canHidden);
+      if (st.burst > 1) {
+        t.shotgunBurstRemaining = st.burst - 1;
+        t.shotgunBurstTimer = 0.16;
       }
     }
   }
@@ -15661,9 +16104,9 @@ export class VanguardEngine {
     // First-person cockpit camera: y +2.6 above ground, slightly forward of torso
     this.mechPilotCamLook.set(t.x, t.y + 2.6, t.z + 0.3);
     this.mechPilotCamPos.set(t.x, t.y + 2.6, t.z + 0.3);
-    this.mechPilotCamYaw = t.angleY;
+    this.mechPilotCamYaw = t.angleY + Math.PI;
     this.mechPilotCamPitch = 0;
-    this.mechPilotAim.set(t.x + Math.sin(t.angleY) * 12, 0, t.z + Math.cos(t.angleY) * 12);
+    this.mechPilotAim.set(t.x + Math.sin(t.angleY) * 28, t.y + 1.2, t.z + Math.cos(t.angleY) * 28);
     this.createMechPilotDrone(t.x, t.y + 11.5, t.z);
     this.audio.playPlace();
     this.emitSnapshot(true);
@@ -15685,37 +16128,442 @@ export class VanguardEngine {
     this.emitSnapshot(true);
   }
 
-  public fireMechRocketSalvo() {
-    if (this.mechPilotTowerId === null || this.mechPilotState !== 'active') return;
-    const t = this.towers.find((tw) => tw.id === this.mechPilotTowerId && tw.type === 'vanguard_mech');
-    if (!t || !t.vanguardMechRig) return;
+  public fireMechShieldBash(towerId: number) {
+    const t = this.towers.find((tw) => tw.id === towerId && tw.type === 'vanguard_mech');
+    if (!t || !t.vanguardMechRig || this.isMechAirlifting(t.id)) return;
+    if ((t.mechShieldBashCooldown ?? 0) > 0) return;
+    const yaw = t.vanguardMechRig.torsoPivot.rotation.y;
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    t.mechShieldBashCooldown = 6.0;
+    t.mechShieldBashAnim = 0.58;
+    const impactX = t.x + fwdX * 2.5;
+    const impactZ = t.z + fwdZ * 2.5;
+    this.audio.playShieldBash();
+    this.spawnEmpWave(impactX, t.y + 0.35, impactZ, 6.8, 0xfbbf24, true);
+    this.spawnBurstParticles(impactX, t.y + 1.15, impactZ, 0xfde047, 18, 6.2);
+    this.camShake = Math.max(this.camShake, 0.38);
+
+    let hitCount = 0;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const dx = e.x - t.x;
+      const dz = e.z - t.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 6.8) continue;
+      // Forward hemisphere or point-blank contact
+      const dot = dist > 0.01 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+      if (dot > -0.1 || dist < 3.0) {
+        this.damageEnemy(e, 500, t.id, '#fbbf24', false, 'bullet', true, 'blast');
+        e.stunTimer = Math.max(e.stunTimer, 2.2);
+        hitCount++;
+      }
+    }
+    this.addFloatingText(
+      impactX,
+      t.y + 3.2,
+      impactZ,
+      hitCount > 0 ? `SHIELD BASH! (${hitCount} STUNNED)` : 'SHIELD BASH!',
+      '#fbbf24',
+      1.15
+    );
+    this.emitSnapshot(true);
+  }
+
+  public fireTitanPodSalvo(towerId: number, pod: 'left' | 'right' | 'auto' = 'auto') {
+    const t = this.towers.find((tw) => tw.id === towerId && tw.type === 'vanguard_mech');
+    if (!t || !t.vanguardMechRig || this.isMechAirlifting(t.id)) return;
+    if ((t.activeModId ?? 'default') !== 'titan') return;
+    const readyL = (t.mechPodLCooldown ?? 0) <= 0;
+    const readyR = (t.mechPodRCooldown ?? 0) <= 0;
+    const chosen: 'left' | 'right' | null =
+      pod === 'left' ? (readyL ? 'left' : null)
+      : pod === 'right' ? (readyR ? 'right' : null)
+      : readyL ? 'left' : readyR ? 'right' : null;
+    if (!chosen) return;
+
     const st = getVanguardMechStats(t.topTier, !!t.tier6);
-    if (!st.hasRockets || (t.mechRocketCooldown ?? 0) > 0) return;
     const dmgMult = 1 + getMasteryDamageBonusPct(this.profile, 'vanguard_mech') / 100;
-    t.mechRocketCooldown = st.rocketCooldown;
-    t.vanguardMechRig.rocketMuzzle.getWorldPosition(_vecB);
+    const podCooldown = Math.max(4.4, st.rocketCooldown + 0.6);
+    if (chosen === 'left') t.mechPodLCooldown = podCooldown;
+    else t.mechPodRCooldown = podCooldown;
+
+    const muzzleObj = chosen === 'left'
+      ? (t.vanguardMechRig.muzzlePodL ?? t.vanguardMechRig.rocketMuzzle)
+      : (t.vanguardMechRig.muzzlePodR ?? t.vanguardMechRig.rocketMuzzle);
+    muzzleObj.getWorldPosition(_vecB);
+
+    const aimPos = this.mechPilotTowerId === t.id && this.mechPilotState === 'active'
+      ? this.mechPilotAim
+      : (() => {
+          const foe = this.findTarget(t.x, t.z, st.range * 1.15, t.priority, st.hiddenDetection, st.flyingDetection);
+          if (foe) return { x: foe.x, y: foe.y + (foe.flying ? 0 : 1.1), z: foe.z };
+          const yaw = t.vanguardMechRig.torsoPivot.rotation.y;
+          return { x: t.x + Math.sin(yaw) * 18, y: 0.8, z: t.z + Math.cos(yaw) * 18 };
+        })();
+
     this.audio.playRocketLaunch();
-    for (let i = 0; i < st.rocketCount; i++) {
-      const spread = st.rocketCount === 1 ? 0 : (i - (st.rocketCount - 1) / 2) * 0.85;
+    const count = 5;
+    for (let i = 0; i < count; i++) {
+      const spread = (i - (count - 1) / 2) * 1.15;
       this.spawnProjectile({
-        x: _vecB.x + spread * 0.25,
-        y: _vecB.y,
-        z: _vecB.z,
-        tx: this.mechPilotAim.x + spread,
-        ty: 1.0,
-        tz: this.mechPilotAim.z + (Math.random() - 0.5) * 0.6,
-        speed: 31,
-        damage: Math.round(st.rocketDamage * dmgMult * 1.15),
-        splashRadius: Math.max(3.6, st.rocketSplash),
+        x: _vecB.x + (Math.random() - 0.5) * 0.45,
+        y: _vecB.y + (Math.random() - 0.5) * 0.3,
+        z: _vecB.z + (Math.random() - 0.5) * 0.45,
+        tx: aimPos.x + spread,
+        ty: Math.max(0.4, aimPos.y),
+        tz: aimPos.z + (Math.random() - 0.5) * 2.2,
+        speed: 25 + Math.random() * 5,
+        damage: Math.round(st.rocketDamage * dmgMult * 0.95),
+        splashRadius: Math.max(3.4, st.rocketSplash),
         targetEnemyId: null,
         targetUnitId: null,
         ownerTowerId: t.id,
         isEnemyShot: false,
         isRocket: true,
+        isHoming: false,
+        erratic: true,
       });
     }
-    this.camShake = Math.max(this.camShake, 0.35);
+    this.addFloatingText(_vecB.x, _vecB.y + 1.0, _vecB.z, chosen === 'left' ? 'POD L SALVO' : 'POD R SALVO', '#38bdf8', 0.95);
+    this.camShake = Math.max(this.camShake, 0.24);
     this.emitSnapshot(true);
+  }
+
+  public startMechLockOnSalvo(towerId: number) {
+    const t = this.towers.find((tw) => tw.id === towerId && tw.type === 'vanguard_mech');
+    if (!t || !t.vanguardMechRig || this.isMechAirlifting(t.id)) return;
+    if ((t.activeModId ?? 'default') !== 'rail_mech') return;
+    if ((t.mechRocketCooldown ?? 0) > 0 || (t.mechLockOnTimer ?? 0) > 0) return;
+
+    const liveTargets = this.enemies
+      .filter((e) => e.hp > 0 && Math.hypot(e.x - t.x, e.z - t.z) <= 48)
+      .sort((a, b) => Math.hypot(a.x - t.x, a.z - t.z) - Math.hypot(b.x - t.x, b.z - t.z))
+      .slice(0, 4)
+      .map((e) => e.id);
+
+    t.mechLockOnTimer = 0.52;
+    t.mechKneelTimer = 2.0;
+    t.mechLockOnTargetIds = liveTargets;
+    t.mechLockOnAim = { x: this.mechPilotAim.x, y: Math.max(0.5, this.mechPilotAim.y), z: this.mechPilotAim.z };
+    this.audio.playLockOnBeep();
+    this.addFloatingText(t.x, t.y + 4.1, t.z, 'TARGET LOCK...', '#34d399', 1.05);
+    this.emitSnapshot(true);
+  }
+
+  public fireMechRocketSalvo() {
+    if (this.mechPilotTowerId === null || this.mechPilotState !== 'active') return;
+    const t = this.towers.find((tw) => tw.id === this.mechPilotTowerId && tw.type === 'vanguard_mech');
+    if (!t || !t.vanguardMechRig || this.isMechAirlifting(t.id)) return;
+    const variant = t.activeModId ?? 'default';
+    if (variant === 'default') {
+      this.fireMechShieldBash(t.id);
+      return;
+    }
+    if (variant === 'titan') {
+      this.fireTitanPodSalvo(t.id, 'auto');
+      return;
+    }
+    this.startMechLockOnSalvo(t.id);
+  }
+
+  private getMechBarrelTipWorld(t: TowerEntity, side: 'left' | 'right', heightOffset: number, out: THREE.Vector3) {
+    const yaw = t.vanguardMechRig?.torsoPivot.rotation.y ?? t.angleY;
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    // Lateral offset orthogonal to torso forward (+1.35 left, -1.35 right in Y-up facing +Z)
+    const lat = side === 'left' ? 1.35 : -1.35;
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    out.set(
+      t.x + fwdX * 2.2 + rightX * lat,
+      t.y + heightOffset,
+      t.z + fwdZ * 2.2 + rightZ * lat
+    );
+  }
+
+  private isDescendantOf(obj: THREE.Object3D, ancestor: THREE.Object3D): boolean {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (cur === ancestor) return true;
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  private computeMechPilotAimWorld(t: TowerEntity, useCursor: boolean) {
+    if (useCursor) {
+      this.mechPilotRay.setFromCamera(this.ndc, this.camera);
+    } else {
+      const origin = this.camera.position;
+      this.camera.getWorldDirection(this.mechPilotTempVecA);
+      this.mechPilotRay.set(origin, this.mechPilotTempVecA);
+    }
+
+    // Populate enemy mesh list without allocating a new array each frame
+    this.mechPilotEnemyMeshes.length = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.hp > 0 && e.rig?.rootPivot) {
+        this.mechPilotEnemyMeshes.push(e.rig.rootPivot);
+      }
+    }
+
+    const hits = this.mechPilotRay.intersectObjects(this.mechPilotEnemyMeshes, true);
+    for (let i = 0; i < hits.length; i++) {
+      const hit = hits[i];
+      if (hit.distance < 1.5) continue;
+      if (this.isDescendantOf(hit.object, t.group) || hit.object === t.hitProxy) continue;
+      this.mechPilotAim.copy(hit.point);
+      return;
+    }
+
+    // Fallback to ground plane intersection if ray points downward past the mech
+    const hitGround = this.mechPilotRay.ray.intersectPlane(_groundPlane, this.mechPilotTempVecB);
+    if (hitGround && this.mechPilotTempVecB.distanceTo(this.mechPilotRay.ray.origin) > 1.5 && this.mechPilotTempVecB.distanceTo(this.mechPilotRay.ray.origin) < 200) {
+      this.mechPilotAim.copy(this.mechPilotTempVecB);
+      return;
+    }
+
+    // Horizon / sky fallback: converge 60m straight ahead of cockpit crosshair
+    this.mechPilotAim.copy(this.mechPilotRay.ray.origin).addScaledVector(this.mechPilotRay.ray.direction, 60);
+  }
+
+  private ensureMechAirliftAssets() {
+    if (!this.mechAirliftCableGeo) {
+      this.mechAirliftCableGeo = new THREE.CylinderGeometry(0.045, 0.045, 1, 6);
+    }
+    if (!this.mechAirliftCableMat) {
+      this.mechAirliftCableMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    }
+    if (!this.mechAirliftDustGeo) {
+      this.mechAirliftDustGeo = new THREE.RingGeometry(1.1, 2.2, 24);
+      this.mechAirliftDustGeo.rotateX(-Math.PI / 2);
+    }
+    if (!this.mechAirliftDustMat) {
+      this.mechAirliftDustMat = new THREE.MeshBasicMaterial({
+        color: 0xd6d3d1,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+    }
+  }
+
+  private startMechAirliftUpgrade(t: TowerEntity, oldRoot: THREE.Group, newRoot: THREE.Group) {
+    this.cleanupMechAirliftForTower(t.id, false);
+    this.ensureMechAirliftAssets();
+
+    const dirX = Math.sin(t.angleY);
+    const dirZ = Math.cos(t.angleY);
+    const plane = createSupplyCargoPlaneModel();
+    plane.position.set(t.x - dirX * 18, t.y + 13.0, t.z - dirZ * 18);
+    plane.rotation.y = Math.atan2(dirX, dirZ);
+    this.scene.add(plane);
+    this.audio.playSupplyPlaneFlyover();
+
+    const cableL = new THREE.Mesh(this.mechAirliftCableGeo!, this.mechAirliftCableMat!);
+    const cableR = new THREE.Mesh(this.mechAirliftCableGeo!, this.mechAirliftCableMat!);
+    cableL.visible = false;
+    cableR.visible = false;
+    this.scene.add(cableL, cableR);
+
+    const dustRing1 = new THREE.Mesh(this.mechAirliftDustGeo!, this.mechAirliftDustMat!.clone());
+    const dustRing2 = new THREE.Mesh(this.mechAirliftDustGeo!, this.mechAirliftDustMat!.clone());
+    dustRing1.position.set(t.x, t.y + 0.08, t.z);
+    dustRing2.position.set(t.x, t.y + 0.14, t.z);
+    this.scene.add(dustRing1, dustRing2);
+
+    // Detach old rig to world space at exact current mech coordinates for hoist
+    oldRoot.position.set(t.x, t.y, t.z);
+    oldRoot.scale.set(1, 1, 1);
+    this.scene.add(oldRoot);
+
+    // Keep new rig hidden until phase 2 drop
+    newRoot.visible = false;
+    newRoot.position.set(0, 10.4, 0);
+    newRoot.scale.set(1, 1, 1);
+
+    this.mechAirlifts.push({
+      towerId: t.id,
+      x: t.x,
+      y: t.y,
+      z: t.z,
+      dirX,
+      dirZ,
+      elapsed: 0,
+      plane,
+      cableL,
+      cableR,
+      dustRing1,
+      dustRing2,
+      oldRoot,
+      oldDisposed: false,
+      dropStarted: false,
+      touchdownFired: false,
+      cablesDetached: false,
+      newRoot,
+    });
+  }
+
+  private disposeMechAirliftEntry(fx: (typeof this.mechAirlifts)[number], disposeOld = true) {
+    this.scene.remove(fx.plane);
+    disposeObject3D(fx.plane);
+    this.scene.remove(fx.cableL, fx.cableR);
+    this.scene.remove(fx.dustRing1, fx.dustRing2);
+    (fx.dustRing1.material as THREE.Material).dispose();
+    (fx.dustRing2.material as THREE.Material).dispose();
+    if (disposeOld && fx.oldRoot && !fx.oldDisposed) {
+      this.scene.remove(fx.oldRoot);
+      disposeObject3D(fx.oldRoot);
+      fx.oldDisposed = true;
+    }
+    fx.newRoot.visible = true;
+    fx.newRoot.position.set(0, 0, 0);
+    fx.newRoot.scale.set(1, 1, 1);
+  }
+
+  private cleanupMechAirliftForTower(towerId: number, disposeAll: boolean) {
+    for (let i = this.mechAirlifts.length - 1; i >= 0; i--) {
+      if (this.mechAirlifts[i].towerId === towerId) {
+        this.disposeMechAirliftEntry(this.mechAirlifts[i], true);
+        if (!disposeAll) this.mechAirlifts[i].newRoot.visible = true;
+        this.mechAirlifts.splice(i, 1);
+      }
+    }
+  }
+
+  private cleanupAllMechAirlifts() {
+    for (let i = this.mechAirlifts.length - 1; i >= 0; i--) {
+      this.disposeMechAirliftEntry(this.mechAirlifts[i], true);
+    }
+    this.mechAirlifts.length = 0;
+  }
+
+  private updateMechAirlifts(dt: number) {
+    for (let i = this.mechAirlifts.length - 1; i >= 0; i--) {
+      const fx = this.mechAirlifts[i];
+      fx.elapsed += dt;
+      const t = fx.elapsed;
+
+      // Slower, dramatic 4.5s cargo airlift sequence:
+      // 0.00–0.85s approach | 0.85–2.05s hoist old mech | 2.05–2.45s swap | 2.45–3.75s heavy drop | 3.75–4.10s settle | 4.10–4.50s depart
+      const dustCycle1 = (t * 1.65) % 1;
+      const dustCycle2 = (t * 1.65 + 0.5) % 1;
+      const washActive = t < 3.95 ? 1 : Math.max(0, 1 - (t - 3.95) / 0.55);
+      fx.dustRing1.scale.setScalar(0.85 + dustCycle1 * 2.5);
+      fx.dustRing2.scale.setScalar(0.85 + dustCycle2 * 2.5);
+      fx.dustRing1.rotation.y += dt * 2.8;
+      fx.dustRing2.rotation.y -= dt * 2.4;
+      (fx.dustRing1.material as THREE.MeshBasicMaterial).opacity = (1 - dustCycle1) * 0.44 * washActive;
+      (fx.dustRing2.material as THREE.MeshBasicMaterial).opacity = (1 - dustCycle2) * 0.36 * washActive;
+
+      const hoverY = fx.y + 13.6;
+      if (t < 0.85) {
+        const p = t / 0.85;
+        const ease = 1 - Math.pow(1 - p, 3);
+        fx.plane.position.set(
+          fx.x - fx.dirX * 28 * (1 - ease),
+          hoverY + (1 - ease) * 3.4,
+          fx.z - fx.dirZ * 28 * (1 - ease)
+        );
+      } else if (t < 3.85) {
+        fx.plane.position.set(
+          fx.x + Math.sin(t * 1.9) * 0.14,
+          hoverY + Math.sin(t * 4.2) * 0.18,
+          fx.z + Math.cos(t * 1.6) * 0.12
+        );
+      } else {
+        const p = Math.min(1, (t - 3.85) / 0.65);
+        const ease = p * p;
+        fx.plane.position.set(
+          fx.x + fx.dirX * 48 * ease,
+          hoverY + ease * 9.0,
+          fx.z + fx.dirZ * 48 * ease
+        );
+      }
+
+      const planeBellyY = fx.plane.position.y - 1.15;
+      const rightX = Math.cos(Math.atan2(fx.dirX, fx.dirZ));
+      const rightZ = -Math.sin(Math.atan2(fx.dirX, fx.dirZ));
+
+      if (t < 2.15) {
+        // PHASE 1: Slow heavy winch hoist of old mech into cargo bay
+        if (fx.oldRoot && !fx.oldDisposed) {
+          const hoistP = t < 0.78 ? 0 : Math.min(1, (t - 0.78) / 1.32);
+          const hoistEase = hoistP < 0.5 ? 2 * hoistP * hoistP : 1 - Math.pow(-2 * hoistP + 2, 2) / 2;
+          const oldY = fx.y + hoistEase * 11.0;
+          fx.oldRoot.position.set(fx.x, oldY, fx.z);
+
+          const attachY = oldY + 3.0;
+          const cableLen = Math.max(0.1, planeBellyY - attachY);
+          const midY = (planeBellyY + attachY) * 0.5;
+          fx.cableL.visible = t > 0.52;
+          fx.cableR.visible = t > 0.52;
+          fx.cableL.position.set(fx.x + rightX * 0.72, midY, fx.z + rightZ * 0.72);
+          fx.cableR.position.set(fx.x - rightX * 0.72, midY, fx.z - rightZ * 0.72);
+          fx.cableL.scale.set(1, cableLen, 1);
+          fx.cableR.scale.set(1, cableLen, 1);
+        }
+      } else if (t < 4.1) {
+        // PHASE 2: Heavy controlled descent of upgraded mech to exact pad with hydraulic bounce
+        if (!fx.dropStarted) {
+          fx.dropStarted = true;
+          if (fx.oldRoot && !fx.oldDisposed) {
+            this.scene.remove(fx.oldRoot);
+            disposeObject3D(fx.oldRoot);
+            fx.oldDisposed = true;
+          }
+          fx.newRoot.visible = true;
+          fx.newRoot.position.set(0, 11.2, 0);
+        }
+
+        if (t < 3.72) {
+          const dropP = t < 2.42 ? 0 : Math.min(1, (t - 2.42) / 1.3);
+          const dropEase = 1 - Math.pow(1 - dropP, 3);
+          const localY = (1 - dropEase) * 11.2;
+          fx.newRoot.position.set(0, localY, 0);
+          fx.newRoot.scale.set(1, 1, 1);
+
+          const attachY = fx.y + localY + 3.0;
+          const cableLen = Math.max(0.1, planeBellyY - attachY);
+          const midY = (planeBellyY + attachY) * 0.5;
+          fx.cableL.visible = true;
+          fx.cableR.visible = true;
+          fx.cableL.position.set(fx.x + rightX * 0.72, midY, fx.z + rightZ * 0.72);
+          fx.cableR.position.set(fx.x - rightX * 0.72, midY, fx.z - rightZ * 0.72);
+          fx.cableL.scale.set(1, cableLen, 1);
+          fx.cableR.scale.set(1, cableLen, 1);
+        } else {
+          if (!fx.cablesDetached) {
+            fx.cablesDetached = true;
+            fx.cableL.visible = false;
+            fx.cableR.visible = false;
+          }
+          if (!fx.touchdownFired) {
+            fx.touchdownFired = true;
+            this.spawnBurstParticles(fx.x, fx.y + 0.28, fx.z, 0xf59e0b, 18, 5.2);
+            this.spawnBurstParticles(fx.x, fx.y + 0.16, fx.z, 0xd6d3d1, 16, 4.0);
+            this.camShake = Math.max(this.camShake, 0.28);
+          }
+          const settleP = Math.min(1, (t - 3.72) / 0.38);
+          const compress = Math.sin(settleP * Math.PI) * 0.14;
+          fx.newRoot.position.set(0, 0, 0);
+          fx.newRoot.scale.set(1 + compress * 0.35, 1 - compress, 1 + compress * 0.35);
+        }
+      } else {
+        fx.newRoot.position.set(0, 0, 0);
+        fx.newRoot.scale.set(1, 1, 1);
+        fx.cableL.visible = false;
+        fx.cableR.visible = false;
+        if (t >= 4.5) {
+          this.disposeMechAirliftEntry(fx, true);
+          this.mechAirlifts.splice(i, 1);
+          this.emitSnapshot(true);
+        }
+      }
+    }
   }
 
   private createMechPilotDrone(x: number, y: number, z: number) {
@@ -15758,31 +16606,32 @@ export class VanguardEngine {
       this.mechPilotCamPos.lerp(this.mechPilotCamSavedPos, alpha);
       this.mechPilotCamLook.lerp(this.mechPilotCamSavedTarget, alpha);
     } else {
-      // First-person cockpit camera: flush with the front visor / +1.35m forward
+      // First-person cockpit camera: flush in front of visor slit so flanking arms remain visible
       const rig = t.vanguardMechRig;
-      // Hide cockpit/head/chest/canopy meshes while piloting
       if (rig?.headPivot) rig.headPivot.visible = false;
-      if (rig?.torsoPivot) rig.torsoPivot.visible = false;
       if (rig?.cockpitCanopy) rig.cockpitCanopy.visible = false;
-      // Keep weapon arms visible in the lower screen edges
-      const forwardX = -Math.sin(this.mechPilotCamYaw);
-      const forwardZ = -Math.cos(this.mechPilotCamYaw);
-      const desiredCamX = t.x + forwardX * 1.35;
-      const desiredCamY = t.y + 2.65;
-      const desiredCamZ = t.z + forwardZ * 1.35;
-      // Apply mouse look: yaw around Y, pitch around X
+      if (rig?.torsoPivot) rig.torsoPivot.visible = true;
+
       const yaw = this.mechPilotCamYaw;
       const pitch = this.mechPilotCamPitch;
+      const forwardX = -Math.sin(yaw);
+      const forwardZ = -Math.cos(yaw);
+      const desiredCamX = t.x + forwardX * 1.15;
+      const desiredCamY = t.y + 2.75;
+      const desiredCamZ = t.z + forwardZ * 1.15;
+
       _vecA.set(
         -Math.sin(yaw) * Math.cos(pitch),
         Math.sin(pitch),
         -Math.cos(yaw) * Math.cos(pitch)
       );
       this.mechPilotCamPos.set(desiredCamX, desiredCamY, desiredCamZ);
-      _vecB.copy(this.mechPilotCamPos).add(_vecA);
+      _vecB.copy(this.mechPilotCamPos).addScaledVector(_vecA, 20);
       this.mechPilotCamLook.copy(_vecB);
-      // Aim target for projectiles follows camera look direction
-      this.mechPilotAim.copy(_vecB);
+      this.camera.position.copy(this.mechPilotCamPos);
+      this.camera.lookAt(this.mechPilotCamLook);
+      this.computeMechPilotAimWorld(t, !document.pointerLockElement);
+      return;
     }
     this.camera.position.copy(this.mechPilotCamPos);
     this.camera.lookAt(this.mechPilotCamLook);
@@ -15874,7 +16723,7 @@ export class VanguardEngine {
         t.x = nx;
         t.z = nz;
         t.group.position.set(t.x, t.y, t.z);
-        t.hitProxy.position.set(t.x, t.y + 1.8, t.z);
+        t.hitProxy.position.set(0, 1.6, 0);
         this.updateSelectedRing();
       }
       this.mechPilotWalkPhase += dt * 7.8;
@@ -15925,8 +16774,7 @@ export class VanguardEngine {
       }
       const fireLeft = !!t.mechAltMuzzle;
       t.mechAltMuzzle = !fireLeft;
-      const muz = fireLeft ? rig.muzzleLeft : rig.muzzleRight;
-      muz.getWorldPosition(_vecA);
+      this.getMechBarrelTipWorld(t, fireLeft ? 'left' : 'right', 2.48, this.mechPilotTempVecA);
       if (fireLeft) rig.recoilL.position.z = 0.2;
       else rig.recoilR.position.z = 0.2;
       t.flashTimer = 0.06;
@@ -15934,13 +16782,13 @@ export class VanguardEngine {
       t.ammo = Math.max(0, t.ammo - 1);
       this.audio.playGunshot(st.hasMiniguns);
       this.spawnProjectile({
-        x: _vecA.x,
-        y: _vecA.y,
-        z: _vecA.z,
-        tx: this.mechPilotAim.x + (Math.random() - 0.5) * 0.4,
-        ty: 1.0,
-        tz: this.mechPilotAim.z + (Math.random() - 0.5) * 0.4,
-        speed: 52,
+        x: this.mechPilotTempVecA.x,
+        y: this.mechPilotTempVecA.y,
+        z: this.mechPilotTempVecA.z,
+        tx: this.mechPilotAim.x + (Math.random() - 0.5) * 0.35,
+        ty: Math.max(0.4, this.mechPilotAim.y),
+        tz: this.mechPilotAim.z + (Math.random() - 0.5) * 0.35,
+        speed: 58,
         damage: Math.round(st.damage * dmgMult),
         splashRadius: 0.75,
         targetEnemyId: null,
@@ -15958,17 +16806,91 @@ export class VanguardEngine {
 
   private updateVanguardMechTower(t: TowerEntity, rig: VanguardMechRig, dt: number) {
     const st = getVanguardMechStats(t.topTier, !!t.tier6);
+    const variant: 'default' | 'titan' | 'rail_mech' =
+      (t.activeModId ?? 'default') === 'titan' ? 'titan' : (t.activeModId ?? 'default') === 'rail_mech' ? 'rail_mech' : 'default';
     const dmgMult = 1 + getMasteryDamageBonusPct(this.profile, 'vanguard_mech') / 100;
     const rangeMult = 1 + getMasteryRangeBonusPct(this.profile, 'vanguard_mech') / 100;
     const mTier = getMasteryTier(this.profile, 'vanguard_mech');
     const cdMult = mTier >= 3 ? 0.85 : 1.0;
 
+    // Cooldowns tick even during airlift or piloting
+    t.mechRocketCooldown = Math.max(0, (t.mechRocketCooldown ?? 0) - dt);
+    t.mechPodLCooldown = Math.max(0, (t.mechPodLCooldown ?? 0) - dt);
+    t.mechPodRCooldown = Math.max(0, (t.mechPodRCooldown ?? 0) - dt);
+    t.mechShieldBashCooldown = Math.max(0, (t.mechShieldBashCooldown ?? 0) - dt);
+    t.mechRailCooldown = Math.max(0, (t.mechRailCooldown ?? 0) - dt);
+    t.mechShieldBashAnim = Math.max(0, (t.mechShieldBashAnim ?? 0) - dt);
+    t.mechKneelTimer = Math.max(0, (t.mechKneelTimer ?? 0) - dt);
+
+    // Shield bash slam animation (Vanguard default)
+    if (rig.shieldPivot && variant === 'default') {
+      const bashP = (t.mechShieldBashAnim ?? 0) / 0.58;
+      const slam = bashP > 0 ? Math.sin(bashP * Math.PI) : 0;
+      rig.shieldPivot.position.z = 0.46 + slam * 0.92;
+      rig.shieldPivot.rotation.y = -slam * 0.35;
+      rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(rig.leftArmPivot.rotation.x, slam > 0 ? -0.55 * slam : 0.08, 1 - Math.exp(-16 * dt));
+    }
+
+    // Kneeling brace animation (Rail Mech during lock-on salvo)
+    if (rig.kneelHipPivot && variant === 'rail_mech') {
+      const kneelTarget = (t.mechKneelTimer ?? 0) > 0 ? 1 : 0;
+      const kLerp = 1 - Math.exp(-8.5 * dt);
+      rig.kneelHipPivot.position.y = THREE.MathUtils.lerp(rig.kneelHipPivot.position.y, -0.54 * kneelTarget, kLerp);
+      if (rig.thighL && rig.thighR && rig.shinL && rig.shinR) {
+        rig.thighL.rotation.x = THREE.MathUtils.lerp(rig.thighL.rotation.x, -0.58 * kneelTarget, kLerp);
+        rig.thighR.rotation.x = THREE.MathUtils.lerp(rig.thighR.rotation.x, -0.32 * kneelTarget, kLerp);
+        rig.shinL.rotation.x = THREE.MathUtils.lerp(rig.shinL.rotation.x, 0.88 * kneelTarget, kLerp);
+        rig.shinR.rotation.x = THREE.MathUtils.lerp(rig.shinR.rotation.x, 0.62 * kneelTarget, kLerp);
+      }
+      rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(rig.torsoPivot.rotation.x, 0.14 * kneelTarget, kLerp);
+    }
+
+    // Finish pending Rail Mech lock-on homing salvo after beep telegraph
+    if ((t.mechLockOnTimer ?? 0) > 0) {
+      t.mechLockOnTimer = Math.max(0, (t.mechLockOnTimer ?? 0) - dt);
+      if ((t.mechLockOnTimer ?? 0) <= 0) {
+        t.mechRocketCooldown = Math.max(4.6, st.rocketCooldown) * cdMult;
+        rig.rocketMuzzle.getWorldPosition(_vecB);
+        this.audio.playRocketLaunch();
+        const ids = t.mechLockOnTargetIds ?? [];
+        const missileCount = 4;
+        for (let i = 0; i < missileCount; i++) {
+          const lockId = ids.length > 0 ? ids[i % ids.length] : null;
+          const lockEnemy = lockId !== null ? this.enemies.find((e) => e.id === lockId && e.hp > 0) : undefined;
+          const tx = lockEnemy ? lockEnemy.x : (t.mechLockOnAim?.x ?? t.x + Math.sin(rig.torsoPivot.rotation.y) * 20);
+          const ty = lockEnemy ? lockEnemy.y + (lockEnemy.flying ? 0 : 1.1) : (t.mechLockOnAim?.y ?? 1.0);
+          const tz = lockEnemy ? lockEnemy.z : (t.mechLockOnAim?.z ?? t.z + Math.cos(rig.torsoPivot.rotation.y) * 20);
+          const lat = (i - (missileCount - 1) / 2) * 0.42;
+          this.spawnProjectile({
+            x: _vecB.x + lat,
+            y: _vecB.y + 0.2,
+            z: _vecB.z,
+            tx,
+            ty,
+            tz,
+            speed: 34,
+            damage: Math.round(st.rocketDamage * dmgMult * 1.15),
+            splashRadius: Math.max(3.2, st.rocketSplash),
+            targetEnemyId: lockEnemy ? lockEnemy.id : null,
+            targetUnitId: null,
+            ownerTowerId: t.id,
+            isEnemyShot: false,
+            isRocket: true,
+            isHoming: true,
+            erratic: false,
+          });
+        }
+        this.camShake = Math.max(this.camShake, 0.22);
+      }
+    }
+
+    // Do not fire while suspended/upgrading via cargo plane airlift
+    if (this.isMechAirlifting(t.id)) return;
+
     if (this.mechPilotTowerId === t.id && this.mechPilotState !== 'idle') {
       rig.recoilL.position.z = THREE.MathUtils.lerp(rig.recoilL.position.z, 0.42, 1 - Math.exp(-14 * dt));
       rig.recoilR.position.z = THREE.MathUtils.lerp(rig.recoilR.position.z, 0.42, 1 - Math.exp(-14 * dt));
       this.pulseMuzzleFlash(rig.muzzleFlash, t.flashTimer, 0.08, t.tier6 ? 1.5 : 1.15);
-      t.mechRocketCooldown = Math.max(0, (t.mechRocketCooldown ?? 0) - dt);
-      t.mechRailCooldown = Math.max(0, (t.mechRailCooldown ?? 0) - dt);
       this.updateVanguardMechPiloted(t, rig, dt);
       return;
     }
@@ -15985,13 +16907,10 @@ export class VanguardEngine {
     // Recover recoil offsets smoothly
     rig.recoilL.position.z = THREE.MathUtils.lerp(rig.recoilL.position.z, 0.42, 1 - Math.exp(-14 * dt));
     rig.recoilR.position.z = THREE.MathUtils.lerp(rig.recoilR.position.z, 0.42, 1 - Math.exp(-14 * dt));
-    rig.recoilRail.position.z = THREE.MathUtils.lerp(rig.recoilRail.position.z, 0, 1 - Math.exp(-10 * dt));
+    rig.recoilRail.position.z = THREE.MathUtils.lerp(rig.recoilRail.position.z, variant === 'rail_mech' ? 0.55 : 0, 1 - Math.exp(-10 * dt));
     this.pulseMuzzleFlash(rig.muzzleFlash, t.flashTimer, 0.08, t.tier6 ? 1.5 : 1.15);
 
-    t.mechRocketCooldown = Math.max(0, (t.mechRocketCooldown ?? 0) - dt);
-    t.mechRailCooldown = Math.max(0, (t.mechRailCooldown ?? 0) - dt);
-
-    if (t.reloading) {
+    if (t.reloading && variant !== 'rail_mech') {
       t.reloadTimer -= dt * this.getReloadSpeedMultiplier(t.x, t.z);
       rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(rig.leftArmPivot.rotation.x, 0.36, 1 - Math.exp(-8 * dt));
       rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(rig.rightArmPivot.rotation.x, 0.36, 1 - Math.exp(-8 * dt));
@@ -16004,53 +16923,151 @@ export class VanguardEngine {
     }
 
     const aura = this.getRadarAura(t.x, t.z, t.type);
-    const effRange = st.range * rangeMult * aura.rangeMult;
-    const effHidden = st.hiddenDetection || aura.hidden;
-    const target = this.findTarget(t.x, t.z, effRange, t.priority, effHidden, st.flyingDetection);
+    const baseRange = variant === 'rail_mech' ? Math.max(st.range, 44) : variant === 'titan' ? Math.min(st.range, 24) : st.range;
+    const effRange = baseRange * rangeMult * aura.rangeMult;
+    const effHidden = st.hiddenDetection || aura.hidden || variant === 'rail_mech';
+    const target = this.findTarget(t.x, t.z, effRange, t.priority, effHidden, st.flyingDetection || variant === 'rail_mech');
     if (!target) {
-      rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(rig.leftArmPivot.rotation.x, 0.22, 1 - Math.exp(-5 * dt));
-      rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(rig.rightArmPivot.rotation.x, 0.22, 1 - Math.exp(-5 * dt));
-      rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(rig.torsoPivot.rotation.x, 0, 1 - Math.exp(-5 * dt));
+      if ((t.mechShieldBashAnim ?? 0) <= 0) {
+        rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(rig.leftArmPivot.rotation.x, 0.2, 1 - Math.exp(-5 * dt));
+      }
+      rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(rig.rightArmPivot.rotation.x, 0.2, 1 - Math.exp(-5 * dt));
+      if ((t.mechKneelTimer ?? 0) <= 0) {
+        rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(rig.torsoPivot.rotation.x, 0, 1 - Math.exp(-5 * dt));
+      }
       return;
     }
 
     const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
     t.angleY = lerpAngle(t.angleY, desiredYaw, 1 - Math.exp(-9.5 * dt));
     rig.torsoPivot.rotation.y = t.angleY;
-    rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(rig.leftArmPivot.rotation.x, -0.04, 1 - Math.exp(-12 * dt));
+    if ((t.mechShieldBashAnim ?? 0) <= 0) {
+      rig.leftArmPivot.rotation.x = THREE.MathUtils.lerp(rig.leftArmPivot.rotation.x, -0.04, 1 - Math.exp(-12 * dt));
+    }
     rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(rig.rightArmPivot.rotation.x, -0.04, 1 - Math.exp(-12 * dt));
 
-    // Spin rotary miniguns on Lvl 4+ / T6
-    if (st.hasMiniguns) {
-      rig.minigunSpinL.rotation.z += dt * 22;
-      rig.minigunSpinR.rotation.z -= dt * 22;
+    const truckAura = this.getSupplyTruckAura(t.x, t.z);
+    const fireRateMult = 1 + truckAura.fireRateBonus + this.getSynergyBonus(t.type, t.x, t.z, 'fireRate');
+
+    // ── VARIANT: RAIL MECH (Single infinite-pierce heavy railgun + kneeling lock-on homing salvo) ──
+    if (variant === 'rail_mech') {
+      if ((t.mechRailCooldown ?? 0) <= 0) {
+        const railCd = Math.max(2.3, 3.2 - t.topTier * 0.16) * cdMult;
+        t.mechRailCooldown = railCd / fireRateMult;
+        rig.railMuzzle.getWorldPosition(_vecA);
+        rig.recoilRail.position.z = 0.05;
+        this.audio.playRailShot();
+        const tx = target.x;
+        const ty = target.y + (target.flying ? 0 : 1.25);
+        const tz = target.z;
+        // Extend beam all the way through range to visually communicate infinite pierce
+        const dx = tx - _vecA.x;
+        const dz = tz - _vecA.z;
+        const len = Math.max(0.01, Math.hypot(dx, dz));
+        const nx = dx / len;
+        const nz = dz / len;
+        const beamEndX = _vecA.x + nx * (effRange + 14);
+        const beamEndZ = _vecA.z + nz * (effRange + 14);
+        this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, beamEndX, ty, beamEndZ, t.tier6 ? 0xfbbf24 : 0x34d399, 0.36);
+        this.spawnMuzzleFlashParticles(_vecA.x, _vecA.y, _vecA.z, nx, 0, nz, 0x34d399, 1.15, false);
+
+        // INFINITE PIERCE: hit EVERY enemy along the entire beam corridor (zero pierce cap!)
+        const railDmg = Math.round((640 + t.topTier * 145) * dmgMult);
+        for (const e of this.enemies) {
+          if (e.hp <= 0) continue;
+          if (!effHidden && e.hidden && e.revealedTimer <= 0) continue;
+          const px = e.x - _vecA.x;
+          const pz = e.z - _vecA.z;
+          const proj = px * nx + pz * nz;
+          if (proj < -0.5 || proj > effRange + 16) continue;
+          const perp = Math.abs(px * -nz + pz * nx);
+          if (perp <= 2.05 || e.id === target.id) {
+            this.damageEnemy(e, railDmg, t.id, '#6ee7b7', false, 'rail', true, 'heavy_laser');
+          }
+        }
+      }
+
+      // Kneeling lock-on homing salvo
+      if ((t.mechRocketCooldown ?? 0) <= 0 && (t.mechLockOnTimer ?? 0) <= 0) {
+        this.startMechLockOnSalvo(t.id);
+      }
+      return;
     }
 
-    // Primary weapon: Twin Arm Autocannons / Dual Rotary Miniguns
+    // ── TITAN: Spin dual quad-barrel miniguns + 4-barrel volleys + 2 independent salvo pods ──
+    if (variant === 'titan') {
+      rig.minigunSpinL.rotation.z += dt * 26;
+      rig.minigunSpinR.rotation.z -= dt * 26;
+
+      t.cooldown -= dt;
+      if (t.cooldown <= 0) {
+        const fireLeft = !!t.mechAltMuzzle;
+        t.mechAltMuzzle = !fireLeft;
+        const muz = fireLeft ? rig.muzzleLeft : rig.muzzleRight;
+        muz.getWorldPosition(_vecA);
+        if (fireLeft) rig.recoilL.position.z = 0.22;
+        else rig.recoilR.position.z = 0.22;
+        t.flashTimer = 0.06;
+        t.cooldown = 1 / ((st.fireRate * 1.15) * fireRateMult);
+        t.ammo = Math.max(0, t.ammo - 1);
+        this.audio.playGunshot(true);
+        // 4 minigun barrels firing per hand!
+        for (let b = 0; b < 4; b++) {
+          const sx = (b % 2 === 0 ? -1 : 1) * 0.14;
+          const sy = (b < 2 ? -1 : 1) * 0.12;
+          this.spawnProjectile({
+            x: _vecA.x + sx,
+            y: _vecA.y + sy,
+            z: _vecA.z,
+            tx: target.x + (Math.random() - 0.5) * 1.1,
+            ty: target.y + (target.flying ? 0 : 1.15) + (Math.random() - 0.5) * 0.35,
+            tz: target.z + (Math.random() - 0.5) * 1.1,
+            speed: 48,
+            damage: Math.round(st.damage * 0.55 * dmgMult),
+            splashRadius: 0,
+            targetEnemyId: target.id,
+            targetUnitId: null,
+            ownerTowerId: t.id,
+            isEnemyShot: false,
+            isRocket: false,
+          });
+        }
+        this.spawnMuzzleFlashParticles(
+          _vecA.x, _vecA.y, _vecA.z,
+          target.x - _vecA.x, target.y + (target.flying ? 0 : 1.2) - _vecA.y, target.z - _vecA.z,
+          0xf97316, 0.98, false
+        );
+        if (t.ammo <= 0) {
+          t.reloading = true;
+          t.reloadTimer = st.reloadTime;
+        }
+      }
+
+      // 2 independent honeycomb missile salvo pods (L and R reload separately!)
+      if ((t.mechPodLCooldown ?? 0) <= 0) {
+        this.fireTitanPodSalvo(t.id, 'left');
+      } else if ((t.mechPodRCooldown ?? 0) <= 0) {
+        this.fireTitanPodSalvo(t.id, 'right');
+      }
+      return;
+    }
+
+    // ── VANGUARD (default): Right-arm bullpup assault cannon + Shield Bash (500 dmg + stun) ──
+    if (st.hasMiniguns) {
+      rig.minigunSpinR.rotation.z -= dt * 22;
+    }
     t.cooldown -= dt;
     if (t.cooldown <= 0) {
-      const fireLeft = !!t.mechAltMuzzle;
-      t.mechAltMuzzle = !fireLeft;
-      const muz = fireLeft ? rig.muzzleLeft : rig.muzzleRight;
-      muz.getWorldPosition(_vecA);
-      if (fireLeft) rig.recoilL.position.z = 0.2;
-      else rig.recoilR.position.z = 0.2;
+      rig.muzzleRight.getWorldPosition(_vecA);
+      rig.recoilR.position.z = 0.2;
       t.flashTimer = 0.06;
-      const truckAura = this.getSupplyTruckAura(t.x, t.z);
-      const fireRateMult = 1 + truckAura.fireRateBonus + this.getSynergyBonus(t.type, t.x, t.z, 'fireRate');
       t.cooldown = 1 / (st.fireRate * fireRateMult);
       t.ammo = Math.max(0, t.ammo - 1);
       this.audio.playGunshot(st.hasMiniguns);
       this.spawnMuzzleFlashParticles(
-        _vecA.x,
-        _vecA.y,
-        _vecA.z,
-        target.x - _vecA.x,
-        target.y + (target.flying ? 0 : 1.2) - _vecA.y,
-        target.z - _vecA.z,
-        t.tier6 ? 0xfbbf24 : st.hasMiniguns ? 0xf97316 : 0xfef08a,
-        st.hasMiniguns ? 0.9 : 0.78,
-        false
+        _vecA.x, _vecA.y, _vecA.z,
+        target.x - _vecA.x, target.y + (target.flying ? 0 : 1.2) - _vecA.y, target.z - _vecA.z,
+        t.tier6 ? 0xfbbf24 : 0xfef08a, st.hasMiniguns ? 0.9 : 0.78, false
       );
       this.spawnProjectile({
         x: _vecA.x,
@@ -16074,34 +17091,13 @@ export class VanguardEngine {
       }
     }
 
-    // Secondary weapon: Shoulder Rocket Pod (Lvl 3+ / T6 Quad Salvo)
-    if (st.hasRockets && t.mechRocketCooldown <= 0) {
-      t.mechRocketCooldown = st.rocketCooldown * cdMult;
-      rig.rocketMuzzle.getWorldPosition(_vecB);
-      this.audio.playRocketLaunch();
-      for (let i = 0; i < st.rocketCount; i++) {
-        const spread = st.rocketCount === 1 ? 0 : (i - (st.rocketCount - 1) / 2) * 0.75;
-        this.spawnProjectile({
-          x: _vecB.x + spread * 0.25,
-          y: _vecB.y,
-          z: _vecB.z,
-          tx: target.x + spread,
-          ty: target.y + (target.flying ? 0 : 1.2),
-          tz: target.z + (Math.random() - 0.5) * 0.5,
-          speed: 29,
-          damage: Math.round(st.rocketDamage * dmgMult),
-          splashRadius: st.rocketSplash,
-          targetEnemyId: target.id,
-          targetUnitId: null,
-          ownerTowerId: t.id,
-          isEnemyShot: false,
-          isRocket: true,
-        });
-      }
+    // Shield Bash replaces Vanguard's missile salvo (500 DMG + 2.2s stun!)
+    if ((t.mechShieldBashCooldown ?? 0) <= 0 && Math.hypot(target.x - t.x, target.z - t.z) <= 6.8) {
+      this.fireMechShieldBash(t.id);
     }
 
-    // Heavy weapon: Shoulder Piercing Rail-Laser Cannon (Lvl 5+ / T6)
-    if (st.hasRailLaser && t.mechRailCooldown <= 0) {
+    // Lvl 5+ Shoulder Rail-Laser Cannon on Vanguard default
+    if (st.hasRailLaser && (t.mechRailCooldown ?? 0) <= 0) {
       t.mechRailCooldown = st.railCooldown * cdMult;
       rig.railMuzzle.getWorldPosition(_vecA);
       rig.recoilRail.position.z = -0.38;
@@ -16111,7 +17107,6 @@ export class VanguardEngine {
       const tz = target.z;
       const beamCol = t.tier6 ? 0xf59e0b : 0x22d3ee;
       this.spawnBeam(_vecA.x, _vecA.y, _vecA.z, tx, ty, tz, beamCol, t.tier6 ? 0.34 : 0.26);
-      // Pierce along beam line
       const dx = tx - _vecA.x;
       const dz = tz - _vecA.z;
       const len = Math.max(0.01, Math.hypot(dx, dz));
@@ -17728,6 +18723,22 @@ export class VanguardEngine {
         }
       }
 
+      // Poison DoT (Viper-Choke Shotgunner) & toxic particles
+      if ((e.poisonTimer ?? 0) > 0) {
+        e.poisonTimer = Math.max(0, (e.poisonTimer ?? 0) - dt);
+        e.poisonTickTimer = (e.poisonTickTimer ?? 0) + dt;
+        e.poisonParticleTimer = (e.poisonParticleTimer ?? 0) + dt;
+        if (e.poisonTickTimer >= 0.45) {
+          e.poisonTickTimer = 0;
+          this.damageEnemy(e, (e.poisonDps ?? 0) * 0.45, e.poisonOwnerId ?? -1, '#a3e635', true);
+          if (e.hp <= 0) continue;
+        }
+        if (e.poisonParticleTimer >= 0.18) {
+          e.poisonParticleTimer = 0;
+          this.spawnBurstParticles(e.x, e.y + 1.1, e.z, 0x84cc16, 1, 1.3);
+        }
+      }
+
       if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
       if ((e.freezeTimer ?? 0) > 0) {
         e.freezeTimer = Math.max(0, (e.freezeTimer ?? 0) - dt);
@@ -18102,11 +19113,46 @@ export class VanguardEngine {
         this.scene.remove(p.mesh);
         this.projectiles.splice(i, 1);
       } else {
-        p.x += (dx / dist) * step;
-        p.y += (dy / dist) * step;
-        p.z += (dz / dist) * step;
+        let moveX = (dx / dist) * step;
+        let moveY = (dy / dist) * step;
+        let moveZ = (dz / dist) * step;
+
+        if (p.isHoming) {
+          // Smooth active steering curve so lock-on missiles truly arc and pursue their target
+          const targetDirX = dx / Math.max(0.01, dist);
+          const targetDirY = dy / Math.max(0.01, dist);
+          const targetDirZ = dz / Math.max(0.01, dist);
+          const curSpeed = Math.max(0.01, Math.hypot(p.vx, p.vy, p.vz));
+          const turnRate = 1 - Math.exp(-10.5 * dt);
+          const nx = THREE.MathUtils.lerp(p.vx / curSpeed, targetDirX, turnRate);
+          const ny = THREE.MathUtils.lerp(p.vy / curSpeed, targetDirY, turnRate);
+          const nz = THREE.MathUtils.lerp(p.vz / curSpeed, targetDirZ, turnRate);
+          const nLen = Math.max(0.01, Math.hypot(nx, ny, nz));
+          p.vx = (nx / nLen) * p.speed;
+          p.vy = (ny / nLen) * p.speed;
+          p.vz = (nz / nLen) * p.speed;
+          moveX = p.vx * dt;
+          moveY = p.vy * dt;
+          moveZ = p.vz * dt;
+        } else if (p.isRocket && p.erraticAmp && p.erraticFreq) {
+          // Erratic weaving & drift for unguided rockets so they curve and hit randomly around target
+          const wave = Math.sin(p.life * p.erraticFreq + (p.erraticPhase ?? 0)) * p.erraticAmp;
+          const vWave = Math.cos(p.life * p.erraticFreq * 0.8 + (p.erraticPhase ?? 0)) * (p.erraticAmp * 0.55);
+          moveX += ((p.erraticDirX ?? 1) * wave + (p.erraticDriftX ?? 0)) * dt;
+          moveZ += ((p.erraticDirZ ?? 0) * wave + (p.erraticDriftZ ?? 0)) * dt;
+          moveY += vWave * dt;
+        }
+
+        const prevX = p.x;
+        const prevY = p.y;
+        const prevZ = p.z;
+        p.x += moveX;
+        p.y += moveY;
+        p.z += moveZ;
         p.mesh.position.set(p.x, p.y, p.z);
-        if (p.isRocket) p.mesh.lookAt(p.targetX, p.targetY, p.targetZ);
+        if (p.isRocket) {
+          p.mesh.lookAt(p.x + (p.x - prevX), p.y + (p.y - prevY), p.z + (p.z - prevZ));
+        }
       }
     }
   }
@@ -19138,10 +20184,11 @@ export class VanguardEngine {
       ? false
       : (this.isSandbox ? this.sandboxAllowTier6 : this.profile.unlockedTier6.includes(t.type));
     const apexLimitReached = !isTier6 && this.hasApexOfType(t.type, t.id);
-    const maxTier = hasModBay(t.type)
-      ? Math.max(0, getModDef(t.type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', t.activeModId ?? 'default').levels.length - 1)
+    const useModTrack = hasModBay(t.type) && !(t.type === 'vanguard_mech' && (!t.activeModId || t.activeModId === 'default'));
+    const maxTier = useModTrack
+      ? Math.max(0, getModDef(t.type as ModBayTowerType, t.activeModId ?? 'default').levels.length - 1)
       : getMaxTowerLevel(t.type);
-    const nextTier6 = !isTier6 && (t.topTier >= maxTier || t.bottomTier >= 5) ? t6Info : null;
+    const nextTier6 = null;
     const isOnePath = isOnePathTower(t.type);
     const gated = LEVEL2_BRANCH_TOWERS.has(t.type);
     const topLocked = isTier6 || (gated ? t.bottomTier > 0 : !isOnePath && t.bottomTier > 2 && t.topTier >= 2);
@@ -19152,8 +20199,8 @@ export class VanguardEngine {
     const branchState: 'linear' | 'choice' | 'a' | 'b' | undefined = !gated
       ? undefined
       : t.bottomTier >= 3 ? 'b' : t.topTier >= 3 ? 'a' : t.topTier >= 2 ? 'choice' : 'linear';
-    const topList = hasModBay(t.type)
-      ? getModDef(t.type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', t.activeModId ?? 'default').upgrades
+    const topList = useModTrack
+      ? getModDef(t.type as ModBayTowerType, t.activeModId ?? 'default').upgrades
       : this.getUpgradeList(t.type, 'top');
     const bottomList = this.getUpgradeList(t.type, 'bottom');
     const costMult = this.getTowerCostMult();
@@ -19327,6 +20374,15 @@ export class VanguardEngine {
         branchLabel: st.branchLabel,
         topLocked,
         bottomLocked,
+        mechVariant: ((t.activeModId ?? 'default') === 'titan' ? 'titan' : (t.activeModId ?? 'default') === 'rail_mech' ? 'rail_mech' : 'default'),
+        mechAirlifting: this.isMechAirlifting(t.id),
+        mechShieldBashReady: (t.mechShieldBashCooldown ?? 0) <= 0,
+        mechShieldBashCooldown: Math.max(0, t.mechShieldBashCooldown ?? 0),
+        mechPodLReady: (t.mechPodLCooldown ?? 0) <= 0,
+        mechPodLCooldown: Math.max(0, t.mechPodLCooldown ?? 0),
+        mechPodRReady: (t.mechPodRCooldown ?? 0) <= 0,
+        mechPodRCooldown: Math.max(0, t.mechPodRCooldown ?? 0),
+        mechLockingOn: (t.mechLockOnTimer ?? 0) > 0,
         nextTop,
         nextBottom,
         ...apexFields,
@@ -19366,6 +20422,49 @@ export class VanguardEngine {
         kills: t.kills,
         damageDealt: t.damageDealt,
         branchLabel: st.branchLabel,
+        topLocked,
+        bottomLocked,
+        nextTop,
+        nextBottom,
+        ...apexFields,
+      };
+    }
+
+    if (t.type === 'shotgunner') {
+      const st = getShotgunnerStats(t.topTier, t.activeModId);
+      const aura = this.getRadarAura(t.x, t.z, t.type);
+      const modDef = getModDef('shotgunner', t.activeModId ?? 'default');
+      return {
+        id: t.id,
+        type: t.type,
+        name: cfg.name,
+        topTier: t.topTier,
+        bottomTier: 0,
+        totalInvested: t.totalInvested,
+        sellValue: Math.floor(t.totalInvested * 0.5),
+        range: st.range * aura.rangeMult,
+        damage: st.damage * st.pellets * st.burst,
+        fireRate: 1 / st.cooldown,
+        priority: t.priority,
+        hiddenDetection: st.hidden || aura.hidden,
+        flyingDetection: st.air,
+        ammo: 0,
+        maxAmmo: 0,
+        reloading: false,
+        reloadProgress: 1,
+        spawnTimer: 0,
+        spawnInterval: 0,
+        railTimer: 0,
+        shieldTimer: 0,
+        aliveSquad: 0,
+        maxSquad: 0,
+        aliveRail: 0,
+        maxRail: 0,
+        aliveSpecial: 0,
+        kills: t.kills,
+        damageDealt: t.damageDealt,
+        branchLabel: st.branchLabel,
+        modLabel: modDef.id === 'default' ? undefined : modDef.name,
         topLocked,
         bottomLocked,
         nextTop,
@@ -20175,6 +21274,9 @@ export class VanguardEngine {
         bottomLocked,
         nextTop,
         nextBottom,
+        maxTier: apexFields.maxTier,
+        isOnePath: apexFields.isOnePath,
+        branchState: apexFields.branchState,
       };
     }
 
@@ -20276,6 +21378,7 @@ export class VanguardEngine {
         bottomLocked: true,
         nextTop,
         nextBottom: null,
+        maxTier: apexFields.maxTier,
         isOnePath: true,
         isTier6: false,
         tier6Unlocked: false,
@@ -20381,6 +21484,7 @@ export class VanguardEngine {
         bottomLocked,
         nextTop,
         nextBottom,
+        maxTier: apexFields.maxTier,
         isOnePath: true,
         isTier6: false,
         tier6Unlocked: false,
@@ -20435,6 +21539,7 @@ export class VanguardEngine {
         bottomLocked,
         nextTop,
         nextBottom,
+        maxTier: apexFields.maxTier,
         isOnePath: true,
         isTier6: false,
         tier6Unlocked: false,
@@ -20783,6 +21888,11 @@ export class VanguardEngine {
                 hasRockets: st.hasRockets,
                 docking: this.mechPilotState === 'docking',
                 undocking: this.mechPilotState === 'undocking',
+                variant: ((tw.activeModId ?? 'default') === 'titan' ? 'titan' : (tw.activeModId ?? 'default') === 'rail_mech' ? 'rail_mech' : 'default'),
+                shieldBashCooldown: tw.mechShieldBashCooldown ?? 0,
+                podLCooldown: tw.mechPodLCooldown ?? 0,
+                podRCooldown: tw.mechPodRCooldown ?? 0,
+                lockingOn: (tw.mechLockOnTimer ?? 0) > 0,
               };
             })()
           : null,
@@ -20986,6 +22096,7 @@ export class VanguardEngine {
         first_responders: this.towers.filter((t) => t.type === 'first_responders').length,
         marksman: this.towers.filter((t) => t.type === 'marksman').length,
         scout: this.towers.filter((t) => t.type === 'scout').length,
+        shotgunner: this.towers.filter((t) => t.type === 'shotgunner').length,
         vanguard_mech: this.towers.filter((t) => t.type === 'vanguard_mech').length,
         droid_station: this.towers.filter((t) => t.type === 'droid_station').length,
         supply_line: this.towers.filter((t) => t.type === 'supply_line').length,

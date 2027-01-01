@@ -1,21 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { X, Lock, Check, Shield, Crosshair, Zap, Award } from 'lucide-react';
-import { TOWER_MODS, TowerModDef, TowerModId, getModDef } from '../game/mods';
+import { TOWER_MODS, TowerModDef, TowerModId, type ModBayTowerType, getModDef } from '../game/mods';
 import { DAMAGE_TYPE_META } from '../game/combatRules';
-import { createCobalt9Model, createStarbreakerModel, createVanguardMechModel, disposeObject3D } from '../game/models';
+import {
+  createCobalt9Model,
+  createShotgunnerModel,
+  createStarbreakerModel,
+  createVanguardMechModel,
+  disposeObject3D,
+} from '../game/models';
 import { TOWER_CONFIGS } from '../game/types';
 
 interface ArmoryModBayModalProps {
-  towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech';
+  towerType: ModBayTowerType;
   accountLevel: number;
   credits: number;
   towerKills: number;
   towerWins: number;
   unlockedMods: string[];
   equippedModId: string;
-  onUnlockMod: (towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId) => boolean;
-  onEquipMod: (towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId) => boolean;
+  onUnlockMod: (towerType: ModBayTowerType, modId: TowerModId) => boolean;
+  onEquipMod: (towerType: ModBayTowerType, modId: TowerModId) => boolean;
   onClose: () => void;
 }
 
@@ -46,7 +52,26 @@ export const ArmoryModBayModal: React.FC<ArmoryModBayModalProps> = ({
 
   const activeLevelIdx = Math.min(selectedLevel, selectedMod.levels.length - 1);
   const activeRow = selectedMod.levels[activeLevelIdx];
-  const dps = activeRow.cooldown > 0 ? Math.round(activeRow.damage / activeRow.cooldown) : activeRow.damage;
+  const defaultModRef = mods.find((m) => m.slot === 'default')!;
+  const defaultRow = defaultModRef.levels[Math.min(activeLevelIdx, defaultModRef.levels.length - 1)];
+  const activePellets = activeRow.pellets ?? 1;
+  const activeBurst = activeRow.burst ?? 1;
+  const defaultPellets = defaultRow.pellets ?? 1;
+  const defaultBurst = defaultRow.burst ?? 1;
+  const rawDps = activeRow.cooldown > 0 ? (activeRow.damage * activePellets * activeBurst) / activeRow.cooldown : activeRow.damage * activePellets * activeBurst;
+  const dps = activePellets > 1 || activeBurst > 1 ? Math.round(rawDps * 100) / 100 : Math.round(rawDps);
+  const defaultRawDps = defaultRow.cooldown > 0 ? (defaultRow.damage * defaultPellets * defaultBurst) / defaultRow.cooldown : defaultRow.damage * defaultPellets * defaultBurst;
+  const isComparing = selectedMod.id !== 'default';
+  const fmtDelta = (val: number, suffix = '', invertGood = false) => {
+    if (!isComparing || Math.abs(val) < 0.001) return null;
+    const rounded = Number.isInteger(val) ? val : Number(val.toFixed(2));
+    const good = invertGood ? val < 0 : val > 0;
+    return (
+      <span className={`ml-1 text-[9px] font-mono font-bold ${good ? 'text-emerald-400' : 'text-rose-400'}`}>
+        ({val > 0 ? `+${rounded}` : rounded}{suffix})
+      </span>
+    );
+  };
   const dmgMeta = DAMAGE_TYPE_META[activeRow.damageType];
 
   const reqs = [
@@ -144,6 +169,8 @@ export const ArmoryModBayModal: React.FC<ArmoryModBayModalProps> = ({
         ? createStarbreakerModel(0, 0, selectedModId)
         : towerType === 'vanguard_mech'
         ? createVanguardMechModel(0, false, selectedModId)
+        : towerType === 'shotgunner'
+        ? createShotgunnerModel(activeLevelIdx, selectedModId)
         : createCobalt9Model(0, 0, selectedModId);
     const obj = rig.rootPivot;
     obj.rotation.y = -0.45;
@@ -381,40 +408,75 @@ export const ArmoryModBayModal: React.FC<ArmoryModBayModalProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 <div className="p-2 border border-zinc-800/80 bg-zinc-900/40">
                   <div className="text-[9px] font-mono text-zinc-500">COST</div>
-                  <div className="text-sm font-black font-mono text-amber-300">
+                  <div className="text-sm font-black font-mono text-amber-300 flex items-baseline flex-wrap">
                     ${activeRow.cost.toLocaleString()}
+                    {fmtDelta(activeRow.cost - defaultRow.cost, '', true)}
                   </div>
                 </div>
                 <div className="p-2 border border-zinc-800/80 bg-zinc-900/40">
-                  <div className="text-[9px] font-mono text-zinc-500">DAMAGE</div>
-                  <div className="text-sm font-black font-mono text-white">
+                  <div className="text-[9px] font-mono text-zinc-500">
+                    {activePellets > 1 ? `DMG (×${activePellets})` : 'DAMAGE'}
+                  </div>
+                  <div className="text-sm font-black font-mono text-white flex items-baseline flex-wrap">
                     {activeRow.damage.toLocaleString()}
+                    {fmtDelta(activeRow.damage - defaultRow.damage)}
                   </div>
                 </div>
                 <div className="p-2 border border-zinc-800/80 bg-zinc-900/40">
-                  <div className="text-[9px] font-mono text-zinc-500">DPS</div>
-                  <div className="text-sm font-black font-mono text-sky-300">
+                  <div className="text-[9px] font-mono text-zinc-500">EST. DPS</div>
+                  <div className="text-sm font-black font-mono text-sky-300 flex items-baseline flex-wrap">
                     {dps.toLocaleString()}
+                    {fmtDelta(Number((rawDps - defaultRawDps).toFixed(2)))}
                   </div>
                 </div>
                 <div className="p-2 border border-zinc-800/80 bg-zinc-900/40">
                   <div className="text-[9px] font-mono text-zinc-500">COOLDOWN</div>
-                  <div className="text-sm font-black font-mono text-zinc-100">
+                  <div className="text-sm font-black font-mono text-zinc-100 flex items-baseline flex-wrap">
                     {activeRow.cooldown.toFixed(2)}s
+                    {fmtDelta(Number((activeRow.cooldown - defaultRow.cooldown).toFixed(2)), 's', true)}
                   </div>
                 </div>
                 <div className="p-2 border border-zinc-800/80 bg-zinc-900/40">
                   <div className="text-[9px] font-mono text-zinc-500">RANGE</div>
-                  <div className="text-sm font-black font-mono text-zinc-100">
+                  <div className="text-sm font-black font-mono text-zinc-100 flex items-baseline flex-wrap">
                     {activeRow.range}
+                    {fmtDelta(activeRow.range - defaultRow.range)}
                   </div>
                 </div>
                 <div className="p-2 border border-zinc-800/80 bg-zinc-900/40">
                   <div className="text-[9px] font-mono text-zinc-500">PIERCE</div>
-                  <div className="text-sm font-black font-mono text-emerald-300">
+                  <div className="text-sm font-black font-mono text-emerald-300 flex items-baseline flex-wrap">
                     {activeRow.pierce <= 1 ? '1 (NONE)' : activeRow.pierce}
+                    {fmtDelta(activeRow.pierce - defaultRow.pierce)}
                   </div>
                 </div>
+                {(activeRow.pellets !== undefined || activeRow.spreadDeg !== undefined || activeRow.burst !== undefined) && (
+                  <>
+                    <div className="p-2 border border-zinc-800/80 bg-zinc-900/40">
+                      <div className="text-[9px] font-mono text-zinc-500">PELLETS</div>
+                      <div className="text-sm font-black font-mono text-amber-200 flex items-baseline flex-wrap">
+                        {activePellets}
+                        {fmtDelta(activePellets - defaultPellets)}
+                      </div>
+                    </div>
+                    <div className="p-2 border border-zinc-800/80 bg-zinc-900/40">
+                      <div className="text-[9px] font-mono text-zinc-500">SPREAD</div>
+                      <div className="text-sm font-black font-mono text-zinc-100 flex items-baseline flex-wrap">
+                        {activeRow.spreadDeg ?? 0}°
+                        {fmtDelta((activeRow.spreadDeg ?? 0) - (defaultRow.spreadDeg ?? 0), '°', true)}
+                      </div>
+                    </div>
+                    <div className="p-2 border border-zinc-800/80 bg-zinc-900/40">
+                      <div className="text-[9px] font-mono text-zinc-500">BURST</div>
+                      <div className="text-sm font-black font-mono text-amber-300 flex items-baseline flex-wrap">
+                        {activeBurst}
+                        {isComparing && activeBurst > defaultBurst && (
+                          <span className="ml-1 text-[9px] font-mono font-bold text-emerald-400">NEW</span>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2 mt-2 text-[10px] font-mono text-zinc-300">
                 {activeRow.hidden && (
@@ -424,7 +486,17 @@ export const ArmoryModBayModal: React.FC<ArmoryModBayModalProps> = ({
                 )}
                 {activeRow.air && (
                   <span className="px-1.5 py-0.5 border border-sky-500/50 bg-sky-950/40 text-sky-200 flex items-center gap-1">
-                    <Zap className="w-3 h-3" /> AIR
+                    <Zap className="w-3 h-3" /> AIR {isComparing && !defaultRow.air ? '(NEW)' : ''}
+                  </span>
+                )}
+                {(activeRow.poisonDps ?? 0) > 0 && (
+                  <span className="px-1.5 py-0.5 border border-lime-500/60 bg-lime-950/45 text-lime-200">
+                    POISON {activeRow.poisonDps}/s · {activeRow.poisonDuration}s {isComparing && !(defaultRow.poisonDps ?? 0) ? '(NEW)' : ''}
+                  </span>
+                )}
+                {(activeRow.burnDps ?? 0) > 0 && (
+                  <span className="px-1.5 py-0.5 border border-orange-500/60 bg-orange-950/45 text-orange-200">
+                    BURN {activeRow.burnDps}/s · {activeRow.burnDuration}s
                   </span>
                 )}
                 <span className="px-1.5 py-0.5 border border-zinc-700 bg-zinc-900 text-zinc-300 flex items-center gap-1">

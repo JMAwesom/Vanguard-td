@@ -669,10 +669,19 @@ export function solidStanceApply(
     root.add(p.all);
     solidPoses.set(root, p);
   }
-  const goal = stance === 'prone' ? CROUCH_T + PRONE_T : stance === 'crouch' ? CROUCH_T : 0;
+  const goal = stance === 'prone' ? CROUCH_T + PRONE_T + BIPOD_T : stance === 'crouch' ? CROUCH_T : 0;
   let t = solidTimes.get(entity) ?? 0;
   t = goal > t ? Math.min(goal, t + dt) : Math.max(goal, t - dt);
   solidTimes.set(entity, t);
+
+  // Sync shared tracks map so isStanceSettled(entity, stance) returns true for solid-rig towers
+  let tr = tracks.get(entity);
+  if (!tr) {
+    tr = { t, engagedFor: 0, calmFor: 0 };
+    tracks.set(entity, tr);
+  } else {
+    tr.t = t;
+  }
 
   const crouch = THREE.MathUtils.smoothstep(t / CROUCH_T, 0, 1);
   const prone = THREE.MathUtils.smoothstep((t - CROUCH_T) / PRONE_T, 0, 1);

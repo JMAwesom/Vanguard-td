@@ -8,7 +8,11 @@ export type TowerModId =
   | 'rotary_minigun'
   | 'heavy_laser_sniper'
   | 'titan'
-  | 'rail_mech';
+  | 'rail_mech'
+  | 'buck_breaker'
+  | 'viper_choke';
+
+export type ModBayTowerType = 'starbreaker' | 'cobalt_9' | 'vanguard_mech' | 'shotgunner';
 
 export interface ModUnlockRequirement {
   accountLevel: number;
@@ -30,11 +34,18 @@ export interface ModLevelRow {
   hidden: boolean;
   air: boolean;
   special?: string;
+  pellets?: number;
+  spreadDeg?: number;
+  burst?: number;
+  burnDps?: number;
+  burnDuration?: number;
+  poisonDps?: number;
+  poisonDuration?: number;
 }
 
 export interface TowerModDef {
   id: TowerModId;
-  towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech';
+  towerType: ModBayTowerType;
   slot: 'default' | 'branch_a' | 'branch_b';
   name: string;
   shortLabel: string;
@@ -57,9 +68,10 @@ export const MOD_BAY_ENABLED_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>
   'starbreaker',
   'cobalt_9',
   'vanguard_mech',
+  'shotgunner',
 ]);
 
-export function hasModBay(type: TowerType): type is 'starbreaker' | 'cobalt_9' | 'vanguard_mech' {
+export function hasModBay(type: TowerType): type is ModBayTowerType {
   return MOD_BAY_ENABLED_TOWERS.has(type);
 }
 
@@ -652,7 +664,342 @@ function rowsToUpgrades(rows: ModLevelRow[]): UpgradeInfo[] {
   }));
 }
 
-export const TOWER_MODS: Record<'starbreaker' | 'cobalt_9' | 'vanguard_mech', TowerModDef[]> = {
+// ---------------------------------------------------------------------------
+// SHOTGUNNER (Default + Buck-Breaker + Viper-Choke)
+// ---------------------------------------------------------------------------
+
+export const SHOTGUNNER_DEFAULT_LEVELS: ModLevelRow[] = [
+  {
+    level: 0,
+    name: 'Standard Shotgunner',
+    cost: 1500,
+    damage: 10,
+    cooldown: 2.15,
+    range: 15,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 8,
+    pellets: 5,
+    spreadDeg: 8,
+    burst: 1,
+    hidden: false,
+    air: false,
+    special: '5 pellets (50 burst) · Heavy Bullet armor-pen',
+  },
+  {
+    level: 1,
+    name: 'Wrist Sleight',
+    cost: 750,
+    damage: 14,
+    cooldown: 1.9,
+    range: 15,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 8,
+    pellets: 5,
+    spreadDeg: 8,
+    burst: 1,
+    hidden: false,
+    air: false,
+    special: '+4 Dmg · -0.25s CD',
+  },
+  {
+    level: 2,
+    name: 'Bunker Buster',
+    cost: 1600,
+    damage: 20,
+    cooldown: 1.9,
+    range: 17,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 10,
+    pellets: 5,
+    spreadDeg: 8,
+    burst: 1,
+    hidden: false,
+    air: false,
+    special: '+6 Dmg · +2 Pierce · +2.0 Rng',
+  },
+  {
+    level: 3,
+    name: 'Agile Hands & NVG',
+    cost: 3100,
+    damage: 26,
+    cooldown: 1.6,
+    range: 17,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 10,
+    pellets: 5,
+    spreadDeg: 8,
+    burst: 1,
+    hidden: true,
+    air: false,
+    special: '+HIDDEN · -0.30s CD · +6 Dmg',
+  },
+  {
+    level: 4,
+    name: 'Choked Barrel & Flechette',
+    cost: 6400,
+    damage: 34,
+    cooldown: 1.6,
+    range: 19,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 10,
+    pellets: 5,
+    spreadDeg: 6,
+    burst: 1,
+    hidden: true,
+    air: false,
+    special: '6° Spread · +8 Dmg · +2.0 Rng',
+  },
+  {
+    level: 5,
+    name: "Dragon's Breath Incendiary Shells",
+    cost: 13500,
+    damage: 46,
+    cooldown: 1.6,
+    range: 19,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 10,
+    pellets: 7,
+    spreadDeg: 6,
+    burst: 1,
+    burnDps: 15,
+    burnDuration: 4,
+    hidden: true,
+    air: false,
+    special: '+12 Dmg · +BURN DoT [15/s for 4s] · +2 Pellets',
+  },
+];
+
+export const SHOTGUNNER_BUCK_BREAKER_LEVELS: ModLevelRow[] = [
+  {
+    level: 0,
+    name: 'Buck-Breaker',
+    cost: 1800,
+    damage: 6,
+    cooldown: 2.0,
+    range: 17,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 8,
+    pellets: 5,
+    spreadDeg: 8,
+    burst: 2,
+    hidden: false,
+    air: false,
+    special: '2-Round Burst (10 pellets per pull) · 30 est. DPS',
+  },
+  {
+    level: 1,
+    name: 'Wrist Sleight',
+    cost: 900,
+    damage: 9,
+    cooldown: 1.8,
+    range: 17,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 8,
+    pellets: 5,
+    spreadDeg: 8,
+    burst: 2,
+    hidden: false,
+    air: false,
+    special: '+3 Dmg · -0.20s CD · 2-Round Burst',
+  },
+  {
+    level: 2,
+    name: 'Bunker Buster',
+    cost: 1950,
+    damage: 13,
+    cooldown: 1.8,
+    range: 19,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 10,
+    pellets: 5,
+    spreadDeg: 8,
+    burst: 2,
+    hidden: false,
+    air: false,
+    special: '+4 Dmg · +2 Pierce · +2.0 Rng',
+  },
+  {
+    level: 3,
+    name: 'Agile Hands',
+    cost: 3750,
+    damage: 17,
+    cooldown: 1.55,
+    range: 19,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 10,
+    pellets: 5,
+    spreadDeg: 8,
+    burst: 2,
+    hidden: true,
+    air: false,
+    special: '+HIDDEN · -0.25s CD · +4 Dmg',
+  },
+  {
+    level: 4,
+    name: 'Twin-Mag Overdrive',
+    cost: 7600,
+    damage: 23,
+    cooldown: 1.45,
+    range: 21,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 12,
+    pellets: 6,
+    spreadDeg: 7,
+    burst: 2,
+    hidden: true,
+    air: false,
+    special: '+6 Dmg · +1 Pellet · +2 Pierce · 7° Spread',
+  },
+  {
+    level: 5,
+    name: 'Hellfire Double-Tap',
+    cost: 16200,
+    damage: 32,
+    cooldown: 1.35,
+    range: 21,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 12,
+    pellets: 7,
+    spreadDeg: 6,
+    burst: 2,
+    burnDps: 18,
+    burnDuration: 4,
+    hidden: true,
+    air: false,
+    special: '+9 Dmg · +BURN DoT [18/s for 4s] · 2×7 Pellet Burst',
+  },
+];
+
+export const SHOTGUNNER_VIPER_CHOKE_LEVELS: ModLevelRow[] = [
+  {
+    level: 0,
+    name: 'Viper-Choke',
+    cost: 2000,
+    damage: 8,
+    cooldown: 1.65,
+    range: 20,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 8,
+    pellets: 5,
+    spreadDeg: 2,
+    burst: 1,
+    poisonDps: 10,
+    poisonDuration: 5,
+    hidden: false,
+    air: true,
+    special: 'Tight 2° Spread · +AIR · Poison 10/s (5s)',
+  },
+  {
+    level: 1,
+    name: 'Wrist Sleight',
+    cost: 1050,
+    damage: 11,
+    cooldown: 1.45,
+    range: 20,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 8,
+    pellets: 5,
+    spreadDeg: 2,
+    burst: 1,
+    poisonDps: 10,
+    poisonDuration: 5,
+    hidden: false,
+    air: true,
+    special: '+3 Dmg · -0.20s CD · +AIR · Poison 10/s',
+  },
+  {
+    level: 2,
+    name: 'Venom Pressurizer',
+    cost: 2250,
+    damage: 15,
+    cooldown: 1.45,
+    range: 22,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 10,
+    pellets: 5,
+    spreadDeg: 2,
+    burst: 1,
+    poisonDps: 18,
+    poisonDuration: 6,
+    hidden: false,
+    air: true,
+    special: '+4 Dmg · +2 Pierce · Poison 18/s (6s)',
+  },
+  {
+    level: 3,
+    name: 'Long-Choke Rifling',
+    cost: 4200,
+    damage: 20,
+    cooldown: 1.25,
+    range: 24,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 10,
+    pellets: 5,
+    spreadDeg: 1.5,
+    burst: 1,
+    poisonDps: 22,
+    poisonDuration: 6,
+    hidden: true,
+    air: true,
+    special: '+HIDDEN · 1.5° Spread · +2.0 Rng · Poison 22/s',
+  },
+  {
+    level: 4,
+    name: 'Bio-Muzzle Suppressor',
+    cost: 8400,
+    damage: 26,
+    cooldown: 1.15,
+    range: 25,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 12,
+    pellets: 6,
+    spreadDeg: 1.5,
+    burst: 1,
+    poisonDps: 30,
+    poisonDuration: 7,
+    hidden: true,
+    air: true,
+    special: '+6 Dmg · +1 Pellet · Poison 30/s (7s)',
+  },
+  {
+    level: 5,
+    name: 'Apex Neurotoxin',
+    cost: 18000,
+    damage: 36,
+    cooldown: 1.05,
+    range: 26,
+    accuracy: 86,
+    damageType: 'heavy_bullet',
+    pierce: 14,
+    pellets: 7,
+    spreadDeg: 1,
+    burst: 1,
+    poisonDps: 45,
+    poisonDuration: 8,
+    hidden: true,
+    air: true,
+    special: '+10 Dmg · 1° Laser Choke · Poison 45/s (8s) · +AIR',
+  },
+];
+
+export const TOWER_MODS: Record<ModBayTowerType, TowerModDef[]> = {
   vanguard_mech: [
     {
       id: 'default',
@@ -845,15 +1192,80 @@ export const TOWER_MODS: Record<'starbreaker' | 'cobalt_9' | 'vanguard_mech', To
       upgrades: rowsToUpgrades(COBALT9_HEAVY_LASER_SNIPER_LEVELS),
     },
   ],
+  shotgunner: [
+    {
+      id: 'default',
+      towerType: 'shotgunner',
+      slot: 'default',
+      name: 'Standard Shotgunner',
+      shortLabel: 'DEFAULT',
+      tagline: 'Heavy-Gauge Combat Breacher',
+      summary:
+        'Pierces enemies with a shotgun dealing high damage. Ignites enemies at max level.',
+      damageType: 'heavy_bullet',
+      unlimitedAmmo: false,
+      placeCost: 1500,
+      baseDamage: 10,
+      baseCooldown: 2.15,
+      baseRange: 15,
+      baseAccuracy: 86,
+      basePierce: 8,
+      unlock: { accountLevel: 1, kills: 0, wins: 0, credits: 0 },
+      levels: SHOTGUNNER_DEFAULT_LEVELS,
+      upgrades: rowsToUpgrades(SHOTGUNNER_DEFAULT_LEVELS),
+    },
+    {
+      id: 'buck_breaker',
+      towerType: 'shotgunner',
+      slot: 'branch_a',
+      name: 'Buck-Breaker',
+      shortLabel: 'MOD A · BUCK-BREAKER',
+      tagline: '2-Round Rapid Burst Breacher',
+      summary:
+        'Twin-mag conversion unleashes 2 rapid blasts per trigger pull (10 Heavy Bullet pellets total) for higher sustained DPS (30 vs 23.26 default).',
+      damageType: 'heavy_bullet',
+      unlimitedAmmo: false,
+      placeCost: 1800,
+      baseDamage: 6,
+      baseCooldown: 2.0,
+      baseRange: 17,
+      baseAccuracy: 86,
+      basePierce: 8,
+      unlock: { accountLevel: 75, kills: 3000, wins: 5, credits: 25000 },
+      levels: SHOTGUNNER_BUCK_BREAKER_LEVELS,
+      upgrades: rowsToUpgrades(SHOTGUNNER_BUCK_BREAKER_LEVELS),
+    },
+    {
+      id: 'viper_choke',
+      towerType: 'shotgunner',
+      slot: 'branch_b',
+      name: 'Viper-Choke',
+      shortLabel: 'MOD B · VIPER-CHOKE',
+      tagline: 'Tight 2° Spread · Toxic Poison · Anti-Air',
+      summary:
+        'Long-choke rifled suppressor tightens spread to 2°, adds corrosive Poison DoT (10/s for 5s), and engages [Air] targets from placement.',
+      damageType: 'heavy_bullet',
+      unlimitedAmmo: false,
+      placeCost: 2000,
+      baseDamage: 8,
+      baseCooldown: 1.65,
+      baseRange: 20,
+      baseAccuracy: 86,
+      basePierce: 8,
+      unlock: { accountLevel: 100, kills: 5000, wins: 10, credits: 35000 },
+      levels: SHOTGUNNER_VIPER_CHOKE_LEVELS,
+      upgrades: rowsToUpgrades(SHOTGUNNER_VIPER_CHOKE_LEVELS),
+    },
+  ],
 };
 
-export function getModDef(towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId?: string | null): TowerModDef {
+export function getModDef(towerType: ModBayTowerType, modId?: string | null): TowerModDef {
   const list = TOWER_MODS[towerType];
   return list.find((m) => m.id === modId) ?? list[0];
 }
 
 export function getModLevelRow(
-  towerType: 'starbreaker' | 'cobalt_9' | 'vanguard_mech',
+  towerType: ModBayTowerType,
   modId: string | undefined | null,
   tier: number
 ): ModLevelRow {

@@ -1,6 +1,6 @@
 import type { EnemyStats, EnemyType, GunslingerWeaponChoice, TowerType, UnitType, UpgradeInfo } from './types';
 
-export type TacticalDamageType = 'bullet' | 'laser' | 'heavy_laser' | 'collision' | 'blast' | 'nuclear' | 'sonic';
+export type TacticalDamageType = 'bullet' | 'heavy_bullet' | 'laser' | 'heavy_laser' | 'collision' | 'blast' | 'nuclear' | 'sonic';
 export type TacticalStance = 'stand' | 'crouch' | 'prone';
 
 export const AOE_CORE_RADIUS = 0.6;
@@ -27,6 +27,12 @@ export const DAMAGE_TYPE_META: Record<
     short: 'BLT',
     badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/50',
     hex: '#fbbf24',
+  },
+  heavy_bullet: {
+    label: 'HEAVY BULLET',
+    short: 'HBLT',
+    badgeClass: 'bg-gradient-to-r from-amber-500/30 to-yellow-500/25 text-amber-200 border-amber-400/75',
+    hex: '#f59e0b',
   },
   laser: {
     label: 'LASER',
@@ -73,6 +79,9 @@ export function getTowerDamageType(
   tier6 = false,
   modId?: string | null
 ): TacticalDamageType {
+  if (type === 'shotgunner') {
+    return 'heavy_bullet';
+  }
   if (type === 'marksman') {
     if (tier6 || topTier >= 5) return 'nuclear';
     if (topTier >= 3) return 'laser';
@@ -154,13 +163,13 @@ export const ENEMY_ARCHETYPE_RESISTS: Record<
   EnemyArchetype,
   Partial<Record<TacticalDamageType, number>>
 > = {
-  light: { bullet: 0, laser: 0, heavy_laser: -10, collision: -25, blast: -15, nuclear: 0, sonic: 0 },
-  armored: { bullet: 45, laser: -20, heavy_laser: -30, collision: 25, blast: -25, nuclear: 0, sonic: 0 },
-  shielded: { bullet: 20, laser: 45, heavy_laser: 22, collision: -30, blast: 0, nuclear: 0, sonic: 0 },
-  bio: { bullet: 50, laser: -15, heavy_laser: -30, collision: 60, blast: 20, nuclear: 0, sonic: 0 },
+  light: { bullet: 0, heavy_bullet: 0, laser: 0, heavy_laser: -10, collision: -25, blast: -15, nuclear: 0, sonic: 0 },
+  armored: { bullet: 45, heavy_bullet: 20, laser: -20, heavy_laser: -30, collision: 25, blast: -25, nuclear: 0, sonic: 0 },
+  shielded: { bullet: 20, heavy_bullet: 0, laser: 45, heavy_laser: 22, collision: -30, blast: 0, nuclear: 0, sonic: 0 },
+  bio: { bullet: 50, heavy_bullet: 25, laser: -15, heavy_laser: -30, collision: 60, blast: 20, nuclear: 0, sonic: 0 },
   nuclear: { nuclear: 45 }, // Never immune
   sonic_resilient: { sonic: 50 }, // Slow debuff still applies at full strength
-  air: { bullet: 0, laser: -15, heavy_laser: -25, collision: 100, blast: -25, nuclear: 0, sonic: 0 },
+  air: { bullet: 0, heavy_bullet: 0, laser: -15, heavy_laser: -25, collision: 100, blast: -25, nuclear: 0, sonic: 0 },
 };
 
 export function classifyEnemyArchetypes(enemyType: EnemyType, stats: EnemyStats): EnemyArchetype[] {
@@ -334,6 +343,7 @@ const FULL_STANCE_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
   'sonic_soldier',
   'jtac',
   'drone_operator',
+  'shotgunner',
 ]);
 
 const CROUCH_ONLY_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
@@ -374,6 +384,7 @@ export function getTowerBaseAccuracy(
   }
   if (type === 'assassin') return 94;
   if (type === 'contractor') return 85;
+  if (type === 'shotgunner') return 86;
   if (type === 'engineer') return 86;
   if (type === 'sonic_soldier' || type === 'headhunter' || type === 'mortar' || type === 'meltdown') return 100;
   if (type === 'aa_gunner') return topTier >= 3 ? 88 : 100; // homing missiles never miss
@@ -455,6 +466,13 @@ const MILITARY_FLAVOR_BY_TOWER: Partial<Record<TowerType, string[]>> = {
     'Pressurized fuel tanks and hazard suits clear tight choke points.',
     'Heavy ballistic plating built to walk straight through gunfire.',
     'Shoulder-launched anti-armor missiles anchor the final line.',
+  ],
+  shotgunner: [
+    'Polished bolt track and taped forend cut critical shell-cycling time.',
+    'Heavy high-brass breaching shells punch cleanly through packed ranks.',
+    'Flip-down NVG optic locks onto stealth runners pushing the wire.',
+    'Choked tactical barrel condenses flechette spread into a brutal wall.',
+    'Dragon\'s Breath magnesium loads light the entire corridor ablaze.',
   ],
 };
 

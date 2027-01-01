@@ -59,9 +59,12 @@ import {
 } from 'lucide-react';
 import { GlobalCampaignModal } from './components/GlobalCampaignModal';
 import { ArmoryModBayModal } from './components/ArmoryModBayModal';
-import { hasModBay, type TowerModId } from './game/mods';
+import { TacticalLoadingScreen } from './components/TacticalLoadingScreen';
+import { HumveeConvoyScreen } from './components/HumveeConvoyScreen';
+import { OrbitalLaserTabletModal } from './components/OrbitalLaserTabletModal';
+import { hasModBay, type ModBayTowerType, type TowerModId } from './game/mods';
 import { getResolvedTowerDef } from './game/towers';
-import { CONTRACTS_LEVEL_REQ, FORGE_LEVEL_REQ } from './game/campaign';
+import { CAMPAIGN_OPERATIONS, CONTRACTS_LEVEL_REQ, FORGE_LEVEL_REQ } from './game/campaign';
 import type { LobbyActivePrompt, LobbyStationId } from './game/commandLobbyScene';
 import { TowerCompareModal } from './components/TowerCompareModal';
 import {
@@ -158,8 +161,7 @@ const PROJECT_MIRE_ENEMIES: EnemyType[] = [
 
 const MAP_LIST: MapId[] = ['river_crossing', 'desert_outpost', 'military_base', 'desert_insurgent_base', 'harbor', 'scrapyard_yard'];
 const DIFFICULTY_LIST: DifficultyId[] = ['easy', 'intermediate', 'elite', 'expert'];
-const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line'];
-const ONE_BASED_LEVEL_TOWERS = new Set<TowerType>(['pmc_base', 'strike_team', 'droid_station', 'supply_line', 'marksman']);
+const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'shotgunner', 'gunboat', 'barracks', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line'];
 const INSURGENT_ENEMIES: EnemyType[] = [
   'infantry',
   'scout',
@@ -271,7 +273,7 @@ export default function App() {
   const [lobbyTab, setLobbyTab] = useState<LobbyTab>('deploy');
   const [lobbyPanelOpen, setLobbyPanelOpen] = useState(false);
   const [deploySubTab, setDeploySubTab] = useState<DeploySubTab>('operations');
-  const [masterySubTab, setMasterySubTab] = useState<MasterySubTab>('mastery');
+  const [masterySubTab, setMasterySubTab] = useState<MasterySubTab>('contracts');
   const [shopFilter, setShopFilter] = useState<ShopFilter>('all');
   const [titleMap, setTitleMap] = useState<MapId>('river_crossing');
   const [titleDiff, setTitleDiff] = useState<DifficultyId>('easy');
@@ -293,10 +295,12 @@ export default function App() {
   const lastMatIdRef = useRef<number>(0);
   const [fabNotice, setFabNotice] = useState<string>('');
   const [selectedFab, setSelectedFab] = useState<'cobalt_9' | 'headhunter' | 'vanguard_mech' | 'starbreaker'>('cobalt_9');
-  const [modBayTower, setModBayTower] = useState<'starbreaker' | 'cobalt_9' | 'vanguard_mech' | null>(null);
+  const [modBayTower, setModBayTower] = useState<ModBayTowerType | null>(null);
   const [barracksTab, setBarracksTab] = useState<string>('all');
   const [showAudioModal, setShowAudioModal] = useState(false);
   const [openTablet, setOpenTablet] = useState<'drone' | 'jtac' | null>(null);
+  const [orbitalTabletTowerId, setOrbitalTabletTowerId] = useState<number | null>(null);
+  const [bootLoading, setBootLoading] = useState(true);
   const [eventIdx, setEventIdx] = useState(0);
   const [hpFlash, setHpFlash] = useState(false);
   const lastHpRef = useRef<number>(999999);
@@ -307,16 +311,49 @@ export default function App() {
   const [waveRadio, setWaveRadio] = useState<{ id: number; message: string; isBoss: boolean } | null>(null);
   const lastWaveRadioRef = useRef<number>(0);
   const [eventLoading, setEventLoading] = useState<string | null>(null);
+  const [convoyState, setConvoyState] = useState<{ difficulty: DifficultyId; isSandbox: boolean } | null>(null);
+  const [loadingScreen, setLoadingScreen] = useState<{
+    title: string;
+    subtitle: string;
+    intelBadge: string;
+    detailLine?: string;
+    accentHex?: string;
+  } | null>(null);
+
+  const transitionScene = useCallback(
+    (
+      meta: { title: string; subtitle: string; intelBadge: string; detailLine?: string; accentHex?: string },
+      swapFn: () => void,
+      durationMs = 820
+    ) => {
+      setLoadingScreen(meta);
+      window.setTimeout(() => {
+        try {
+          swapFn();
+        } finally {
+          window.setTimeout(() => setLoadingScreen(null), 280);
+        }
+      }, durationMs);
+    },
+    []
+  );
 
   const launchEventWithTransition = useCallback((label: string, fn: () => void) => {
-    setEventLoading(label);
+    setConvoyState(null);
+    engineRef.current?.setExternalRenderSuspended(false);
+    setLoadingScreen({
+      title: label,
+      subtitle: 'SPECIAL OPERATION DEPLOYMENT',
+      intelBadge: 'ISOLATED MAP',
+      accentHex: '#a855f7',
+    });
     window.setTimeout(() => {
       try {
         fn();
       } finally {
-        window.setTimeout(() => setEventLoading(null), 260);
+        window.setTimeout(() => setLoadingScreen(null), 320);
       }
-    }, 240);
+    }, 640);
   }, []);
 
   useEffect(() => {
@@ -341,7 +378,12 @@ export default function App() {
     const initialProfile = engine.getProfile();
     setProfile(initialProfile);
     setNameDraft(initialProfile.name);
+    // Dismiss initial boot loading screen once 3D lobby finishes warming up
+    const bootTimer = window.setTimeout(() => {
+      setBootLoading(false);
+    }, 1050);
     return () => {
+      window.clearTimeout(bootTimer);
       engine.dispose();
       engineRef.current = null;
     };
@@ -686,6 +728,7 @@ export default function App() {
     if (type === 'vanguard_mech') return <Cpu className="w-4 h-4 text-cyan-300" />;
     if (type === 'droid_station') return <Cpu className="w-4 h-4 text-sky-300" />;
     if (type === 'supply_line') return <Plane className="w-4 h-4 text-emerald-300" />;
+    if (type === 'shotgunner') return <Crosshair className="w-4 h-4 text-amber-400" />;
     if (type === 'gunboat') return <Anchor className="w-4 h-4 text-[#b6c9b4]" />;
     return <Shield className="w-4 h-4 text-[#9ec278]" />;
   };
@@ -840,7 +883,7 @@ export default function App() {
                   },
                   active: showCodex,
                 },
-                { id: 'mastery', label: 'MASTERY', accent: '#9d7b54', icon: <Star className="h-4 w-4" />, onClick: () => openLobbyTab('mastery'), active: lobbyPanelOpen && lobbyTab === 'mastery' },
+                { id: 'mastery', label: 'CONTRACTS', accent: '#9d7b54', icon: <ScrollText className="h-4 w-4" />, onClick: () => { setMasterySubTab('contracts'); openLobbyTab('mastery'); }, active: lobbyPanelOpen && lobbyTab === 'mastery' },
                 { id: 'fabrication', label: 'FORGE', accent: '#b05a3c', icon: <Flame className="h-4 w-4" />, onClick: () => openLobbyTab('fabrication'), active: lobbyPanelOpen && lobbyTab === 'fabrication' },
                 {
                   id: 'compare',
@@ -939,18 +982,53 @@ export default function App() {
             completedCampaignNodes={profile.completedCampaignNodes ?? []}
             profile={profile}
             onPlayClick={() => engineRef.current?.playUiClick()}
-            onLaunchNode={(node, isSandbox) => {
-              const ok = engineRef.current?.startCampaignNode(node, isSandbox);
-              if (ok) {
-                setShowCampaign(false);
-                setLobbyPanelOpen(false);
-              } else {
-                showLobbyNotice(
-                  profile.equippedTowers.length === 0
-                    ? 'EQUIP AT LEAST ONE TOWER AT THE ARMORY BEFORE DEPLOYING'
-                    : 'OPERATION LOCKED — CHECK LEVEL AND PREVIOUS MAP CLEARS'
-                );
+            onLaunchConvoy={(difficulty, isSandbox) => {
+              if (profile.equippedTowers.length === 0) {
+                showLobbyNotice('EQUIP AT LEAST ONE TOWER AT THE ARMORY BEFORE DEPLOYING');
+                return;
               }
+              const opDef = CAMPAIGN_OPERATIONS[difficulty];
+              setShowCampaign(false);
+              setLobbyPanelOpen(false);
+              transitionScene(
+                {
+                  title: isSandbox ? 'SANDBOX CONVOY EN ROUTE' : `${opDef.codename} CONVOY`,
+                  subtitle: 'COMMAND BASE → ARMORED HUMVEE',
+                  intelBadge: isSandbox ? 'SANDBOX' : opDef.id.toUpperCase(),
+                  detailLine: isSandbox
+                    ? 'Wargame Proving Ground · $99,999 Starting Cash'
+                    : `${opDef.title} · ${opDef.maxWaves} Waves · Pick Sector Inside Humvee`,
+                  accentHex: isSandbox ? '#48d1e8' : opDef.accentHex,
+                },
+                () => {
+                  engineRef.current?.setExternalRenderSuspended(true);
+                  setConvoyState({ difficulty, isSandbox });
+                }
+              );
+            }}
+            onLaunchNode={(node, isSandbox) => {
+              if (profile.equippedTowers.length === 0) {
+                showLobbyNotice('EQUIP AT LEAST ONE TOWER AT THE ARMORY BEFORE DEPLOYING');
+                return;
+              }
+              setShowCampaign(false);
+              setLobbyPanelOpen(false);
+              transitionScene(
+                {
+                  title: node.name,
+                  subtitle: 'DIRECT SECTOR INSERTION',
+                  intelBadge: isSandbox ? 'SANDBOX' : node.difficulty.toUpperCase(),
+                  detailLine: `${node.region} · ${node.theme.terrainNote}`,
+                  accentHex: isSandbox ? '#48d1e8' : '#f0ad42',
+                },
+                () => {
+                  engineRef.current?.setExternalRenderSuspended(false);
+                  const ok = engineRef.current?.startCampaignNode(node, isSandbox);
+                  if (!ok) {
+                    showLobbyNotice('OPERATION LOCKED — CHECK LEVEL AND PREVIOUS MAP CLEARS');
+                  }
+                }
+              );
             }}
             onLaunchChallenge={(challengeId) => {
               engineRef.current?.startChallenge(challengeId);
@@ -982,6 +1060,8 @@ export default function App() {
                   ? (profile.starbreakerKills ?? 0)
                   : modBayTower === 'cobalt_9'
                   ? (profile.cobalt9Kills ?? 0)
+                  : modBayTower === 'shotgunner'
+                  ? (profile.shotgunnerKills ?? 0)
                   : (profile.vanguardMechKills ?? 0)
               }
               towerWins={
@@ -989,16 +1069,18 @@ export default function App() {
                   ? (profile.starbreakerWins ?? 0)
                   : modBayTower === 'cobalt_9'
                   ? (profile.cobalt9Wins ?? 0)
+                  : modBayTower === 'shotgunner'
+                  ? (profile.shotgunnerWins ?? 0)
                   : (profile.vanguardMechWins ?? 0)
               }
               unlockedMods={profile.unlockedMods?.[modBayTower] ?? ['default']}
               equippedModId={profile.equippedMods?.[modBayTower] ?? 'default'}
-              onUnlockMod={(tower: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId) => {
+              onUnlockMod={(tower: ModBayTowerType, modId: TowerModId) => {
                 const ok = engineRef.current?.unlockTowerMod(tower, modId) ?? false;
                 if (ok) engineRef.current?.playUiClick();
                 return ok;
               }}
-              onEquipMod={(tower: 'starbreaker' | 'cobalt_9' | 'vanguard_mech', modId: TowerModId) => {
+              onEquipMod={(tower: ModBayTowerType, modId: TowerModId) => {
                 const ok = engineRef.current?.equipTowerMod(tower, modId) ?? false;
                 if (ok) engineRef.current?.playUiClick();
                 return ok;
@@ -1023,7 +1105,7 @@ export default function App() {
                     : lobbyTab === 'shop'
                     ? 'ARMORY / SHOP'
                     : lobbyTab === 'mastery'
-                    ? 'MASTERY, CONTRACTS & CHALLENGES'
+                    ? 'CONTRACTS & CHALLENGES'
                     : lobbyTab === 'fabrication'
                     ? 'PROTOTYPE FORGE'
                     : 'SERVICE RECORD'}
@@ -1048,11 +1130,9 @@ export default function App() {
                       : lobbyTab === 'shop'
                       ? `FUNDS: $${profile.credits.toLocaleString()}`
                       : lobbyTab === 'mastery'
-                      ? masterySubTab === 'contracts'
-                        ? `FRONTIER BOUNTY CONTRACTS · ${STRIKE_TEAM_CONTRACTS_REQUIRED} REQUIRED`
-                        : masterySubTab === 'challenges'
+                      ? masterySubTab === 'challenges'
                         ? `${profile.completedChallenges.length} / ${CHALLENGES.length} CHALLENGES CLEARED`
-                        : 'TOWER MASTERY PROGRESSION'
+                        : `FRONTIER BOUNTY CONTRACTS · ${STRIKE_TEAM_CONTRACTS_REQUIRED} REQUIRED`
                       : lobbyTab === 'achievements'
                       ? `ACHIEVEMENTS · ${profile.claimedAchievements.length}/${ACHIEVEMENTS.length} CLAIMED`
                       : `COMMANDER PROFILE · LV.${levelInfo.level}`}
@@ -1108,11 +1188,10 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Merged Sub-Tab Switcher for Mastery (Tower Mastery / Contracts) */}
+                {/* Sub-Tab Switcher for Contracts & Challenges (Mastery tab removed) */}
                 {lobbyTab === 'mastery' && (
                   <div className="shrink-0 flex items-center gap-1.5 px-4 py-2 border-b border-[#4c564e]/50 bg-[#151a14]/95 overflow-x-auto">
                     {([
-                      { id: 'mastery', label: 'Tower Mastery', icon: <Star className="w-3.5 h-3.5" /> },
                       { id: 'contracts', label: 'Contracts', icon: <ScrollText className="w-3.5 h-3.5" /> },
                       { id: 'challenges', label: `Challenges (${profile.completedChallenges.length}/${CHALLENGES.length})`, icon: <Trophy className="w-3.5 h-3.5" /> },
                     ] as { id: MasterySubTab; label: string; icon: React.ReactNode }[]).map((sub) => {
@@ -1767,7 +1846,6 @@ export default function App() {
                       { id: 'deploy', label: 'Deploy', icon: <Play className="w-3.5 h-3.5" /> },
                       { id: 'loadout', label: 'Inv', icon: <Layers className="w-3.5 h-3.5" /> },
                       { id: 'shop', label: 'Shop', icon: <ShoppingBag className="w-3.5 h-3.5" /> },
-                      { id: 'mastery', label: 'Mastery', icon: <Star className="w-3.5 h-3.5" /> },
                       { id: 'fabrication', label: 'Forge', icon: <Flame className="w-3.5 h-3.5" /> },
                       { id: 'profile', label: 'Prof', icon: <User className="w-3.5 h-3.5" /> },
                     ] as { id: LobbyTab; label: string; icon: React.ReactNode }[]).map((tab) => {
@@ -2363,10 +2441,7 @@ export default function App() {
                       const equipped = profile.equippedTowers.includes(item.type);
                       const loadoutFull = profile.equippedTowers.length >= MAX_EQUIPPED_TOWERS;
                       const canAfford = profile.credits >= item.cost;
-                      const reqMasteries = item.requiredMasteredTowers ?? 0;
-                      const curMasteries = reqMasteries > 0 ? getMasteredTowerCount(profile) : 0;
-                      const meetsMasteryGate = reqMasteries === 0 || curMasteries >= reqMasteries;
-                      const canUnlock = canAfford && meetsMasteryGate;
+                      const canUnlock = canAfford;
                       const cfg = getResolvedTowerDef(item.type, profile.equippedMods?.[item.type]);
                       const placementLabel =
                         cfg.placement === 'cliff'
@@ -2416,17 +2491,6 @@ export default function App() {
                           <p className="text-xs text-[#c9c0a8] leading-relaxed flex-1">
                             {item.tagline}
                           </p>
-                          {!owned && reqMasteries > 0 && (
-                            <div
-                              className={`text-[11px] font-mono px-2 py-1 rounded border ${
-                                meetsMasteryGate
-                                  ? 'bg-[#5f7d43]/12 border-[#7c9e59]/45 text-[#9ec278]'
-                                  : 'bg-[#9e2a24]/12 border-[#9e2a24]/45 text-[#e8b0ac]'
-                              }`}
-                            >
-                              Mastered Towers Required: {Math.min(curMasteries, reqMasteries)} / {reqMasteries}
-                            </div>
-                          )}
                           {owned ? (
                             <button
                               onClick={() => handleEquipToggle(item.type)}
@@ -2450,9 +2514,7 @@ export default function App() {
                                   : 'bg-[#282f28] text-[#7d7868] cursor-not-allowed'
                               }`}
                             >
-                              {!meetsMasteryGate
-                                ? `Locked · Need ${reqMasteries} Mastered (${curMasteries}/${reqMasteries})`
-                                : canAfford
+                              {canAfford
                                 ? `Unlock for ${item.cost.toLocaleString()} CR`
                                 : `Need ${(item.cost - profile.credits).toLocaleString()} More CR`}
                             </button>
@@ -3150,8 +3212,8 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB: MASTERY -> TOWER MASTERY */}
-            {lobbyTab === 'mastery' && masterySubTab === 'mastery' && (() => {
+            {/* Tower Mastery tab panel removed */}
+            {false && lobbyTab === 'mastery' && masterySubTab === 'mastery' && (() => {
               const selectedM: TowerType = MASTERY_TOWER_ORDER.includes(profile.selectedMasteryTower)
                 ? profile.selectedMasteryTower
                 : 'ranger';
@@ -4486,18 +4548,6 @@ export default function App() {
                 {snap.wave >= snap.maxWaves ? 'Max Wave' : `Spawn W${snap.wave + 1}`}
               </button>
               <button
-                onClick={() => engineRef.current?.toggleSandboxTier6()}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-xs font-mono font-semibold cursor-pointer transition-colors ${
-                  snap.sandboxAllowTier6
-                    ? 'bg-[#d99026]/25 border-[#d99026] text-[#e8c682]'
-                    : 'bg-[#282f28] border-[#5d685f] text-[#9a927d] hover:text-[#dfd8c4]'
-                }`}
-                title="Allow testing Tier 6 APEX upgrades freely in Sandbox Mode"
-              >
-                <Crown className="w-3 h-3" />
-                T6 {snap.sandboxAllowTier6 ? 'ON' : 'OFF'}
-              </button>
-              <button
                 onClick={() => engineRef.current?.resetMatch()}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#282f28] hover:bg-[#374037] border border-[#5d685f] text-[#dfd8c4] text-xs font-medium cursor-pointer"
               >
@@ -4594,15 +4644,11 @@ export default function App() {
                     >
                       {sel.name}
                     </h2>
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-slate-800 border border-slate-600 text-xs font-mono font-bold tabular-nums text-amber-300">
-                      {sel.isTier6
-                        ? 'T6 APEX'
-                        : sel.isOnePath
-                        ? ONE_BASED_LEVEL_TOWERS.has(sel.type)
-                          ? `Lv.${sel.topTier + 1}/${(sel.maxTier ?? 4) + 1}`
-                          : `Lv.${sel.topTier}/${sel.maxTier ?? 5}`
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-slate-800 border border-slate-600 text-xs font-mono font-bold tabular-nums text-red-400">
+                      {sel.isOnePath || sel.branchState === 'linear'
+                        ? `LV ${Math.min(sel.topTier, sel.maxTier ?? 5)} / ${sel.maxTier ?? 5}`
                         : sel.branchState
-                        ? `Lv.${Math.max(sel.topTier, sel.bottomTier)}/5`
+                        ? `LV ${Math.min(Math.max(sel.topTier, sel.bottomTier), 5)} / 5`
                         : `${sel.topTier}-${sel.bottomTier}`}
                     </span>
                   </div>
@@ -4661,17 +4707,13 @@ export default function App() {
                 key={`${sel.id}-${sel.topTier}-${sel.bottomTier}-${sel.isTier6 ? 'apex' : 'std'}-${sel.gunslingerWeapon ?? ''}`}
                 className="inspector-update-flash short:flex short:flex-col"
               >
-                {(sel.topTier > 0 || sel.bottomTier > 0 || sel.isTier6) && (
-                  <div className="upgrade-banner-flash pointer-events-none mb-2 px-2.5 py-1 rounded-[2px] bg-amber-950/70 border border-amber-400/60 flex items-center justify-between text-[10px] font-mono font-bold text-amber-200">
+                {(sel.topTier > 0 || sel.bottomTier > 0) && (
+                  <div className="upgrade-banner-flash pointer-events-none mb-2 px-2.5 py-1 rounded-[2px] bg-red-950/60 border border-red-500/50 flex items-center justify-between text-[10px] font-mono font-bold text-red-200">
                     <span>
-                      {sel.isTier6
-                        ? 'APEX TIER 6 ONLINE'
-                        : sel.isOnePath
-                        ? ONE_BASED_LEVEL_TOWERS.has(sel.type)
-                          ? `UPGRADED · LV.${sel.topTier + 1}/${(sel.maxTier ?? 4) + 1}`
-                          : `UPGRADED · LV.${sel.topTier}/${sel.maxTier ?? 5}`
+                      {sel.isOnePath || sel.branchState === 'linear'
+                        ? `UPGRADED · LV ${Math.min(sel.topTier, sel.maxTier ?? 5)} / ${sel.maxTier ?? 5}`
                         : sel.branchState
-                        ? `UPGRADED · LV.${Math.max(sel.topTier, sel.bottomTier)}/5`
+                        ? `UPGRADED · LV ${Math.min(Math.max(sel.topTier, sel.bottomTier), 5)} / 5`
                         : `UPGRADED · ${sel.topTier}-${sel.bottomTier}`}
                     </span>
                     <span className="text-emerald-300">READY</span>
@@ -4774,6 +4816,18 @@ export default function App() {
                         </button>
                       );
                     })}
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between border-t border-slate-700/70 pt-1 font-mono text-[9px]">
+                    <span className="text-slate-400">Active Effect</span>
+                    <span className="font-semibold text-amber-200">
+                      {(sel.stance ?? 'stand') === 'stand'
+                        ? '+20% Turn Speed'
+                        : (sel.stance ?? 'stand') === 'crouch'
+                        ? '+10% Acc · +12% ROF · -25% Stun'
+                        : sel.stanceReady
+                        ? '+22% Acc · +15% Rng · +15% Crit'
+                        : 'Settling Bipod...'}
+                    </span>
                   </div>
                 </div>
               )}
@@ -4879,9 +4933,14 @@ export default function App() {
                 </div>
               ) : null}
 
-              {/* Vanguard Mech Manual Pilot Mode Button (no global hotkey) */}
+              {/* Vanguard Mech Manual Pilot Mode & Variant Signature Controls */}
               {sel.type === 'vanguard_mech' && (
-                <div className="mb-3">
+                <div className="mb-3 space-y-2">
+                  {sel.mechAirlifting && (
+                    <div className="px-2.5 py-1.5 rounded-[2px] border border-amber-400/60 bg-amber-950/50 text-amber-200 font-mono text-[10px] font-bold uppercase tracking-wider text-center animate-pulse">
+                      CARGO AIRLIFT IN PROGRESS · UPGRADES LOCKED
+                    </div>
+                  )}
                   {snap.mechPilot?.towerId === sel.id ? (
                     <button
                       onClick={() => engineRef.current?.exitMechPilotMode()}
@@ -4891,10 +4950,77 @@ export default function App() {
                     </button>
                   ) : (
                     <button
+                      disabled={!!sel.mechAirlifting}
                       onClick={() => engineRef.current?.enterMechPilotMode(sel.id)}
-                      className="w-full min-h-[38px] py-2 px-3 rounded-[2px] bg-[#0e3f52] hover:bg-[#14556e] border border-[#38bdf8]/70 text-[#e0f2fe] font-stencil text-xs font-bold tracking-[0.12em] uppercase cursor-pointer transition-colors"
+                      className={`w-full min-h-[38px] py-2 px-3 rounded-[2px] border font-stencil text-xs font-bold tracking-[0.12em] uppercase transition-colors ${
+                        sel.mechAirlifting
+                          ? 'bg-slate-900/70 border-slate-700 text-slate-500 cursor-not-allowed'
+                          : 'bg-[#0e3f52] hover:bg-[#14556e] border-[#38bdf8]/70 text-[#e0f2fe] cursor-pointer'
+                      }`}
                     >
                       [ENTER PILOT MODE]
+                    </button>
+                  )}
+
+                  {/* Variant Signature Active Abilities */}
+                  {(sel.mechVariant ?? 'default') === 'default' && (
+                    <button
+                      disabled={!!sel.mechAirlifting || !sel.mechShieldBashReady}
+                      onClick={() => engineRef.current?.fireMechShieldBash(sel.id)}
+                      className={`w-full py-2 px-3 rounded-[2px] border font-mono text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                        !sel.mechAirlifting && sel.mechShieldBashReady
+                          ? 'border-amber-400 bg-amber-950/60 hover:bg-amber-900/70 text-amber-200 cursor-pointer'
+                          : 'border-slate-700 bg-slate-900/60 text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      {sel.mechShieldBashReady
+                        ? 'SHIELD BASH · 500 DMG + STUN'
+                        : `SHIELD BASH RECHARGING · ${(sel.mechShieldBashCooldown ?? 0).toFixed(1)}s`}
+                    </button>
+                  )}
+
+                  {sel.mechVariant === 'titan' && (
+                    <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px] font-bold uppercase">
+                      <button
+                        disabled={!!sel.mechAirlifting || !sel.mechPodLReady}
+                        onClick={() => engineRef.current?.fireTitanPodSalvo(sel.id, 'left')}
+                        className={`py-2 px-2 rounded-[2px] border transition-colors ${
+                          !sel.mechAirlifting && sel.mechPodLReady
+                            ? 'border-sky-400 bg-sky-950/60 hover:bg-sky-900/70 text-sky-200 cursor-pointer'
+                            : 'border-slate-700 bg-slate-900/60 text-slate-400 cursor-not-allowed'
+                        }`}
+                      >
+                        {sel.mechPodLReady ? 'POD L · READY' : `POD L · ${(sel.mechPodLCooldown ?? 0).toFixed(1)}s`}
+                      </button>
+                      <button
+                        disabled={!!sel.mechAirlifting || !sel.mechPodRReady}
+                        onClick={() => engineRef.current?.fireTitanPodSalvo(sel.id, 'right')}
+                        className={`py-2 px-2 rounded-[2px] border transition-colors ${
+                          !sel.mechAirlifting && sel.mechPodRReady
+                            ? 'border-sky-400 bg-sky-950/60 hover:bg-sky-900/70 text-sky-200 cursor-pointer'
+                            : 'border-slate-700 bg-slate-900/60 text-slate-400 cursor-not-allowed'
+                        }`}
+                      >
+                        {sel.mechPodRReady ? 'POD R · READY' : `POD R · ${(sel.mechPodRCooldown ?? 0).toFixed(1)}s`}
+                      </button>
+                    </div>
+                  )}
+
+                  {sel.mechVariant === 'rail_mech' && (
+                    <button
+                      disabled={!!sel.mechAirlifting || !!sel.mechLockingOn}
+                      onClick={() => engineRef.current?.startMechLockOnSalvo(sel.id)}
+                      className={`w-full py-2 px-3 rounded-[2px] border font-mono text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                        sel.mechLockingOn
+                          ? 'border-emerald-300 bg-emerald-950/70 text-emerald-200 animate-pulse cursor-wait'
+                          : !sel.mechAirlifting
+                          ? 'border-emerald-400 bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-200 cursor-pointer'
+                          : 'border-slate-700 bg-slate-900/60 text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      {sel.mechLockingOn
+                        ? 'LOCKING TARGETS... (KNEELING)'
+                        : 'HOMING SALVO · ∞ PIERCE RAIL'}
                     </button>
                   )}
                 </div>
@@ -5357,8 +5483,8 @@ export default function App() {
                 </div>
               )}
 
-              {/* Active Armory Mod Readout (Cobalt-9 / Starbreaker) */}
-              {(sel.type === 'cobalt_9' || sel.type === 'starbreaker') && sel.modLabel && (
+              {/* Active Armory Mod Readout (Cobalt-9 / Starbreaker / Shotgunner / Vanguard Mech) */}
+              {(sel.type === 'cobalt_9' || sel.type === 'starbreaker' || sel.type === 'shotgunner' || sel.type === 'vanguard_mech') && sel.modLabel && (
                 <div className="mb-2 flex items-center justify-between px-2.5 py-1 border border-sky-500/40 bg-sky-950/35 text-[10px] font-mono">
                   <span className="text-sky-300 uppercase tracking-wider">ARMORY MOD</span>
                   <span className="font-bold text-white uppercase">{sel.modLabel}</span>
@@ -5794,7 +5920,10 @@ export default function App() {
                   )}
                   <button
                     disabled={!sel.orbitalLaserReady}
-                    onClick={() => engineRef.current?.triggerMeltdownOrbitalLaser(sel.id)}
+                    onClick={() => {
+                      engineRef.current?.playUiClick();
+                      setOrbitalTabletTowerId(sel.id);
+                    }}
                     className={`w-full py-2 rounded border font-bold text-[11px] tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors ${
                       sel.orbitalLaserReady
                         ? 'bg-[#f0ad42] hover:bg-amber-300 border-yellow-200 text-[#16140f] cursor-pointer'
@@ -5803,7 +5932,7 @@ export default function App() {
                   >
                     <Crosshair className="w-3.5 h-3.5" />
                     {sel.orbitalLaserReady
-                      ? 'Fire Orbital Laser'
+                      ? 'Open Orbital Targeting Tablet'
                       : `Orbital Laser · ${(sel.orbitalLaserCooldown ?? 0).toFixed(0)}s`}
                   </button>
                 </div>
@@ -5948,75 +6077,9 @@ export default function App() {
                 </div>
               )}
 
-              {/* 2-Path Upgrades / Converged Tier 6 APEX Upgrade */}
+              {/* Integrated Linear / Branching Upgrades (Standalone Tier 6 card removed) */}
               <div className="short:-order-1">
-              {sel.isTier6 ? (
-                <div className="mb-3 px-3 py-2.5 rounded-[2px] bg-gradient-to-r from-amber-500/20 via-yellow-500/18 to-amber-500/20 border border-[#d99026]/75 text-center apex-glow">
-                  <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold tracking-wide text-[#e8c682] uppercase">
-                    <Crown className="w-4 h-4 text-[#f0ad42]" />
-                    APEX · Tier 6 Active
-                  </div>
-                  <div className="text-[11px] text-amber-100/85 mt-0.5">
-                    {TIER6_UPGRADES[sel.type].name} — Both Paths Merged
-                  </div>
-                </div>
-              ) : (
                 <div className="space-y-2 mb-3">
-                  {sel.nextTier6 && sel.nextTier6.enabled === true && (
-                    <div>
-                      {sel.apexLimitReached ? (
-                        <button
-                          disabled
-                          className="w-full px-3 py-2.5 rounded-[2px] bg-[#141922] border border-[#9e2a24]/45 text-center cursor-not-allowed"
-                        >
-                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#d96963]">
-                            <Lock className="w-3.5 h-3.5" />
-                            Apex Limit Reached (1/1)
-                          </div>
-                          <div className="text-[10px] font-mono text-[#9a927d] mt-0.5">
-                            Only 1 Apex {TOWER_CONFIGS[sel.type].name} allowed on field
-                          </div>
-                        </button>
-                      ) : sel.tier6Unlocked ? (
-                        <button
-                          onClick={() => engineRef.current?.upgradeTowerTier6(sel.id)}
-                          disabled={snap.cash < sel.nextTier6.cost}
-                          className={`w-full px-3 py-2.5 rounded-[2px] border text-center transition-colors ${
-                            snap.cash >= sel.nextTier6.cost
-                              ? 'apex-glow bg-gradient-to-r from-amber-500/28 via-yellow-500/22 to-amber-500/28 border-[#d99026] hover:border-yellow-200 text-amber-100 cursor-pointer'
-                              : 'bg-[#171d24] border-[#d99026]/35 text-[#9a927d] cursor-not-allowed'
-                          }`}
-                        >
-                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold tracking-wide uppercase">
-                            <Crown className="w-3.5 h-3.5 text-[#f0ad42]" />
-                            APEX · {sel.nextTier6.name}
-                          </div>
-                          <div className="text-[11px] text-[#dfd8c4]/85 mt-0.5 leading-snug">
-                            {sel.nextTier6.summary}
-                          </div>
-                          <div
-                            className={`mt-1.5 font-mono text-xs font-bold tabular-nums ${
-                              snap.cash >= sel.nextTier6.cost ? 'text-[#9ec278]' : 'text-[#d96963]'
-                            }`}
-                          >
-                            ${sel.nextTier6.cost.toLocaleString()}
-                          </div>
-                        </button>
-                      ) : (
-                        <div className="w-full px-3 py-2.5 rounded-[2px] bg-[#141922] border border-[#4c564e] text-center">
-                          <div className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#c9c0a8]">
-                            <Lock className="w-3.5 h-3.5 text-[#f0ad42]" />
-                            Complete {TOWER_CONFIGS[sel.type].name} Challenge to Unlock
-                          </div>
-                          <div className="text-[10px] font-mono text-[#9a927d] mt-1">
-                            {CHALLENGES.find((c) => c.id === sel.nextTier6!.challengeId)?.name ?? 'Challenge'} ·{' '}
-                            ${sel.nextTier6.cost.toLocaleString()} APEX
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
                   {sel.isOnePath || sel.branchState === 'linear' ? (
                     <UpgradeButton
                       towerType={sel.type}
@@ -6024,8 +6087,8 @@ export default function App() {
                       hotkey="E"
                       tier={sel.topTier}
                       maxTier={sel.maxTier ?? 5}
-                      displayOffset={ONE_BASED_LEVEL_TOWERS.has(sel.type) ? 1 : 0}
                       locked={sel.topLocked}
+                      disabledReason={sel.mechAirlifting ? 'AIRLIFT IN PROGRESS' : undefined}
                       upgrade={sel.nextTop}
                       cash={snap.cash}
                       accent="sky"
@@ -6097,7 +6160,6 @@ export default function App() {
                     </>
                   )}
                 </div>
-              )}
               </div>
               </div>
 
@@ -6701,19 +6763,43 @@ export default function App() {
                   </div>
                 </div>
                 <button
-                  disabled={!snap.mechPilot.active || !snap.mechPilot.hasRockets || snap.mechPilot.rocketCooldown > 0}
+                  disabled={
+                    !snap.mechPilot.active ||
+                    ((snap.mechPilot.variant ?? 'default') === 'default'
+                      ? (snap.mechPilot.shieldBashCooldown ?? 0) > 0
+                      : snap.mechPilot.variant === 'titan'
+                      ? (snap.mechPilot.podLCooldown ?? 0) > 0 && (snap.mechPilot.podRCooldown ?? 0) > 0
+                      : !!snap.mechPilot.lockingOn || snap.mechPilot.rocketCooldown > 0)
+                  }
                   onClick={() => engineRef.current?.fireMechRocketSalvo()}
                   className={`border p-2 font-bold uppercase transition ${
-                    snap.mechPilot.active && snap.mechPilot.hasRockets && snap.mechPilot.rocketCooldown <= 0
+                    snap.mechPilot.active &&
+                    ((snap.mechPilot.variant ?? 'default') === 'default'
+                      ? (snap.mechPilot.shieldBashCooldown ?? 0) <= 0
+                      : snap.mechPilot.variant === 'titan'
+                      ? (snap.mechPilot.podLCooldown ?? 0) <= 0 || (snap.mechPilot.podRCooldown ?? 0) <= 0
+                      : !snap.mechPilot.lockingOn && snap.mechPilot.rocketCooldown <= 0)
                       ? 'border-[#f0ad42] bg-[#362813] text-[#f0ad42] cursor-pointer hover:bg-[#4a371b]'
                       : 'border-[#334155] bg-black/40 text-[#64748b] cursor-not-allowed'
                   }`}
                 >
-                  {!snap.mechPilot.hasRockets
-                    ? 'ROCKETS: LVL 3+'
+                  {(snap.mechPilot.variant ?? 'default') === 'default'
+                    ? (snap.mechPilot.shieldBashCooldown ?? 0) > 0
+                      ? `BASH ${(snap.mechPilot.shieldBashCooldown ?? 0).toFixed(1)}s`
+                      : 'SHIELD BASH [F]'
+                    : snap.mechPilot.variant === 'titan'
+                    ? (snap.mechPilot.podLCooldown ?? 0) <= 0 && (snap.mechPilot.podRCooldown ?? 0) <= 0
+                      ? 'POD L+R READY [F]'
+                      : (snap.mechPilot.podLCooldown ?? 0) <= 0
+                      ? `POD L READY · R ${(snap.mechPilot.podRCooldown ?? 0).toFixed(0)}s`
+                      : (snap.mechPilot.podRCooldown ?? 0) <= 0
+                      ? `POD R READY · L ${(snap.mechPilot.podLCooldown ?? 0).toFixed(0)}s`
+                      : `PODS ${Math.min(snap.mechPilot.podLCooldown ?? 0, snap.mechPilot.podRCooldown ?? 0).toFixed(1)}s`
+                    : snap.mechPilot.lockingOn
+                    ? 'LOCKING...'
                     : snap.mechPilot.rocketCooldown > 0
-                    ? `SALVO ${snap.mechPilot.rocketCooldown.toFixed(1)}s`
-                    : 'FIRE SALVO [F]'}
+                    ? `HOMING ${snap.mechPilot.rocketCooldown.toFixed(1)}s`
+                    : 'HOMING SALVO [F]'}
                 </button>
               </div>
               <div className="mt-2 flex items-center justify-center gap-2 text-[9px] font-mono uppercase tracking-wider text-cyan-200">
@@ -6767,16 +6853,6 @@ export default function App() {
               <Waves className="w-5 h-5 text-sky-300 shrink-0" />
               <div className="font-mono text-xs sm:text-sm font-bold tracking-wider text-sky-100 uppercase">
                 FLOOD WARNING · LOW GROUND SUBMERGES IN {snap.floodWarning.remaining.toFixed(1)}s — CLIFF &amp; WATER SAFE
-              </div>
-            </div>
-          )}
-
-          {/* Event Launch Loading Transition Overlay */}
-          {eventLoading && (
-            <div className="pointer-events-auto fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[#0c0a12]/92">
-              <div className="w-10 h-10 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
-              <div className="font-mono text-xs uppercase tracking-[0.25em] text-purple-200">
-                Deploying · {eventLoading}
               </div>
             </div>
           )}
@@ -7493,6 +7569,106 @@ export default function App() {
         onToggleRadioComms={handleToggleRadioComms}
         onTestClick={() => engineRef.current?.playUiClick()}
       />
+
+      {/* Isolated 3D Humvee Convoy Deployment Experience (renders over Lobby/Battle with base engine suspended) */}
+      {convoyState && (
+        <HumveeConvoyScreen
+          initialDifficulty={convoyState.difficulty}
+          initialSandbox={convoyState.isSandbox}
+          accountLevel={levelInfo.level}
+          completedCampaignNodes={profile.completedCampaignNodes ?? []}
+          onUiClick={() => engineRef.current?.playUiClick()}
+          onEngineAudio={(lvl) => engineRef.current?.setConvoyEngine(lvl)}
+          onSlapSfx={() => engineRef.current?.playHeadSlap()}
+          onOpenEvents={() => {
+            transitionScene(
+              {
+                title: 'RETURNING TO COMMAND BASE',
+                subtitle: 'CONVOY → OPERATIONS BRIEFING',
+                intelBadge: 'SPEC-OPS',
+                accentHex: '#38bdf8',
+              },
+              () => {
+                setConvoyState(null);
+                engineRef.current?.setExternalRenderSuspended(false);
+                setShowCampaign(true);
+              },
+              650
+            );
+          }}
+          onReturnToBase={() => {
+            transitionScene(
+              {
+                title: 'COMMAND BASE LOBBY',
+                subtitle: 'HUMVEE CONVOY → HEADQUARTERS',
+                intelBadge: 'STANDBY',
+                accentHex: '#f0ad42',
+              },
+              () => {
+                setConvoyState(null);
+                engineRef.current?.setExternalRenderSuspended(false);
+              },
+              650
+            );
+          }}
+          onSelectNodeDeploy={(node, isSandbox) => {
+            transitionScene(
+              {
+                title: node.name,
+                subtitle: 'HUMVEE CONVOY → BATTLEFIELD',
+                intelBadge: isSandbox ? 'SANDBOX' : node.difficulty.toUpperCase(),
+                detailLine: `${node.region} · ${node.theme.terrainNote}`,
+                accentHex: isSandbox ? '#48d1e8' : '#f0ad42',
+              },
+              () => {
+                setConvoyState(null);
+                engineRef.current?.setExternalRenderSuspended(false);
+                const ok = engineRef.current?.startCampaignNode(node, isSandbox);
+                if (!ok) {
+                  showLobbyNotice('OPERATION LOCKED — CHECK LEVEL AND PREVIOUS MAP CLEARS');
+                }
+              },
+              860
+            );
+          }}
+        />
+      )}
+
+      {/* COD-Style Ruggedized Tactical Tablet for Meltdown Orbital Laser Targeting */}
+      {orbitalTabletTowerId !== null && (
+        <OrbitalLaserTabletModal
+          towerId={orbitalTabletTowerId}
+          getSnapshot={(id) => engineRef.current?.getOrbitalLaserTabletSnapshot(id) ?? null}
+          onConfirmStrike={(id, pos) => engineRef.current?.triggerMeltdownOrbitalLaser(id, pos)}
+          onClose={() => setOrbitalTabletTowerId(null)}
+        />
+      )}
+
+      {/* Military Tactical Loading Screen for Boot & Isolated Scene Transitions */}
+      <TacticalLoadingScreen
+        visible={bootLoading || !!(loadingScreen || eventLoading)}
+        title={
+          bootLoading && !loadingScreen && !eventLoading
+            ? 'VANGUARD COMMAND BASE'
+            : loadingScreen?.title ?? eventLoading ?? 'DEPLOYING'
+        }
+        subtitle={
+          bootLoading && !loadingScreen && !eventLoading
+            ? 'INITIALIZING TACTICAL THEATER'
+            : loadingScreen?.subtitle
+        }
+        intelBadge={
+          bootLoading && !loadingScreen && !eventLoading
+            ? 'UPLINK INIT'
+            : loadingScreen?.intelBadge
+        }
+        detailLine={
+          bootLoading && !loadingScreen && !eventLoading
+            ? 'Preparing 3D Headquarters, Armory & Satellite Comms'
+            : loadingScreen?.detailLine
+        }
+        accentHex={loadingScreen?.accentHex ?? '#f0ad42'}
+      />
     </div>
   );
 }
@@ -7505,26 +7681,28 @@ interface UpgradeButtonProps {
   maxTier?: number;
   displayOffset?: number;
   locked: boolean;
+  disabledReason?: string;
   upgrade: { name: string; cost: number; summary: string; grantsHidden?: boolean; deltas?: string } | null;
   cash: number;
   accent: 'amber' | 'sky';
   onBuy: () => void;
 }
 
-function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, displayOffset = 0, locked, upgrade, cash, accent, onBuy }: UpgradeButtonProps) {
-  const canBuy = !!upgrade && !locked && cash >= upgrade.cost;
-  const pipActive = accent === 'amber' ? 'bg-amber-400' : 'bg-cyan-400';
-  const parsed = upgrade && towerType ? getUpgradePillsAndLore(towerType, tier, upgrade) : null;
+function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, locked, disabledReason, upgrade, cash, accent, onBuy }: UpgradeButtonProps) {
+  const canBuy = !!upgrade && !locked && !disabledReason && cash >= upgrade.cost;
+  const safeMax = Math.max(1, maxTier);
+  const safeTier = Math.max(0, Math.min(tier, safeMax));
+  const parsed = upgrade && towerType ? getUpgradePillsAndLore(towerType, safeTier, upgrade) : null;
 
   return (
     <button
       onClick={onBuy}
       disabled={!canBuy}
       className={`w-full min-h-[38px] rounded-[3px] border p-2.5 text-left transition-colors short:p-2 ${
-        locked
-          ? 'border-slate-700 bg-slate-900/70 opacity-60 cursor-not-allowed'
+        locked || disabledReason
+          ? 'border-amber-500/40 bg-slate-900/75 opacity-75 cursor-not-allowed'
           : !upgrade
-          ? 'border-emerald-600/60 bg-slate-800/80 cursor-default'
+          ? 'border-red-500/60 bg-slate-800/80 cursor-default'
           : canBuy
           ? accent === 'amber'
             ? 'upgrade-btn-ready border-amber-400 bg-slate-800 hover:bg-slate-700 hover:border-amber-300 cursor-pointer shadow-sm'
@@ -7537,28 +7715,37 @@ function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, displayOff
           <span>{label}</span>
           <span className="font-mono text-[10px] text-slate-300">[{hotkey}]</span>
         </span>
-        <div className="flex items-center gap-1.5">
-          <span className="shrink-0 font-mono text-[9px] font-bold text-slate-200">
-            LV {tier + displayOffset} / {maxTier + displayOffset}
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="shrink-0 font-mono text-[9px] font-bold text-slate-200 tabular-nums">
+            LV {safeTier} / {safeMax}
           </span>
-          <div className="flex items-center gap-1">
-            {Array.from({ length: maxTier }, (_, i) => (
+          <div className={`flex flex-nowrap items-center ${safeMax > 6 ? 'gap-0.5' : 'gap-1'}`}>
+            {Array.from({ length: safeMax }, (_, i) => (
               <span
-                key={`${i}-${i < tier ? 'on' : 'off'}`}
-                className={`h-1.5 ${maxTier > 5 ? 'w-1.5' : 'w-2.5'} rounded-[1px] ${i < tier ? `${pipActive} tier-pip-pop` : 'bg-slate-700'}`}
+                key={`${i}-${i < safeTier ? 'on' : 'off'}`}
+                className={`h-1.5 shrink-0 ${safeMax >= 8 ? 'w-1.5' : safeMax > 5 ? 'w-2' : 'w-2.5'} rounded-[1px] ${
+                  i < safeTier
+                    ? 'bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.75)] tier-pip-pop'
+                    : 'bg-slate-800'
+                }`}
               />
             ))}
           </div>
         </div>
       </div>
 
-      {locked ? (
+      {disabledReason ? (
+        <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-amber-300">
+          <Lock className="h-3 w-3" />
+          {disabledReason}
+        </div>
+      ) : locked ? (
         <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-slate-400">
           <Lock className="h-3 w-3" />
           Locked by branch selection
         </div>
       ) : !upgrade ? (
-        <div className="font-mono text-xs font-bold uppercase text-emerald-300">MAX TIER ({tier + displayOffset}/{maxTier + displayOffset})</div>
+        <div className="font-mono text-xs font-bold uppercase text-red-400">MAX TIER ({safeMax} / {safeMax})</div>
       ) : (
         <>
           <div className="flex items-center justify-between gap-2">

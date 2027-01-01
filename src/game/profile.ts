@@ -327,6 +327,8 @@ export interface PlayerProfile {
   cobalt9Wins?: number;
   vanguardMechKills?: number;
   vanguardMechWins?: number;
+  shotgunnerKills?: number;
+  shotgunnerWins?: number;
   unlockedMods?: Partial<Record<TowerType, string[]>>;
   equippedMods?: Partial<Record<TowerType, string>>;
   voidMinerContractsDone?: boolean;
@@ -813,6 +815,12 @@ export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
     passiveName: 'Priority Airlift',
     passiveDesc: 'Mastery Rework — Coming Soon / Disabled for Balance.',
     passiveStatus: 'pending',
+  },
+  shotgunner: {
+    ...makePendingMastery('shotgunner', 14, 24, 12, 1.3),
+    passiveName: 'High-Brass Choke',
+    passiveDesc: 'Heavy Bullet shells pierce packed armor and unlock Buck-Breaker / Viper-Choke in the Mod Bay.',
+    passiveStatus: 'live',
   },
 };
 
@@ -1602,6 +1610,7 @@ export interface ShopItem {
   type: TowerType;
   cost: number;
   tagline: string;
+  requiredLevel?: number;
   requiredMasteredTowers?: number;
 }
 
@@ -2003,6 +2012,12 @@ export const TOWER_SHOP_ITEMS: ShopItem[] = [
     requiredMasteredTowers: 0,
   },
   {
+    type: 'shotgunner',
+    cost: 3200,
+    requiredLevel: 16,
+    tagline: 'Close-Quarters Breacher · Heavy Bullet pellets pierce ranks, ignites at Max Lv · Mod Bay enabled.',
+  },
+  {
     type: 'first_responders',
     cost: 1200,
     tagline: 'Linear Sequential Spawner · Medic, Patrol Officer, SWAT & water-only Marine Patrol Boat.',
@@ -2062,8 +2077,10 @@ export function createDefaultProfile(): PlayerProfile {
     cobalt9Wins: 0,
     vanguardMechKills: 0,
     vanguardMechWins: 0,
-    unlockedMods: { starbreaker: ['default'], cobalt_9: ['default'], vanguard_mech: ['default'] },
-    equippedMods: { starbreaker: 'default', cobalt_9: 'default', vanguard_mech: 'default' },
+    shotgunnerKills: 0,
+    shotgunnerWins: 0,
+    unlockedMods: { starbreaker: ['default'], cobalt_9: ['default'], vanguard_mech: ['default'], shotgunner: ['default'] },
+    equippedMods: { starbreaker: 'default', cobalt_9: 'default', vanguard_mech: 'default', shotgunner: 'default' },
     voidMinerContractsDone: false,
     voidMinerCutsceneSeen: false,
     voidMinerUnlocked: false,
@@ -2118,7 +2135,7 @@ export const ALL_TOWER_TYPES: TowerType[] = [
   'pmc_base', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator',
   'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner',
   'arbalist', 'meltdown', 'harvester', 'contractor', 'sonic_soldier',
-  'first_responders', 'marksman', 'vanguard_mech', 'scout', 'droid_station', 'supply_line', 'starbreaker',
+  'first_responders', 'marksman', 'vanguard_mech', 'scout', 'droid_station', 'supply_line', 'starbreaker', 'shotgunner',
 ];
 
 export function isAdminName(name: string): boolean {
@@ -2173,16 +2190,20 @@ export function applyAdminUnlockAll(profile: PlayerProfile, extraCampaignNodeKey
   profile.cobalt9Wins = Math.max(profile.cobalt9Wins ?? 0, 20);
   profile.vanguardMechKills = Math.max(profile.vanguardMechKills ?? 0, 5000);
   profile.vanguardMechWins = Math.max(profile.vanguardMechWins ?? 0, 20);
+  profile.shotgunnerKills = Math.max(profile.shotgunnerKills ?? 0, 5000);
+  profile.shotgunnerWins = Math.max(profile.shotgunnerWins ?? 0, 20);
   profile.unlockedMods = {
     ...(profile.unlockedMods ?? {}),
     starbreaker: ['default', 'compact', 'disruptor'],
     cobalt_9: ['default', 'rotary_minigun', 'heavy_laser_sniper'],
     vanguard_mech: ['default', 'titan', 'rail_mech'],
+    shotgunner: ['default', 'buck_breaker', 'viper_choke'],
   };
   if (!profile.equippedMods) profile.equippedMods = {};
   if (!profile.equippedMods.starbreaker) profile.equippedMods.starbreaker = 'default';
   if (!profile.equippedMods.cobalt_9) profile.equippedMods.cobalt_9 = 'default';
   if (!profile.equippedMods.vanguard_mech) profile.equippedMods.vanguard_mech = 'default';
+  if (!profile.equippedMods.shotgunner) profile.equippedMods.shotgunner = 'default';
 
   for (const id of ALL_FABRICATION_MATERIAL_IDS) {
     profile.materials[id] = Math.max(profile.materials[id] ?? 0, 999);
@@ -2325,15 +2346,19 @@ export function loadProfile(): PlayerProfile {
       cobalt9Wins: Math.max(0, Math.floor(parsed.cobalt9Wins ?? 0)),
       vanguardMechKills: Math.max(0, Math.floor(parsed.vanguardMechKills ?? parsed.towerKills?.vanguard_mech ?? 0)),
       vanguardMechWins: Math.max(0, Math.floor(parsed.vanguardMechWins ?? 0)),
+      shotgunnerKills: Math.max(0, Math.floor(parsed.shotgunnerKills ?? parsed.towerKills?.shotgunner ?? 0)),
+      shotgunnerWins: Math.max(0, Math.floor(parsed.shotgunnerWins ?? 0)),
       unlockedMods: {
         starbreaker: Array.from(new Set(['default', ...(parsed.unlockedMods?.starbreaker ?? [])])),
         cobalt_9: Array.from(new Set(['default', ...(parsed.unlockedMods?.cobalt_9 ?? [])])),
         vanguard_mech: Array.from(new Set(['default', ...(parsed.unlockedMods?.vanguard_mech ?? [])])),
+        shotgunner: Array.from(new Set(['default', ...(parsed.unlockedMods?.shotgunner ?? [])])),
       },
       equippedMods: {
         starbreaker: parsed.equippedMods?.starbreaker ?? 'default',
         cobalt_9: parsed.equippedMods?.cobalt_9 ?? 'default',
         vanguard_mech: parsed.equippedMods?.vanguard_mech ?? 'default',
+        shotgunner: parsed.equippedMods?.shotgunner ?? 'default',
       },
       voidMinerContractsDone: !!parsed.voidMinerContractsDone,
       voidMinerCutsceneSeen: !!parsed.voidMinerCutsceneSeen,

@@ -15,7 +15,7 @@ import {
   createScrapWarRigModel,
   createStrikeTurretTruckModel,
 } from './vehicleModels';
-import { getToonMaterial, mergeTowerOutlines } from './materialKit';
+import { applyTowerCelOutlines, getToonMaterial, mergeTowerOutlines } from './materialKit';
 
 export interface R6Rig {
   rootPivot: THREE.Group;
@@ -761,6 +761,7 @@ export function createRangerModel(topTier: number, bottomTier: number): R6Rig {
     rig.torsoPivot.add(ant);
   }
   applyTierGear(rig, Math.max(topTier, bottomTier), 0x4b5d44);
+  applyTowerCelOutlines(rig.rootPivot, rig.torsoPivot);
   return rig;
 }
 
@@ -859,6 +860,7 @@ export function createReconSniperModel(topTier: number, bottomTier: number): R6R
   part(rig.torsoPivot, 0.36, 0.14, 0.22, -0.42, 0.48, -0.18, leaf, false, true);
   part(rig.torsoPivot, 0.36, 0.14, 0.22, 0.42, 0.48, -0.18, leaf, false, true);
   if (spotter) addLaserDesignator(rig.rootPivot);
+  applyTowerCelOutlines(rig.rootPivot, rig.torsoPivot);
   return rig;
 }
 
@@ -942,6 +944,7 @@ export function createEngineerModel(topTier: number, bottomTier: number): R6Rig 
     }
   }
   applyTierGear(rig, Math.max(topTier, bottomTier), 0x3f4c58);
+  applyTowerCelOutlines(rig.rootPivot, rig.torsoPivot);
   return rig;
 }
 
@@ -1391,13 +1394,19 @@ export function createMortarTeamModel(topTier: number, bottomTier: number): Mort
   shellMesh.visible = false;
   loaderRig.rightArmPivot.add(shellMesh);
 
+  applyTowerCelOutlines(rootPivot, turretPivot);
   return { rootPivot, turretPivot, barrelPivot, gunnerRig, loaderRig, shellMesh, muzzlePoint, muzzleFlash, radar, isMlrs };
 }
 
 export function createAAGunnerModel(topTier: number, bottomTier: number): AAGunnerRig {
-  if (topTier >= 3) return createCiwsModel(topTier);
-  if (bottomTier >= 3) return createSamModel(bottomTier);
-  return createStingerSoldier(Math.max(topTier, bottomTier));
+  const rig =
+    topTier >= 3
+      ? createCiwsModel(topTier)
+      : bottomTier >= 3
+      ? createSamModel(bottomTier)
+      : createStingerSoldier(Math.max(topTier, bottomTier));
+  applyTowerCelOutlines(rig.rootPivot, rig.turretPivot ?? rig.operatorRig.torsoPivot);
+  return rig;
 }
 
 /** Levels 0-2: soldier with a shoulder-fired MANPADS. */
@@ -4078,6 +4087,7 @@ export function createGunboatModel(topTier: number, bottomTier: number, hasSpott
   spotterGroup.add(sLegs, sTorso, sVest, sHead, sCap, sArmL, sArmR, binoBody, lensL, lensR);
   hullPivot.add(spotterGroup);
 
+  applyTowerCelOutlines(rootPivot, turretPivot);
   return {
     rootPivot,
     hullPivot,
@@ -4220,6 +4230,7 @@ export function createBarracksModel(): BarracksRig {
 
   rootPivot.add(top3, top4, top5, bot3, bot4, bot5);
 
+  applyTowerCelOutlines(rootPivot);
   return {
     rootPivot,
     radar,
@@ -4352,6 +4363,7 @@ export function createPMCBaseModel(): PMCBaseRig {
 
   rootPivot.add(top3, top4, top5, bot3, bot4, bot5);
 
+  applyTowerCelOutlines(rootPivot);
   return {
     rootPivot,
     radar,
@@ -4843,6 +4855,7 @@ export function createGunslingerModel(
   const scale = isGrand ? 1.07 : isAntique ? 1.05 : 1.0;
   rootPivot.scale.setScalar(scale);
 
+  applyTowerCelOutlines(rootPivot, torsoPivot);
   return {
     rootPivot,
     torsoPivot,
@@ -5091,6 +5104,7 @@ export function createAssassinModel(topTier: number, bottomTier: number, isTier6
   const assOffset = computeRootGroundOffset(rig.rootPivot, new Set([rig.muzzleFlash]), 0.025);
   rig.groundOffsetY = assOffset;
   rig.rootPivot.position.y = assOffset;
+  applyTowerCelOutlines(rig.rootPivot, rig.torsoPivot);
 
   return rig;
 }
@@ -5292,6 +5306,7 @@ export function createSupplyTruckModel(topTier: number, bottomTier: number, isTi
   auraRing.position.y = 0.05;
   rootPivot.add(auraRing);
 
+  applyTowerCelOutlines(rootPivot, turretPivot);
   return {
     rootPivot,
     turretPivot,
@@ -5479,6 +5494,7 @@ export function createJTACModel(topTier: number, bottomTier: number, isTier6 = f
   rootPivot.add(torsoPivot);
 
   const groundOffsetY = computeRootGroundOffset(rootPivot);
+  applyTowerCelOutlines(rootPivot, torsoPivot);
   return {
     rootPivot,
     torsoPivot,
@@ -5750,6 +5766,7 @@ export function createDroneOperatorModel(topTier: number, bottomTier: number, is
   rootPivot.add(torsoPivot);
 
   const groundOffsetY = computeRootGroundOffset(rootPivot);
+  applyTowerCelOutlines(rootPivot, torsoPivot);
   return {
     rootPivot,
     torsoPivot,
@@ -6894,6 +6911,7 @@ export function createHeadhunterModel(tier = 0, _bottomTier = 0): HeadhunterRig 
   leftArmPivot.rotation.set(-1.02, 0.58, 0.24);
   weaponPivot.rotation.set(0.32, 0.14, 0.06);
 
+  applyTowerCelOutlines(rootPivot, torsoPivot);
   return {
     rootPivot,
     torsoPivot,
@@ -7052,6 +7070,7 @@ export function createLeviathanModel(topTier = 0, bottomTier = 0): LeviathanRig 
   rightArmPivot.rotation.set(-Math.PI * 0.42, -0.1, -0.05);
   leftArmPivot.rotation.set(-Math.PI * 0.38, 0.36, 0.18);
 
+  applyTowerCelOutlines(rootPivot, torsoPivot);
   return {
     rootPivot,
     torsoPivot,
@@ -7175,6 +7194,7 @@ export function createScrapyardModel(topTier = 0, bottomTier = 0): ScrapyardRig 
   beaconLight.position.set(1.25, boomY + 0.3, -1.15);
   rootPivot.add(beaconLight);
 
+  applyTowerCelOutlines(rootPivot);
   return { rootPivot, beaconLight };
 }
 
@@ -7418,6 +7438,7 @@ export function createVoidMinerModel(tier = 0): VoidMinerRig {
     drillGroup.add(coreRing);
   }
 
+  applyTowerCelOutlines(rootPivot, upperBody);
   return { rootPivot, upperBody, drillCone, visorGlow };
 }
 
@@ -7601,6 +7622,7 @@ export function createArbalistModel(tier = 0): ArbalistRig {
   muzzlePoint.position.set(0, 0.1, 1.38);
   crossbow.add(muzzlePoint);
 
+  applyTowerCelOutlines(rootPivot, upperBody);
   return { rootPivot, upperBody, muzzlePoint, loadedBolt };
 }
 
@@ -7895,6 +7917,7 @@ export function createMeltdownModel(tier = 0): MeltdownRig {
   const muzzleFlash = makeMuzzleFlash(0xff8c1a, 1.15);
   muzzlePoint.add(muzzleFlash);
 
+  applyTowerCelOutlines(rootPivot, upperBody);
   return { rootPivot, upperBody, cannonPivot, muzzlePoint, muzzleFlash, moltenMat };
 }
 
@@ -8070,6 +8093,7 @@ export function createHarvesterModel(tier = 0): HarvesterRig {
     }
   }
 
+  applyTowerCelOutlines(rootPivot, upperBody);
   return { rootPivot, upperBody, dronePivot, muzzlePoint, secondaryMuzzle, muzzleFlash, energyMat };
 }
 
@@ -8283,6 +8307,7 @@ export function createContractorModel(tier = 0, laserMastery = false): Contracto
   part(cellDoor, 0.08, 0.16, 0.16, -0.05, 0.9, 0.3, sMat(0xc79a3a, 0.3, 0.85), false, true); // brass handle
   part(cell, 0.5, 0.3, 0.06, 0, 1.4, 0.64, sMat(0xfacc15, 0.5, 0.2), false, true); // warning sign
 
+  applyTowerCelOutlines(rootPivot, upperBody);
   return { rootPivot, upperBody, pistolPivot, muzzlePoint, muzzleFlash, coreMat, laserMastery, cellDoor };
 }
 
@@ -8434,6 +8459,7 @@ export function createSonicSoldierModel(tier = 0): SonicSoldierRig {
   const muzzleFlash = makeMuzzleFlash(0x38bdf8, 0.85);
   muzzlePoint.add(muzzleFlash);
 
+  applyTowerCelOutlines(rootPivot, upperBody);
   return { rootPivot, upperBody, cannonPivot, muzzlePoint, muzzleFlash, ringMat, emitterRing };
 }
 
@@ -8544,6 +8570,7 @@ export function createFirstRespondersModel(topTier = 0, bottomTier = 0): FirstRe
     part(rootPivot, 1.1, 0.1, 0.22, 0, 2.14, 0.28, sMat(isMedic ? 0x2dd4bf : 0x60a5fa, 0.22, 0.4, isMedic ? 0x0d9488 : 0x2563eb, 1.3), false);
   }
 
+  applyTowerCelOutlines(rootPivot);
   return { rootPivot, beaconRed, beaconBlue, radar };
 }
 
@@ -8655,10 +8682,12 @@ export function createMarksmanModel(topTier: number): R6Rig {
     }
   }
 
+  applyTowerCelOutlines(rig.rootPivot, rig.torsoPivot);
   return rig;
 }
 
 export interface VanguardMechRig extends R6Rig {
+  variant: 'default' | 'titan' | 'rail_mech';
   armorGroup: THREE.Group;
   thermalGroup: THREE.Group;
   rocketPodGroup: THREE.Group;
@@ -8680,214 +8709,786 @@ export interface VanguardMechRig extends R6Rig {
   recoilR: THREE.Group;
   recoilRail: THREE.Group;
   cockpitCanopy?: THREE.Mesh;
+  shieldPivot?: THREE.Group;
+  podLGroup?: THREE.Group;
+  podRGroup?: THREE.Group;
+  muzzlePodL?: THREE.Object3D;
+  muzzlePodR?: THREE.Object3D;
+  kneelHipPivot?: THREE.Group;
+  thighL?: THREE.Group;
+  thighR?: THREE.Group;
+  shinL?: THREE.Group;
+  shinR?: THREE.Group;
 }
 
 export function createVanguardMechModel(topTier = 0, isTier6 = false, modId: string = 'default'): VanguardMechRig {
+  const variant: 'default' | 'titan' | 'rail_mech' =
+    modId === 'titan' ? 'titan' : modId === 'rail_mech' ? 'rail_mech' : 'default';
   const rootPivot = new THREE.Group();
-  rootPivot.userData.modVariant = modId;
-  if (modId === 'titan') {
-    topTier = Math.max(topTier, 4);
-  } else if (modId === 'rail_mech') {
-    topTier = Math.max(topTier, 5);
+  rootPivot.userData.modVariant = variant;
+
+  // Empty placeholder helpers for unused variant hooks so every rig satisfies VanguardMechRig cleanly
+  const makeEmpty = () => new THREE.Group();
+
+  // Heavy grounded octagonal pad (shared footprint scale)
+  const basePlateMat = sMat(variant === 'rail_mech' ? 0x262930 : variant === 'titan' ? 0x252e38 : 0x36362c, 0.8, 0.32);
+  const pad = new THREE.Mesh(sCyl(1.6, 1.72, 0.16, 8), basePlateMat);
+  pad.position.y = 0.08;
+  pad.receiveShadow = true;
+  rootPivot.add(pad);
+
+  const hazardMat = sMat(0xf59e0b, 0.45, 0.25);
+  const hazardDark = sMat(0x14171c, 0.55, 0.45);
+  const addHazardStrip = (parent: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, count = 5) => {
+    const step = w / count;
+    for (let i = 0; i < count; i++) {
+      part(parent, step * 0.96, h, d, x - w / 2 + step * (i + 0.5), y, z, i % 2 === 0 ? hazardMat : hazardDark, false, true);
+    }
+  };
+
+  if (variant === 'titan') {
+    // ── TITAN: Slate blue-gray reverse-jointed dreadnought with twin 4-barrel arm miniguns & 2 huge honeycomb shoulder pods ──
+    const slateDark = sMat(0x28323d, 0.48, 0.62);
+    const slateMid = sMat(0x404f5e, 0.52, 0.48);
+    const slateLight = sMat(0x64788c, 0.46, 0.46);
+    const metalDark = sMat(0x182028, 0.38, 0.78);
+    const silverBarrel = sMat(0xcbd5e1, 0.28, 0.85);
+    const orangeGlow = sMat(0xf97316, 0.2, 0.3, 0xea580c, 1.9);
+    const visorMat = new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe,
+      roughness: 0.12,
+      metalness: 0.2,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 2.3,
+    });
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: 0xf0f9ff,
+      roughness: 0.1,
+      metalness: 0.15,
+      emissive: 0x7dd3fc,
+      emissiveIntensity: 2.6,
+    });
+
+    addHazardStrip(rootPivot, 2.3, 0.04, 0.14, 0, 0.17, 1.0, 7);
+    addHazardStrip(rootPivot, 2.3, 0.04, 0.14, 0, 0.17, -1.0, 7);
+
+    const kneelHipPivot = new THREE.Group();
+    rootPivot.add(kneelHipPivot);
+
+    // Reverse-jointed heavy legs
+    const buildTitanLeg = (side: number) => {
+      const leg = new THREE.Group();
+      leg.position.set(side * 0.92, 1.56, 0);
+      // Outrigger hip cylinder
+      const hipDrum = new THREE.Mesh(sCyl(0.28, 0.28, 0.46, 10), metalDark);
+      hipDrum.rotation.z = Math.PI / 2;
+      hipDrum.position.set(-side * 0.18, 0.02, 0);
+      leg.add(hipDrum);
+      // Reverse-joint forward thigh
+      const thigh = new THREE.Mesh(sBox(0.46, 0.86, 0.62), slateMid);
+      thigh.position.set(0, -0.32, 0.22);
+      thigh.rotation.x = -0.38;
+      leg.add(thigh);
+      part(leg, 0.34, 0.42, 0.22, 0, -0.18, 0.56, slateLight); // knee cap plate
+      // Swept backward shin strut + glowing orange calf thrusters
+      const shin = new THREE.Mesh(sBox(0.5, 1.05, 0.56), slateDark);
+      shin.position.set(0, -0.96, -0.06);
+      shin.rotation.x = 0.22;
+      leg.add(shin);
+      part(leg, 0.38, 0.44, 0.12, 0, -0.92, -0.36, metalDark);
+      part(leg, 0.12, 0.3, 0.1, -0.09, -0.92, -0.4, orangeGlow, false, true);
+      part(leg, 0.12, 0.3, 0.1, 0.09, -0.92, -0.4, orangeGlow, false, true);
+      // Heavy splayed armored claw foot grounded at y = 0.16 (top of pad)
+      part(leg, 0.64, 0.22, 0.98, 0, -1.3, 0.14, metalDark);
+      part(leg, 0.22, 0.16, 0.42, -0.22, -1.34, 0.62, slateLight);
+      part(leg, 0.22, 0.16, 0.42, 0.22, -1.34, 0.62, slateLight);
+      part(leg, 0.34, 0.16, 0.34, 0, -1.34, -0.44, slateMid);
+      return leg;
+    };
+    const leftLegPivot = buildTitanLeg(-1);
+    const rightLegPivot = buildTitanLeg(1);
+    kneelHipPivot.add(leftLegPivot, rightLegPivot);
+
+    // Armored pelvis block + twin front intakes
+    part(kneelHipPivot, 1.56, 0.48, 1.12, 0, 1.62, 0.06, slateDark);
+    part(kneelHipPivot, 0.28, 0.32, 0.22, -0.2, 1.56, 0.62, slateLight);
+    part(kneelHipPivot, 0.28, 0.32, 0.22, 0.2, 1.56, 0.62, slateLight);
+    part(kneelHipPivot, 1.88, 0.24, 0.72, 0, 1.72, -0.05, metalDark);
+
+    // Rotating upper dreadnought torso with yellow/black hazard waist ring
+    const torsoPivot = new THREE.Group();
+    torsoPivot.position.set(0, 1.92, 0);
+    addHazardStrip(torsoPivot, 1.24, 0.12, 0.88, 0, 0.06, 0.04, 9);
+    // Forward-hunched armored wedge fuselage
+    part(torsoPivot, 1.58, 1.14, 2.05, 0, 0.78, 0.18, slateMid);
+    const snoutSlope = new THREE.Mesh(sBox(1.18, 0.82, 1.35), slateDark);
+    snoutSlope.position.set(0, 1.02, 0.56);
+    snoutSlope.rotation.x = 0.28;
+    torsoPivot.add(snoutSlope);
+    // Recessed snout housing + glowing triangular cyan/white core lens
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, 0.82, 1.24);
+    part(headPivot, 0.78, 0.72, 0.42, 0, 0, 0, slateLight);
+    part(headPivot, 0.52, 0.5, 0.18, 0, 0, 0.16, metalDark);
+    const triCore = new THREE.Mesh(sCyl(0.2, 0.2, 0.14, 3), coreMat);
+    triCore.rotation.x = Math.PI / 2;
+    triCore.position.set(0, -0.02, 0.22);
+    headPivot.add(triCore);
+    // Dorsal roof & chin light autocannons
+    const roofGun = new THREE.Mesh(sCyl(0.05, 0.06, 0.82, 8), silverBarrel);
+    roofGun.rotation.x = Math.PI / 2;
+    roofGun.position.set(0, 0.68, -0.18);
+    const chinGun = new THREE.Mesh(sCyl(0.045, 0.055, 0.65, 8), silverBarrel);
+    chinGun.rotation.x = Math.PI / 2;
+    chinGun.position.set(0, -0.48, -0.12);
+    headPivot.add(roofGun, chinGun);
+    torsoPivot.add(headPivot);
+
+    // Wide flared side intake cowls & vent louvres
+    for (const side of [-1, 1]) {
+      const cowl = new THREE.Mesh(sBox(1.12, 0.92, 1.56), slateDark);
+      cowl.position.set(side * 1.18, 0.82, 0.06);
+      cowl.rotation.y = side * -0.18;
+      cowl.rotation.z = side * -0.16;
+      torsoPivot.add(cowl);
+      // Ribbed top exhaust louvres
+      for (let v = 0; v < 4; v++) {
+        part(torsoPivot, 0.72, 0.06, 0.16, side * 1.06, 1.24, -0.35 + v * 0.24, metalDark, false, true);
+      }
+      // Front amber-black side intake grilles
+      part(torsoPivot, 0.64, 0.42, 0.18, side * 1.16, 0.72, 0.84, metalDark);
+      part(torsoPivot, 0.08, 0.34, 0.22, side * 0.84, 0.72, 0.82, orangeGlow, false, true);
+      // Small cyan nav strip on flank
+      part(torsoPivot, 0.06, 0.08, 0.32, side * 1.72, 0.94, 0.16, visorMat, false, true);
+      // Rear reactor hump
+      part(torsoPivot, 0.56, 0.66, 0.68, side * 0.56, 0.94, -0.96, slateLight);
+      part(torsoPivot, 0.28, 0.28, 0.1, side * 0.56, 0.76, -1.32, orangeGlow, false, true);
+    }
+
+    // Two HUGE tilted honeycomb shoulder missile pods (INDEPENDENT L & R!)
+    const buildHoneycombPod = (side: number) => {
+      const pod = new THREE.Group();
+      pod.position.set(side * 0.96, 1.66, -0.12);
+      pod.rotation.z = side * -0.22;
+      pod.rotation.y = side * 0.08;
+      // Heavy hexagonal armored housing
+      const shell = new THREE.Mesh(sCyl(0.56, 0.56, 1.18, 6), slateDark);
+      shell.rotation.x = Math.PI / 2;
+      shell.position.set(0, 0.14, -0.05);
+      pod.add(shell);
+      part(pod, 0.92, 0.2, 0.82, 0, 0.62, -0.08, slateLight);
+      part(pod, 0.98, 0.2, 0.16, 0, 0.14, 0.5, slateMid);
+      // Recessed honeycomb tube array
+      const face = new THREE.Mesh(sCyl(0.46, 0.46, 0.08, 6), metalDark);
+      face.rotation.x = Math.PI / 2;
+      face.position.set(0, 0.14, 0.53);
+      pod.add(face);
+      const tipMat = sMat(0x0f172a, 0.3, 0.5, 0x38bdf8, 0.45);
+      for (let r = -1; r <= 1; r++) {
+        const cols = r === 0 ? [-0.24, -0.08, 0.08, 0.24] : [-0.16, 0, 0.16];
+        for (const cx of cols) {
+          const tube = new THREE.Mesh(sCyl(0.06, 0.06, 0.1, 6), tipMat);
+          tube.rotation.x = Math.PI / 2;
+          tube.position.set(cx, 0.14 + r * 0.15, 0.56);
+          pod.add(tube);
+        }
+      }
+      // Side nav beacon
+      part(pod, 0.06, 0.26, 0.1, side * 0.52, 0.16, 0.12, visorMat, false, true);
+      const muzzle = new THREE.Object3D();
+      muzzle.position.set(0, 0.14, 0.68);
+      pod.add(muzzle);
+      return { pod, muzzle };
+    };
+    const leftPod = buildHoneycombPod(-1);
+    const rightPod = buildHoneycombPod(1);
+    torsoPivot.add(leftPod.pod, rightPod.pod);
+
+    const rocketPodGroup = makeEmpty();
+    const rocketMuzzle = rightPod.muzzle;
+
+    // Dual heavy arm weapon assemblies: 4-BARREL MINIGUN per hand + lower arm heavy cannon!
+    const buildTitanArm = (side: number) => {
+      const arm = new THREE.Group();
+      arm.position.set(side * 1.78, 0.66, 0.1);
+      // Heavy articulated shoulder piston elbow
+      part(arm, 0.46, 0.52, 0.72, 0, 0.02, -0.06, slateLight);
+      part(arm, 0.36, 0.64, 0.44, side * 0.18, -0.26, 0.14, metalDark);
+      const recoil = new THREE.Group();
+      recoil.position.set(side * 0.24, -0.28, 0.42);
+      arm.add(recoil);
+
+      // Upper quad-barrel minigun pod (EXACTLY 4 barrels per hand!)
+      const mgRoot = new THREE.Group();
+      part(mgRoot, 0.48, 0.42, 0.86, 0, 0.06, 0.08, slateDark);
+      part(mgRoot, 0.16, 0.24, 0.28, side * 0.28, 0.06, 0.28, orangeGlow, false, true); // ammo feed glow
+      const spin = new THREE.Group();
+      spin.position.set(0, 0.06, 0.5);
+      const quadOffsets: [number, number][] = [
+        [-0.095, -0.085],
+        [0.095, -0.085],
+        [-0.095, 0.085],
+        [0.095, 0.085],
+      ];
+      for (const [bx, by] of quadOffsets) {
+        const b = new THREE.Mesh(sCyl(0.044, 0.048, 1.38, 6), silverBarrel);
+        b.rotation.x = Math.PI / 2;
+        b.position.set(bx, by, 0.58);
+        spin.add(b);
+      }
+      const clamp = new THREE.Mesh(sBox(0.32, 0.28, 0.14), metalDark);
+      clamp.position.set(0, 0, 0.92);
+      spin.add(clamp);
+      mgRoot.add(spin);
+      recoil.add(mgRoot);
+
+      // Underslung lower heavy single autocannon barrel
+      const lowGun = new THREE.Group();
+      part(lowGun, 0.34, 0.26, 0.62, 0, -0.34, 0.14, slateMid);
+      const lowBarrel = new THREE.Mesh(sCyl(0.065, 0.075, 1.15, 8), silverBarrel);
+      lowBarrel.rotation.x = Math.PI / 2;
+      lowBarrel.position.set(0, -0.34, 0.82);
+      lowGun.add(lowBarrel);
+      recoil.add(lowGun);
+
+      const muzzle = new THREE.Object3D();
+      muzzle.position.set(0, 0.06, 1.78);
+      recoil.add(muzzle);
+
+      return { arm, recoil, mgRoot, spin, muzzle };
+    };
+    const armL = buildTitanArm(-1);
+    const armR = buildTitanArm(1);
+    torsoPivot.add(armL.arm, armR.arm);
+
+    const armorGroup = makeEmpty();
+    const thermalGroup = makeEmpty();
+    const autocannonGroupL = makeEmpty();
+    const autocannonGroupR = makeEmpty();
+    const railLaserGroup = makeEmpty();
+    const recoilRail = makeEmpty();
+    const railMuzzle = new THREE.Object3D();
+    const tier6CoreGroup = makeEmpty();
+    const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.05, 8, 16), coreMat);
+    coreRing.position.set(0, 0.82, 1.45);
+    tier6CoreGroup.add(coreRing);
+    tier6CoreGroup.visible = isTier6;
+    torsoPivot.add(tier6CoreGroup);
+
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0, 0.72, 1.6);
+    const muzzlePoint = new THREE.Object3D();
+    muzzlePoint.position.set(0, 0, 0.5);
+    const muzzleFlash = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.45, 0),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.92 })
+    );
+    muzzleFlash.visible = false;
+    weaponPivot.add(muzzlePoint, muzzleFlash);
+    torsoPivot.add(weaponPivot);
+    kneelHipPivot.add(torsoPivot);
+
+    if (isTier6) {
+      visorMat.emissive.setHex(0xf59e0b);
+      visorMat.color.setHex(0xfde047);
+      coreMat.emissive.setHex(0xf97316);
+      coreMat.color.setHex(0xffedd5);
+    }
+
+    mergeTowerOutlines(rootPivot);
+
+    return {
+      variant,
+      rootPivot,
+      torsoPivot,
+      headPivot,
+      leftArmPivot: armL.arm,
+      rightArmPivot: armR.arm,
+      leftLegPivot,
+      rightLegPivot,
+      weaponPivot,
+      muzzlePoint,
+      muzzleFlash,
+      weaponKind: 'none',
+      armorGroup,
+      thermalGroup,
+      rocketPodGroup,
+      autocannonGroupL,
+      autocannonGroupR,
+      minigunGroupL: armL.mgRoot,
+      minigunGroupR: armR.mgRoot,
+      minigunSpinL: armL.spin,
+      minigunSpinR: armR.spin,
+      railLaserGroup,
+      tier6CoreGroup,
+      rocketMuzzle,
+      railMuzzle,
+      muzzleLeft: armL.muzzle,
+      muzzleRight: armR.muzzle,
+      visorMat,
+      coreMat,
+      recoilL: armL.recoil,
+      recoilR: armR.recoil,
+      recoilRail,
+      podLGroup: leftPod.pod,
+      podRGroup: rightPod.pod,
+      muzzlePodL: leftPod.muzzle,
+      muzzlePodR: rightPod.muzzle,
+      kneelHipPivot,
+    };
   }
-  const basePlateMat = sMat(0x2d353e, 0.78, 0.35);
-  const hullMat = sMat(0x3f4c58, 0.56, 0.44);
-  const armorMat = sMat(0x52606d, 0.52, 0.48);
-  const darkMetal = sMat(0x1b222a, 0.42, 0.72);
-  const accentMat = sMat(0xd99b26, 0.45, 0.35);
+
+  if (variant === 'rail_mech') {
+    // ── RAIL MECH: Crimson-maroon & gunmetal angular bipedal marksman with elongated heavy railgun & dorsal homing pods ──
+    const crimson = sMat(0x7c2029, 0.44, 0.46);
+    const crimsonDark = sMat(0x52141b, 0.5, 0.52);
+    const gunmetal = sMat(0x4b5563, 0.46, 0.58);
+    const silverMetal = sMat(0x9ca3af, 0.35, 0.72);
+    const charcoal = sMat(0x1f242c, 0.45, 0.68);
+    const greenGlow = new THREE.MeshStandardMaterial({
+      color: 0x6ee7b7,
+      roughness: 0.14,
+      metalness: 0.2,
+      emissive: 0x10b981,
+      emissiveIntensity: 2.2,
+    });
+    const coreMat = greenGlow.clone();
+
+    const kneelHipPivot = new THREE.Group();
+    rootPivot.add(kneelHipPivot);
+
+    // Sleek reverse-angle marksman legs with tall crimson knee shields & spiked talons
+    const buildRailLeg = (side: number) => {
+      const leg = new THREE.Group();
+      leg.position.set(side * 0.72, 1.88, 0);
+      const thigh = new THREE.Group();
+      // Heavy angular crimson outer thigh armor
+      part(thigh, 0.44, 1.02, 0.78, side * 0.14, -0.32, 0.08, crimson);
+      part(thigh, 0.34, 0.88, 0.32, side * 0.14, -0.44, 0.42, charcoal); // cooling vent face
+      part(thigh, 0.36, 0.42, 0.22, side * 0.14, -0.78, 0.32, crimsonDark);
+      const shin = new THREE.Group();
+      shin.position.set(0, -0.92, 0);
+      // Exposed silver-gray reverse-angle shin cage
+      part(shin, 0.48, 0.84, 0.52, 0, -0.36, -0.1, gunmetal);
+      part(shin, 0.12, 0.72, 0.58, side * 0.24, -0.38, -0.06, silverMetal);
+      part(shin, 0.12, 0.72, 0.58, -side * 0.24, -0.38, -0.06, silverMetal);
+      // Articulated knee piston cylinder
+      const knee = new THREE.Mesh(sCyl(0.14, 0.14, 0.54, 8), charcoal);
+      knee.rotation.z = Math.PI / 2;
+      knee.position.set(0, 0, 0.08);
+      shin.add(knee);
+      // Spiked dual-prong talon foot grounded on pad
+      part(shin, 0.42, 0.22, 0.62, 0, -0.82, 0.04, gunmetal);
+      part(shin, 0.13, 0.14, 0.46, -0.12, -0.86, 0.44, silverMetal);
+      part(shin, 0.13, 0.14, 0.46, 0.12, -0.86, 0.44, silverMetal);
+      part(shin, 0.22, 0.14, 0.22, 0, -0.86, 0.36, crimson);
+      part(shin, 0.18, 0.14, 0.36, 0, -0.86, -0.32, crimsonDark);
+      leg.add(thigh, shin);
+      return { leg, thigh, shin };
+    };
+    const legL = buildRailLeg(-1);
+    const legR = buildRailLeg(1);
+    kneelHipPivot.add(legL.leg, legR.leg);
+
+    // Narrow angular waist & groin block
+    part(kneelHipPivot, 0.96, 0.38, 0.86, 0, 1.94, 0.02, charcoal);
+    part(kneelHipPivot, 0.54, 0.52, 0.58, 0, 1.72, 0.26, crimson);
+    part(kneelHipPivot, 0.42, 0.38, 0.26, 0, 1.68, 0.52, gunmetal);
+
+    // Angular crimson upper torso
+    const torsoPivot = new THREE.Group();
+    torsoPivot.position.set(0, 2.18, 0);
+    // Tapered abdomen
+    part(torsoPivot, 0.84, 0.52, 0.72, 0, 0.28, 0, gunmetal);
+    part(torsoPivot, 0.66, 0.36, 0.18, 0, 0.26, 0.38, charcoal);
+    // Sculpted broad crimson chest & gray sternum wedge
+    part(torsoPivot, 1.56, 0.86, 1.06, 0, 0.86, 0.02, crimson);
+    part(torsoPivot, 0.72, 0.66, 0.36, 0, 0.82, 0.56, silverMetal);
+    part(torsoPivot, 0.42, 0.32, 0.24, 0, 0.78, 0.72, gunmetal);
+    // Tiny green tactical telemetry LEDs on flanks
+    part(torsoPivot, 0.1, 0.05, 0.08, -0.64, 0.88, 0.56, greenGlow, false, true);
+    part(torsoPivot, 0.1, 0.05, 0.08, 0.64, 0.88, 0.56, greenGlow, false, true);
+
+    // Sleek armored visor head with glowing green optic slit
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, 1.48, 0.08);
+    part(headPivot, 0.54, 0.44, 0.62, 0, 0, 0, crimson);
+    part(headPivot, 0.22, 0.22, 0.56, 0, 0.22, -0.02, silverMetal); // sensor crest
+    part(headPivot, 0.44, 0.2, 0.18, 0, -0.08, 0.26, silverMetal); // chin mask
+    const visorMesh = new THREE.Mesh(sBox(0.42, 0.09, 0.08), greenGlow);
+    visorMesh.position.set(0, 0.04, 0.31);
+    headPivot.add(visorMesh);
+    torsoPivot.add(headPivot);
+
+    // Tall swept crimson shoulder pauldrons & dorsal homing missile vents
+    const buildRailArm = (side: number) => {
+      const arm = new THREE.Group();
+      arm.position.set(side * 1.12, 0.96, 0.02);
+      // Tall swept vertical crimson shield pauldron
+      const pauldron = new THREE.Mesh(sBox(0.56, 1.24, 0.92), crimson);
+      pauldron.position.set(side * 0.16, 0.36, -0.06);
+      pauldron.rotation.z = side * -0.14;
+      arm.add(pauldron);
+      part(arm, 0.26, 0.92, 0.64, side * 0.42, 0.38, -0.06, crimsonDark);
+      part(arm, 0.32, 0.28, 0.16, side * 0.12, 0.06, 0.4, charcoal);
+      // Articulated forearm
+      const elbow = new THREE.Mesh(sCyl(0.14, 0.14, 0.28, 8), silverMetal);
+      elbow.rotation.z = Math.PI / 2;
+      elbow.position.set(side * 0.16, -0.14, 0);
+      arm.add(elbow);
+      part(arm, 0.34, 0.56, 0.38, side * 0.18, -0.44, 0.08, crimson);
+      part(arm, 0.28, 0.42, 0.48, side * 0.18, -0.68, 0.28, crimsonDark);
+      part(arm, 0.26, 0.24, 0.28, side * 0.18, -0.72, 0.56, charcoal); // hand grip
+      return arm;
+    };
+    const leftArmPivot = buildRailArm(-1);
+    const rightArmPivot = buildRailArm(1);
+    torsoPivot.add(leftArmPivot, rightArmPivot);
+
+    // Compact dorsal homing missile pod vents behind pauldrons
+    const rocketPodGroup = new THREE.Group();
+    rocketPodGroup.position.set(0, 1.22, -0.58);
+    for (const side of [-1, 1]) {
+      part(rocketPodGroup, 0.52, 0.48, 0.52, side * 0.62, 0.18, 0, crimsonDark);
+      for (const ry of [0.1, 0.26]) {
+        for (const rx of [-0.12, 0.12]) {
+          const tip = new THREE.Mesh(sCyl(0.055, 0.055, 0.12, 6), greenGlow);
+          tip.rotation.x = Math.PI / 2;
+          tip.position.set(side * 0.62 + rx, ry, 0.26);
+          rocketPodGroup.add(tip);
+        }
+      }
+    }
+    const rocketMuzzle = new THREE.Object3D();
+    rocketMuzzle.position.set(0, 0.22, 0.36);
+    rocketPodGroup.add(rocketMuzzle);
+    torsoPivot.add(rocketPodGroup);
+
+    // Massive elongated SINGLE heavy railgun rifle mounted on right arm
+    const railLaserGroup = new THREE.Group();
+    const recoilRail = new THREE.Group();
+    recoilRail.position.set(0.18, -0.62, 0.55);
+    // Long boxy receiver & vented heat-sink rails
+    part(recoilRail, 0.36, 0.46, 1.75, 0, 0.06, 0.38, charcoal);
+    part(recoilRail, 0.26, 0.34, 1.28, 0, 0.04, 1.72, charcoal);
+    part(recoilRail, 0.34, 0.1, 1.48, 0, 0.24, 1.56, gunmetal); // top cooling fin spine
+    part(recoilRail, 0.32, 0.12, 0.96, 0, -0.18, 1.38, gunmetal); // lower rail guard
+    // Magnetic accelerator glowing core strip
+    const railCore = new THREE.Mesh(sBox(0.08, 0.12, 2.35), coreMat);
+    railCore.position.set(0, 0.06, 1.42);
+    recoilRail.add(railCore);
+    // Bright silver muzzle aperture
+    part(recoilRail, 0.2, 0.28, 0.16, 0, 0.06, 2.42, silverMetal);
+    // Elevated green-lens marksman optic scope
+    part(recoilRail, 0.28, 0.24, 0.68, 0, 0.42, 0.65, gunmetal);
+    const scopeLens = new THREE.Mesh(sBox(0.18, 0.14, 0.08), greenGlow);
+    scopeLens.position.set(0, 0.42, 1.0);
+    recoilRail.add(scopeLens);
+    const railMuzzle = new THREE.Object3D();
+    railMuzzle.position.set(0, 0.06, 2.55);
+    recoilRail.add(railMuzzle);
+    railLaserGroup.add(recoilRail);
+    rightArmPivot.add(railLaserGroup);
+
+    const recoilL = makeEmpty();
+    recoilL.position.set(-0.04, -0.32, 0.42);
+    leftArmPivot.add(recoilL);
+    const recoilR = makeEmpty();
+    recoilR.position.set(0.04, -0.32, 0.42);
+    rightArmPivot.add(recoilR);
+    const muzzleLeft = new THREE.Object3D();
+    muzzleLeft.position.set(0, 0, 1.4);
+    recoilL.add(muzzleLeft);
+    const muzzleRight = railMuzzle;
+
+    const armorGroup = makeEmpty();
+    const thermalGroup = makeEmpty();
+    const autocannonGroupL = makeEmpty();
+    const autocannonGroupR = makeEmpty();
+    const minigunGroupL = makeEmpty();
+    const minigunGroupR = makeEmpty();
+    const minigunSpinL = makeEmpty();
+    const minigunSpinR = makeEmpty();
+    const tier6CoreGroup = makeEmpty();
+    const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 8, 16), coreMat);
+    coreRing.position.set(0, 0.84, 0.82);
+    tier6CoreGroup.add(coreRing);
+    tier6CoreGroup.visible = isTier6;
+    torsoPivot.add(tier6CoreGroup);
+
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0, 0.65, 1.5);
+    const muzzlePoint = new THREE.Object3D();
+    const muzzleFlash = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.42, 0),
+      new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.92 })
+    );
+    muzzleFlash.visible = false;
+    weaponPivot.add(muzzlePoint, muzzleFlash);
+    torsoPivot.add(weaponPivot);
+    kneelHipPivot.add(torsoPivot);
+
+    mergeTowerOutlines(rootPivot);
+
+    return {
+      variant,
+      rootPivot,
+      torsoPivot,
+      headPivot,
+      leftArmPivot,
+      rightArmPivot,
+      leftLegPivot: legL.leg,
+      rightLegPivot: legR.leg,
+      weaponPivot,
+      muzzlePoint,
+      muzzleFlash,
+      weaponKind: 'none',
+      armorGroup,
+      thermalGroup,
+      rocketPodGroup,
+      autocannonGroupL,
+      autocannonGroupR,
+      minigunGroupL,
+      minigunGroupR,
+      minigunSpinL,
+      minigunSpinR,
+      railLaserGroup,
+      tier6CoreGroup,
+      rocketMuzzle,
+      railMuzzle,
+      muzzleLeft,
+      muzzleRight,
+      visorMat: greenGlow,
+      coreMat,
+      recoilL,
+      recoilR,
+      recoilRail,
+      kneelHipPivot,
+      thighL: legL.thigh,
+      thighR: legR.thigh,
+      shinL: legL.shin,
+      shinR: legR.shin,
+    };
+  }
+
+  // ── DEFAULT: VANGUARD — Olive-tan / desert-khaki heavy assault mech with left-arm ballistic riot shield & right-arm bullpup assault cannon ──
+  const oliveHull = sMat(0x6e6a50, 0.68, 0.28);
+  const khakiArmor = sMat(0x9a9171, 0.64, 0.25);
+  const brownPack = sMat(0x5c4f3e, 0.72, 0.22);
+  const oliveGreen = sMat(0x535a42, 0.68, 0.26);
+  const pouchTan = sMat(0xa6895b, 0.82, 0.12);
+  const darkMetal = sMat(0x232629, 0.45, 0.72);
+  const steelGray = sMat(0x646b73, 0.38, 0.78);
   const visorMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
     roughness: 0.14,
     metalness: 0.3,
     emissive: 0x0ea5e9,
-    emissiveIntensity: 1.5,
+    emissiveIntensity: 1.6,
   });
   const coreMat = new THREE.MeshStandardMaterial({
     color: 0x22d3ee,
     roughness: 0.12,
     metalness: 0.2,
     emissive: 0x06b6d4,
-    emissiveIntensity: 1.8,
+    emissiveIntensity: 1.9,
   });
 
-  // Heavy octagonal foot pad base — Vanguard Mech footprint: 3.2m x 3.0m
-  const pad = new THREE.Mesh(sCyl(1.6, 1.72, 0.22, 8), basePlateMat);
-  pad.position.y = 0.22;
-  pad.receiveShadow = true;
-  rootPivot.add(pad);
-  part(rootPivot, 2.35, 0.04, 0.14, 0, 0.23, 0.96, accentMat, false, true);
-  part(rootPivot, 2.35, 0.04, 0.14, 0, 0.23, -0.96, accentMat, false, true);
+  addHazardStrip(rootPivot, 2.2, 0.04, 0.14, 0, 0.17, 0.96, 7);
+  addHazardStrip(rootPivot, 2.2, 0.04, 0.14, 0, 0.17, -0.96, 7);
 
-  // Articulated reverse-jointed heavy mech legs — upper 0.82m / lower 0.90m
-  const leftLegPivot = new THREE.Group();
-  leftLegPivot.position.set(-0.62, 1.55, 0);
-  part(leftLegPivot, 0.52, 0.82, 0.58, 0, -0.34, 0.05, darkMetal);
-  part(leftLegPivot, 0.62, 0.90, 0.68, 0, -1.08, -0.04, hullMat);
-  part(leftLegPivot, 0.72, 0.28, 1.02, 0, -1.46, 0.14, darkMetal);
-
-  const rightLegPivot = new THREE.Group();
-  rightLegPivot.position.set(0.62, 1.55, 0);
-  part(rightLegPivot, 0.52, 0.82, 0.58, 0, -0.34, 0.05, darkMetal);
-  part(rightLegPivot, 0.62, 0.90, 0.68, 0, -1.08, -0.04, hullMat);
-  part(rightLegPivot, 0.72, 0.28, 1.02, 0, -1.46, 0.14, darkMetal);
-
-  // Pelvis / waist ring
-  part(rootPivot, 1.65, 0.42, 1.08, 0, 1.66, 0, darkMetal);
+  // Sturdy armored piston legs with three-toe wide feet
+  const buildVanguardLeg = (side: number) => {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.68, 1.6, 0);
+    // Piston upper thigh
+    part(leg, 0.44, 0.74, 0.52, 0, -0.32, 0.02, darkMetal);
+    part(leg, 0.52, 0.52, 0.32, 0, -0.26, 0.22, khakiArmor);
+    // Armored shin plate
+    part(leg, 0.48, 0.84, 0.56, 0, -0.96, -0.02, oliveHull);
+    part(leg, 0.36, 0.56, 0.16, 0, -0.9, 0.28, khakiArmor);
+    // Wide armored three-point assault foot grounded on pad
+    part(leg, 0.56, 0.24, 0.74, 0, -1.36, 0.08, darkMetal);
+    part(leg, 0.18, 0.16, 0.34, -0.2, -1.4, 0.48, khakiArmor);
+    part(leg, 0.18, 0.16, 0.34, 0.2, -1.4, 0.48, khakiArmor);
+    part(leg, 0.32, 0.16, 0.28, 0, -1.4, -0.36, oliveHull);
+    return leg;
+  };
+  const leftLegPivot = buildVanguardLeg(-1);
+  const rightLegPivot = buildVanguardLeg(1);
   rootPivot.add(leftLegPivot, rightLegPivot);
 
-  // Rotating armored torso
+  // Pelvis & rear waist pouch skirt (matching tactical pouches on back)
+  part(rootPivot, 1.54, 0.44, 1.06, 0, 1.68, 0, darkMetal);
+  for (let p = -1.5; p <= 1.5; p += 1) {
+    part(rootPivot, 0.3, 0.38, 0.18, p * 0.34, 1.62, -0.58, pouchTan);
+  }
+  part(rootPivot, 0.44, 0.42, 0.26, 0, 1.64, 0.56, oliveGreen); // front groin block
+
+  // Chunky armored torso
   const torsoPivot = new THREE.Group();
-  torsoPivot.position.set(0, 1.9, 0);
-  part(torsoPivot, 1.95, 1.32, 1.48, 0, 0.68, 0, hullMat);
-  part(torsoPivot, 1.42, 0.92, 0.28, 0, 0.74, 0.76, armorMat); // chest glacis
-  part(torsoPivot, 1.45, 0.88, 0.58, 0, 0.76, -0.96, darkMetal); // rear reactor pack
-  // Cockpit visor slit
+  torsoPivot.position.set(0, 1.94, 0);
+  part(torsoPivot, 1.68, 1.24, 1.26, 0, 0.68, 0, oliveHull);
+  part(torsoPivot, 1.38, 0.88, 0.3, 0, 0.72, 0.68, khakiArmor); // chest glacis
+  addHazardStrip(torsoPivot, 1.2, 0.12, 0.08, 0, 0.32, 0.85, 6);
+  // Heavy backpack cargo/reactor rack
+  part(torsoPivot, 1.48, 1.12, 0.68, 0, 0.84, -0.86, brownPack);
+  part(torsoPivot, 1.62, 0.28, 0.78, 0, 0.62, -0.84, oliveHull);
+  part(torsoPivot, 0.16, 0.76, 0.16, -0.68, 1.38, -0.96, steelGray); // radio antenna tube
+
+  // Compact armored sensor head + visor slit
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.88, 0.84);
-  part(headPivot, 1.06, 0.34, 0.14, 0, 0, 0.04, darkMetal);
-  const visorMesh = new THREE.Mesh(sBox(0.88, 0.18, 0.08), visorMat);
-  visorMesh.position.set(0, 0, 0.11);
+  headPivot.position.set(0, 1.02, 0.78);
+  part(headPivot, 0.84, 0.36, 0.24, 0, 0, 0.02, oliveGreen);
+  const visorMesh = new THREE.Mesh(sBox(0.68, 0.14, 0.08), visorMat);
+  visorMesh.position.set(0, 0, 0.14);
   headPivot.add(visorMesh);
   torsoPivot.add(headPivot);
 
-  // Shoulder pauldrons & articulated arms — 3.3m standard shoulder span
+  // Rounded olive-green pauldrons + articulated arms
   const leftArmPivot = new THREE.Group();
-  leftArmPivot.position.set(-1.65, 0.92, 0);
-  part(leftArmPivot, 0.72, 0.56, 0.92, 0, 0.18, 0, armorMat);
-  part(leftArmPivot, 0.48, 0.68, 0.52, -0.04, -0.34, 0.14, darkMetal);
+  leftArmPivot.position.set(-1.38, 0.94, 0.02);
+  part(leftArmPivot, 0.74, 0.56, 0.88, -0.06, 0.22, 0, oliveGreen);
+  part(leftArmPivot, 0.42, 0.72, 0.46, -0.1, -0.32, 0.1, khakiArmor);
+
+  // MASSIVE left-arm ballistic riot shield (with top tubular roll-bar handle & hazard stripe edge!)
+  const shieldPivot = new THREE.Group();
+  shieldPivot.position.set(-0.36, -0.22, 0.46);
+  part(shieldPivot, 0.22, 1.98, 1.24, 0, 0, 0.14, oliveHull); // main shield face
+  part(shieldPivot, 0.12, 1.64, 0.94, -0.12, 0.02, 0.14, khakiArmor); // outer plate
+  part(shieldPivot, 0.26, 0.24, 0.88, 0, 0.36, 0.2, darkMetal); // armored viewport recess
+  addHazardStrip(shieldPivot, 0.1, 0.92, 0.08, -0.18, -0.28, 0.68, 4);
+  // Top tubular roll-bar grab handle
+  const barTop = new THREE.Mesh(sCyl(0.055, 0.055, 1.05, 8), steelGray);
+  barTop.rotation.x = Math.PI / 2;
+  barTop.position.set(0.04, 1.18, 0.12);
+  const barPostF = new THREE.Mesh(sCyl(0.05, 0.05, 0.28, 8), steelGray);
+  barPostF.position.set(0.04, 1.06, 0.56);
+  const barPostB = new THREE.Mesh(sCyl(0.05, 0.05, 0.28, 8), steelGray);
+  barPostB.position.set(0.04, 1.06, -0.32);
+  shieldPivot.add(barTop, barPostF, barPostB);
+  leftArmPivot.add(shieldPivot);
 
   const rightArmPivot = new THREE.Group();
-  rightArmPivot.position.set(1.65, 0.92, 0);
-  part(rightArmPivot, 0.72, 0.56, 0.92, 0, 0.18, 0, armorMat);
-  part(rightArmPivot, 0.48, 0.68, 0.52, 0.04, -0.34, 0.14, darkMetal);
+  rightArmPivot.position.set(1.38, 0.94, 0.02);
+  part(rightArmPivot, 0.74, 0.56, 0.88, 0.06, 0.22, 0, oliveGreen);
+  part(rightArmPivot, 0.42, 0.72, 0.46, 0.1, -0.32, 0.1, khakiArmor);
 
   const recoilL = new THREE.Group();
   recoilL.position.set(-0.04, -0.32, 0.42);
   const recoilR = new THREE.Group();
-  recoilR.position.set(0.04, -0.32, 0.42);
+  recoilR.position.set(0.08, -0.36, 0.42);
   leftArmPivot.add(recoilL);
   rightArmPivot.add(recoilR);
 
-  // Base Twin Arm Autocannons (Lvl 0–3)
-  const makeAutocannon = (): THREE.Group => {
-    const g = new THREE.Group();
-    part(g, 0.42, 0.36, 0.88, 0, 0, 0.12, darkMetal);
-    const b1 = new THREE.Mesh(sCyl(0.065, 0.075, 1.48, 8), armorMat);
-    b1.rotation.x = Math.PI / 2;
-    b1.position.set(-0.09, 0, 0.92);
-    const b2 = new THREE.Mesh(sCyl(0.065, 0.075, 1.48, 8), armorMat);
-    b2.rotation.x = Math.PI / 2;
-    b2.position.set(0.09, 0, 0.92);
-    g.add(b1, b2);
-    return g;
-  };
-  const autocannonGroupL = makeAutocannon();
-  const autocannonGroupR = makeAutocannon();
-  recoilL.add(autocannonGroupL);
+  // Heavy bullpup assault shotgun/cannon on right arm (tan ribbed pump shroud + dark receiver)
+  const autocannonGroupL = makeEmpty();
+  const autocannonGroupR = new THREE.Group();
+  part(autocannonGroupR, 0.34, 0.38, 1.38, 0, -0.02, 0.46, darkMetal);
+  part(autocannonGroupR, 0.38, 0.22, 0.76, 0, -0.18, 0.72, pouchTan); // ribbed tan forend shroud
+  const mainBarrel = new THREE.Mesh(sCyl(0.085, 0.095, 1.56, 8), steelGray);
+  mainBarrel.rotation.x = Math.PI / 2;
+  mainBarrel.position.set(0, 0.06, 0.98);
+  const subTube = new THREE.Mesh(sCyl(0.065, 0.065, 1.12, 8), darkMetal);
+  subTube.rotation.x = Math.PI / 2;
+  subTube.position.set(0, -0.16, 0.88);
+  autocannonGroupR.add(mainBarrel, subTube);
   recoilR.add(autocannonGroupR);
 
-  // Lvl 4+ Dual Rotary Miniguns
+  // Lvl 4+ Upgraded Heavy Rotary Barrel Attachment on right arm
   const makeMinigun = (): { root: THREE.Group; spin: THREE.Group } => {
     const root = new THREE.Group();
-    part(root, 0.52, 0.46, 0.84, 0, 0, 0.1, darkMetal);
-    part(root, 0.36, 0.36, 0.44, 0, -0.32, 0.06, accentMat); // ammo drum
+    part(root, 0.48, 0.42, 0.82, 0, 0, 0.12, darkMetal);
+    part(root, 0.32, 0.32, 0.4, 0, -0.28, 0.06, pouchTan);
     const spin = new THREE.Group();
     spin.position.set(0, 0, 0.52);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      const b = new THREE.Mesh(sCyl(0.036, 0.036, 1.56, 6), armorMat);
+      const b = new THREE.Mesh(sCyl(0.034, 0.034, 1.48, 6), steelGray);
       b.rotation.x = Math.PI / 2;
-      b.position.set(Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.65);
+      b.position.set(Math.cos(a) * 0.11, Math.sin(a) * 0.11, 0.62);
       spin.add(b);
     }
-    const collar = new THREE.Mesh(sCyl(0.18, 0.18, 0.12, 8), darkMetal);
+    const collar = new THREE.Mesh(sCyl(0.16, 0.16, 0.12, 8), darkMetal);
     collar.rotation.x = Math.PI / 2;
-    collar.position.z = 1.25;
+    collar.position.z = 1.18;
     spin.add(collar);
     root.add(spin);
     return { root, spin };
   };
-  const miniL = makeMinigun();
+  const miniL = makeEmpty();
   const miniR = makeMinigun();
-  const minigunGroupL = miniL.root;
+  const minigunGroupL = miniL;
   const minigunGroupR = miniR.root;
-  recoilL.add(minigunGroupL);
   recoilR.add(minigunGroupR);
 
-  // Lvl 1+: Reinforced Armor Plating
+  // Lvl 1+: Extra Reactive Armor Blocks
   const armorGroup = new THREE.Group();
-  part(armorGroup, 1.66, 0.46, 0.24, 0, 1.22, 0.72, accentMat);
-  part(armorGroup, 0.32, 0.92, 1.22, -1.04, 0.72, 0.04, armorMat);
-  part(armorGroup, 0.32, 0.92, 1.22, 1.04, 0.72, 0.04, armorMat);
-  part(armorGroup, 0.84, 0.26, 1.08, -1.32, 1.32, 0, accentMat);
-  part(armorGroup, 0.84, 0.26, 1.08, 1.32, 1.32, 0, accentMat);
+  part(armorGroup, 1.48, 0.42, 0.22, 0, 1.18, 0.66, oliveGreen);
+  part(armorGroup, 0.24, 0.72, 1.02, -0.96, 0.72, 0.04, khakiArmor);
+  part(armorGroup, 0.24, 0.72, 1.02, 0.96, 0.72, 0.04, khakiArmor);
   torsoPivot.add(armorGroup);
 
-  // Lvl 2+: Thermal Visor sensor crest
+  // Lvl 2+: Shoulder sensor crest & optic module
   const thermalGroup = new THREE.Group();
-  part(thermalGroup, 0.72, 0.22, 0.42, 0, 1.5, 0.28, darkMetal);
-  part(thermalGroup, 0.52, 0.12, 0.1, 0, 1.5, 0.49, visorMat, false, true);
-  part(thermalGroup, 0.06, 0.65, 0.06, -0.58, 1.72, -0.22, darkMetal);
+  part(thermalGroup, 0.68, 0.56, 0.72, 0.62, 1.56, -0.44, darkMetal);
+  part(thermalGroup, 0.44, 0.14, 0.12, 0.62, 1.62, -0.04, visorMat, false, true);
   torsoPivot.add(thermalGroup);
 
-  // Lvl 3+: Shoulder Rocket Pod (right shoulder)
+  // Lvl 3+: Compact right-shoulder sensor/launcher micro-pod
   const rocketPodGroup = new THREE.Group();
-  rocketPodGroup.position.set(0.95, 1.62, -0.05);
-  part(rocketPodGroup, 0.76, 0.64, 0.92, 0, 0.26, 0, darkMetal);
-  const tubeMat = sMat(0xef4444, 0.35, 0.2, 0xdc2626, 0.8);
-  for (const ry of [0.14, 0.38]) {
-    for (const rx of [-0.22, 0, 0.22]) {
-      const tip = new THREE.Mesh(sCyl(0.08, 0.08, 0.12, 6), tubeMat);
+  rocketPodGroup.position.set(0.84, 1.48, -0.08);
+  part(rocketPodGroup, 0.58, 0.48, 0.68, 0, 0.22, 0, oliveGreen);
+  const tubeMat = sMat(0xf59e0b, 0.35, 0.2, 0xd97706, 0.7);
+  for (const ry of [0.14, 0.32]) {
+    for (const rx of [-0.14, 0.14]) {
+      const tip = new THREE.Mesh(sCyl(0.06, 0.06, 0.1, 6), tubeMat);
       tip.rotation.x = Math.PI / 2;
-      tip.position.set(rx, ry, 0.46);
+      tip.position.set(rx, ry, 0.35);
       rocketPodGroup.add(tip);
     }
   }
   const rocketMuzzle = new THREE.Object3D();
-  rocketMuzzle.position.set(0, 0.26, 0.56);
+  rocketMuzzle.position.set(0, 0.24, 0.45);
   rocketPodGroup.add(rocketMuzzle);
   torsoPivot.add(rocketPodGroup);
 
-  // Lvl 5+: Shoulder Rail-Laser Cannon (left shoulder)
+  // Lvl 5+: Shoulder Heavy Rail-Laser Cannon
   const railLaserGroup = new THREE.Group();
-  railLaserGroup.position.set(-0.98, 1.62, 0.08);
+  railLaserGroup.position.set(-0.78, 1.54, -0.1);
   const recoilRail = new THREE.Group();
-  part(recoilRail, 0.46, 0.42, 1.38, 0, 0.24, 0.12, darkMetal);
-  part(recoilRail, 0.12, 0.12, 2.25, -0.14, 0.24, 1.15, armorMat);
-  part(recoilRail, 0.12, 0.12, 2.25, 0.14, 0.24, 1.15, armorMat);
-  const railCore = new THREE.Mesh(sBox(0.1, 0.1, 2.1), coreMat);
-  railCore.position.set(0, 0.24, 1.1);
+  part(recoilRail, 0.42, 0.36, 1.24, 0, 0.22, 0.1, darkMetal);
+  part(recoilRail, 0.1, 0.1, 2.0, -0.12, 0.22, 1.05, steelGray);
+  part(recoilRail, 0.1, 0.1, 2.0, 0.12, 0.22, 1.05, steelGray);
+  const railCore = new THREE.Mesh(sBox(0.08, 0.08, 1.85), coreMat);
+  railCore.position.set(0, 0.22, 1.0);
   recoilRail.add(railCore);
   const railMuzzle = new THREE.Object3D();
-  railMuzzle.position.set(0, 0.24, 2.35);
+  railMuzzle.position.set(0, 0.22, 2.15);
   recoilRail.add(railMuzzle);
   railLaserGroup.add(recoilRail);
   torsoPivot.add(railLaserGroup);
 
-  // Tier 6 Apex: Glowing Overdrive Core + Gold/Amber Crown
+  // Tier 6 Apex: Overdrive Core
   const tier6CoreGroup = new THREE.Group();
-  const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 8, 16), coreMat);
-  coreRing.position.set(0, 0.42, 0.94);
-  const coreOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), visorMat);
-  coreOrb.position.set(0, 0.42, 0.94);
-  part(tier6CoreGroup, 0.92, 0.18, 0.56, 0, 1.72, 0.06, accentMat);
-  part(tier6CoreGroup, 0.14, 0.85, 0.46, -0.82, 1.25, -1.05, coreMat, false, true);
-  part(tier6CoreGroup, 0.14, 0.85, 0.46, 0.82, 1.25, -1.05, coreMat, false, true);
+  const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.055, 8, 16), coreMat);
+  coreRing.position.set(0, 0.62, 0.92);
+  const coreOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), visorMat);
+  coreOrb.position.set(0, 0.62, 0.92);
   tier6CoreGroup.add(coreRing, coreOrb);
   torsoPivot.add(tier6CoreGroup);
 
-  // Muzzle anchors & flash
   const muzzleLeft = new THREE.Object3D();
-  muzzleLeft.position.set(0, 0, 1.88);
+  muzzleLeft.position.set(0, 0, 1.6);
   recoilL.add(muzzleLeft);
   const muzzleRight = new THREE.Object3D();
-  muzzleRight.position.set(0, 0, 1.88);
+  muzzleRight.position.set(0, 0.04, 1.88);
   recoilR.add(muzzleRight);
 
   const weaponPivot = new THREE.Group();
   weaponPivot.position.set(0, 0.65, 1.6);
   const muzzlePoint = new THREE.Object3D();
-  muzzlePoint.position.set(0, 0, 0.7);
+  muzzlePoint.position.set(0, 0, 0.6);
   const muzzleFlash = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.42, 0),
     new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.92 })
@@ -8899,14 +9500,11 @@ export function createVanguardMechModel(topTier = 0, isTier6 = false, modId: str
   torsoPivot.add(leftArmPivot, rightArmPivot, weaponPivot);
   rootPivot.add(torsoPivot);
 
-  // Visibility toggles by tier
   armorGroup.visible = isTier6 || topTier >= 1;
   thermalGroup.visible = isTier6 || topTier >= 2;
   rocketPodGroup.visible = isTier6 || topTier >= 3;
   const useMini = isTier6 || topTier >= 4;
-  autocannonGroupL.visible = !useMini;
   autocannonGroupR.visible = !useMini;
-  minigunGroupL.visible = useMini;
   minigunGroupR.visible = useMini;
   railLaserGroup.visible = isTier6 || topTier >= 5;
   tier6CoreGroup.visible = isTier6;
@@ -8919,15 +9517,15 @@ export function createVanguardMechModel(topTier = 0, isTier6 = false, modId: str
     coreMat.emissive.setHex(0xea580c);
     coreMat.emissiveIntensity = 2.6;
   } else if (topTier >= 2) {
-    visorMat.color.setHex(0xef4444);
-    visorMat.emissive.setHex(0xdc2626);
+    visorMat.color.setHex(0xf59e0b);
+    visorMat.emissive.setHex(0xd97706);
     visorMat.emissiveIntensity = 2.0;
   }
 
-  // Merge static Vanguard outline sub-meshes into one outline draw call.
   mergeTowerOutlines(rootPivot);
 
   return {
+    variant,
     rootPivot,
     torsoPivot,
     headPivot,
@@ -8946,7 +9544,7 @@ export function createVanguardMechModel(topTier = 0, isTier6 = false, modId: str
     autocannonGroupR,
     minigunGroupL,
     minigunGroupR,
-    minigunSpinL: miniL.spin,
+    minigunSpinL: makeEmpty(),
     minigunSpinR: miniR.spin,
     railLaserGroup,
     tier6CoreGroup,
@@ -8959,6 +9557,7 @@ export function createVanguardMechModel(topTier = 0, isTier6 = false, modId: str
     recoilL,
     recoilR,
     recoilRail,
+    shieldPivot,
   };
 }
 
@@ -8997,6 +9596,7 @@ export function createScoutModel(topTier: number): R6Rig {
     scale: 0.94,
   });
   applyTierGear(rig, topTier, 0x556b45);
+  applyTowerCelOutlines(rig.rootPivot, rig.torsoPivot);
   return rig;
 }
 
@@ -9062,6 +9662,7 @@ export function createDroidStationModel(topTier: number): THREE.Group {
     core.position.set(0, 2.65, -0.55);
     root.add(core);
   }
+  applyTowerCelOutlines(root);
   return root;
 }
 
@@ -9116,6 +9717,7 @@ export function createSupplyLineModel(topTier: number): THREE.Group {
     ring.position.set(0, 0.24, 0);
     root.add(ring);
   }
+  applyTowerCelOutlines(root);
   return root;
 }
 
@@ -9149,5 +9751,176 @@ export function createSupplyCargoPlaneModel(): THREE.Group {
   rightNav.position.set(4.35, 0.75, 0.35);
   g.add(leftNav, rightNav);
   return g;
+}
+
+/**
+ * Shotgunner (Close-Quarters Breacher · Heavy Bullet · Mod Bay enabled).
+ * Olive uniform, signature green beret, lower face mask, 12-gauge shell bandolier,
+ * and distinct weapon silhouettes per equipped Mod Bay conversion:
+ * - default: Pump-action combat shotgun (Dragon's Breath brass shroud at Lv 5)
+ * - buck_breaker: Twin-mag dual-drum breacher with reinforced amber muzzle crown
+ * - viper_choke: Long-choke rifled bio-suppressed shotgun with venom canister
+ */
+export function createShotgunnerModel(topTier: number, modId?: string | null): R6Rig {
+  const tier = Math.max(0, Math.min(5, Math.floor(topTier)));
+  const isBuck = modId === 'buck_breaker';
+  const isViper = modId === 'viper_choke';
+  const isMax = tier >= 5;
+
+  const rig = createR6Rig({
+    skin: 0xe6bc90,
+    torso: isViper ? 0x384d3a : isBuck ? 0x4b533b : 0x4f613d,
+    legs: isViper ? 0x212c24 : 0x2e3727,
+    helmet: undefined,
+    vest: isBuck ? 0x3a3228 : 0x2b3326,
+    backpack: isViper ? 0x253227 : 0x343d2c,
+    weapon: 'none',
+    scale: isMax ? 1.08 : tier >= 3 ? 1.05 : 1.02,
+  });
+
+  // Lower face mask / tactical balaclava band
+  const maskMat = sMat(0x1b2025, 0.85, 0.08);
+  part(rig.headPivot, 0.56, 0.24, 0.56, 0, 0.14, 0.03, maskMat, false, true);
+
+  // Signature green beret (slightly tilted right for crisp silhouette read)
+  const beretGroup = new THREE.Group();
+  beretGroup.position.set(0.05, 0.53, 0);
+  beretGroup.rotation.set(0.08, 0, -0.22);
+  const beretMat = sMat(isViper ? 0x246b48 : isBuck ? 0x395e32 : 0x2f703a, 0.78, 0.06);
+  const bandMat = sMat(0x1a1d1f, 0.7, 0.18);
+  const beretTop = new THREE.Mesh(sCyl(0.37, 0.34, 0.16, 12), beretMat);
+  beretTop.scale.set(1.08, 1.0, 1.12);
+  beretTop.castShadow = true;
+  const beretBand = new THREE.Mesh(sCyl(0.33, 0.33, 0.07, 12), bandMat);
+  beretBand.position.y = -0.07;
+  const flashHex = isViper ? 0x84cc16 : isBuck ? 0xf59e0b : 0xfbbf24;
+  const flash = part(beretGroup, 0.14, 0.11, 0.05, -0.09, -0.02, 0.32, sMat(flashHex, 0.35, 0.65), false, false);
+  flash.rotation.y = -0.18;
+  beretGroup.add(beretTop, beretBand);
+  rig.headPivot.add(beretGroup);
+
+  // Flip-down NVG optic at Lv 3+
+  if (tier >= 3) {
+    const nvgMat = sMat(0x1f2937, 0.4, 0.75);
+    const lensMat = sMat(isViper ? 0x84cc16 : 0x34d399, 0.18, 0.3, isViper ? 0x65a30d : 0x10b981, 1.8);
+    part(rig.headPivot, 0.24, 0.12, 0.16, 0, 0.42, 0.34, nvgMat, false, false);
+    for (const lx of [-0.07, 0.07]) {
+      const tube = new THREE.Mesh(sCyl(0.04, 0.04, 0.16, 8), nvgMat);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set(lx, 0.37, 0.4);
+      const lens = new THREE.Mesh(sCyl(0.03, 0.03, 0.04, 8), lensMat);
+      lens.rotation.x = Math.PI / 2;
+      lens.position.set(lx, 0.37, 0.48);
+      rig.headPivot.add(tube, lens);
+    }
+  }
+
+  // Heavy-gauge bandolier shell belt across torso
+  const shellHex = isViper ? 0x65a30d : isBuck ? 0xd97706 : 0xb91c1c;
+  const shellMat = sMat(shellHex, 0.55, 0.25);
+  const brassMat = sMat(0xd4a23b, 0.32, 0.85);
+  for (let i = 0; i < 4; i++) {
+    const sx = -0.2 + i * 0.13;
+    const sy = 0.08 + i * 0.07;
+    part(rig.torsoPivot, 0.07, 0.13, 0.08, sx, sy, 0.29, shellMat, false, false);
+    part(rig.torsoPivot, 0.07, 0.04, 0.08, sx, sy - 0.075, 0.29, brassMat, false, false);
+  }
+
+  // Build bespoke Shotgun weapon assembly inside rig.weaponPivot (facing +Z)
+  const gun = new THREE.Group();
+  const steelMat = sMat(0x272e36, 0.38, 0.78);
+  const darkMetal = sMat(0x161a1f, 0.45, 0.72);
+  const stockMat = sMat(isViper ? 0x263228 : isBuck ? 0x3b2d22 : 0x5c3e26, 0.76, 0.08);
+  const barrelLen = isViper ? 1.18 : isBuck ? 0.78 : tier >= 4 ? 0.92 : 0.84;
+
+  // Stock + grip + heavy receiver
+  part(gun, 0.14, 0.16, 0.42, 0, -0.02, -0.24, stockMat, true, false);
+  part(gun, 0.12, 0.18, 0.1, 0, -0.11, -0.02, darkMetal, true, false);
+  part(gun, isBuck ? 0.22 : 0.15, 0.18, 0.46, 0, 0.04, 0.14, steelMat, true, false);
+
+  // Heavy main barrel + under-barrel tube magazine
+  const barrel = new THREE.Mesh(sCyl(isBuck ? 0.055 : 0.045, isBuck ? 0.055 : 0.045, barrelLen, 8), darkMetal);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.09, 0.34 + barrelLen * 0.5);
+  barrel.castShadow = true;
+  gun.add(barrel);
+
+  const magTube = new THREE.Mesh(sCyl(0.036, 0.036, barrelLen * 0.78, 8), steelMat);
+  magTube.rotation.x = Math.PI / 2;
+  magTube.position.set(0, 0.01, 0.34 + barrelLen * 0.36);
+  gun.add(magTube);
+
+  // Pump forend grip
+  part(gun, isBuck ? 0.17 : 0.14, 0.11, 0.28, 0, -0.02, 0.56, isViper ? steelMat : stockMat, true, false);
+
+  if (isBuck) {
+    // Buck-Breaker: twin side-mounted rotary shell drums + reinforced breaching crown
+    const drumMat = sMat(0x2a2623, 0.42, 0.65);
+    const drumRingMat = sMat(0xf59e0b, 0.32, 0.78);
+    for (const dx of [-0.18, 0.18]) {
+      const drum = new THREE.Mesh(sCyl(0.14, 0.14, 0.12, 12), drumMat);
+      drum.rotation.z = Math.PI / 2;
+      drum.position.set(dx, -0.05, 0.24);
+      drum.castShadow = true;
+      const trim = new THREE.Mesh(sCyl(0.11, 0.11, 0.135, 10), drumRingMat);
+      trim.rotation.z = Math.PI / 2;
+      trim.position.set(dx, -0.05, 0.24);
+      gun.add(drum, trim);
+    }
+    part(gun, 0.2, 0.18, 0.16, 0, 0.06, 0.34 + barrelLen, brassMat, true, false);
+  } else if (isViper) {
+    // Viper-Choke: long-choke suppressor, glowing venom canister & reflex optic
+    const supp = new THREE.Mesh(sCyl(0.062, 0.056, 0.46, 10), darkMetal);
+    supp.rotation.x = Math.PI / 2;
+    supp.position.set(0, 0.09, 0.32 + barrelLen + 0.18);
+    supp.castShadow = true;
+    const venomGlow = sMat(0x84cc16, 0.18, 0.25, 0x65a30d, 2.2);
+    const venomBand1 = new THREE.Mesh(sCyl(0.066, 0.066, 0.06, 10), venomGlow);
+    venomBand1.rotation.x = Math.PI / 2;
+    venomBand1.position.set(0, 0.09, 0.32 + barrelLen + 0.08);
+    const venomBand2 = venomBand1.clone();
+    venomBand2.position.z = 0.32 + barrelLen + 0.3;
+    const venomTank = new THREE.Mesh(sCyl(0.05, 0.05, 0.34, 8), venomGlow);
+    venomTank.rotation.x = Math.PI / 2;
+    venomTank.position.set(0.11, 0.02, 0.48);
+    part(gun, 0.1, 0.11, 0.18, 0, 0.2, 0.16, darkMetal, false, false);
+    gun.add(supp, venomBand1, venomBand2, venomTank);
+  } else {
+    // Standard Shotgunner progression: choked barrel (Lv4) + Dragon's Breath brass shroud (Lv5)
+    if (tier >= 4) {
+      part(gun, 0.17, 0.14, 0.36, 0, 0.09, 0.56, steelMat, true, false);
+    }
+    if (isMax) {
+      const heatMat = sMat(0xf97316, 0.22, 0.3, 0xea580c, 2.2);
+      const shroud = new THREE.Mesh(sCyl(0.072, 0.072, 0.5, 10), brassMat);
+      shroud.rotation.x = Math.PI / 2;
+      shroud.position.set(0, 0.09, 0.34 + barrelLen * 0.62);
+      const emberRing = new THREE.Mesh(sCyl(0.066, 0.066, 0.12, 10), heatMat);
+      emberRing.rotation.x = Math.PI / 2;
+      emberRing.position.set(0, 0.09, 0.34 + barrelLen + 0.02);
+      gun.add(shroud, emberRing);
+    }
+  }
+
+  // Mount gun inside right-hand weaponPivot + move muzzlePoint to barrel tip
+  const tipZ = isViper ? 0.32 + barrelLen + 0.44 : 0.34 + barrelLen + 0.08;
+  rig.weaponPivot.add(gun);
+  rig.muzzlePoint.position.set(0, 0.09, tipZ);
+
+  // Crisp combat-ready shouldered stance
+  rig.rightArmPivot.rotation.set(-Math.PI / 2 + 0.18, 0, -0.18);
+  rig.leftArmPivot.rotation.set(-Math.PI / 2 + 0.28, 0, 0.42);
+  rig.weaponPivot.position.set(-0.04, -0.58, 0.2);
+  rig.weaponPivot.rotation.set(Math.PI / 2 - 0.18, 0, 0.18);
+
+  if (tier >= 4) {
+    // Reinforced shoulder pauldrons on high-tier breacher
+    const padMat = sMat(isViper ? 0x263f32 : isBuck ? 0x4b3f2b : 0x3b4830, 0.62, 0.28);
+    part(rig.leftArmPivot, 0.44, 0.2, 0.44, -0.03, 0.1, 0, padMat, true, false);
+    part(rig.rightArmPivot, 0.44, 0.2, 0.44, 0.03, 0.1, 0, padMat, true, false);
+  }
+
+  applyTowerCelOutlines(rig.rootPivot, rig.torsoPivot);
+  return rig;
 }
 

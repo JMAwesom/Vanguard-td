@@ -343,13 +343,25 @@ export function createOutlinedMesh(
 /**
  * Merges all inverted-hull outline children of a root group into a single mesh,
  * replacing per-sub-part outline draw calls with one draw call per tower/vehicle root.
- * Excludes sub-parts below OUTLINE_MIN_SIZE automatically (they were already skipped
- * by addInvertedHullOutline).
+ * Preserves each outline's transform relative to `root`, never double-extrudes
+ * already-extruded hulls, and never disposes shared cached materials.
  */
 export function mergeTowerOutlines(root: THREE.Group, outlineWidth = OUTLINE_WIDTH): THREE.Mesh | null {
+  root.updateMatrixWorld(true);
+  const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const relMat = new THREE.Matrix4();
+  const normMat = new THREE.Matrix3();
+  const pos = new THREE.Vector3();
+  const nor = new THREE.Vector3();
+
   const outlines: THREE.Mesh[] = [];
   root.traverse((child) => {
-    if (child.userData?.isOutlineHull && 'isMesh' in child && child.isMesh) {
+    if (
+      child.userData?.isOutlineHull &&
+      !child.userData?.isMergedOutline &&
+      'isMesh' in child &&
+      (child as THREE.Mesh).isMesh
+    ) {
       outlines.push(child as THREE.Mesh);
     }
   });
@@ -357,17 +369,60 @@ export function mergeTowerOutlines(root: THREE.Group, outlineWidth = OUTLINE_WID
   if (outlines.length === 0) return null;
   if (outlines.length === 1) return outlines[0];
 
-  // Remove individual outline children
-  outlines.forEach((o) => {
-    const parent = o.parent as THREE.Group;
-    if (parent) parent.remove(o);
-  });
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  let vertexOffset = 0;
 
-  // Merge geometries
-  const mergedGeo = mergeOutlineGeometries(
-    outlines.map((o) => o.geometry),
-    outlineWidth
-  );
+  for (const o of outlines) {
+    const geo = o.geometry;
+    const posAttr = geo.attributes.position;
+    if (!posAttr) continue;
+    const norAttr = geo.attributes.normal;
+
+    relMat.multiplyMatrices(rootInv, o.matrixWorld);
+    normMat.getNormalMatrix(relMat);
+
+    for (let i = 0; i < posAttr.count; i++) {
+      pos.fromBufferAttribute(posAttr, i).applyMatrix4(relMat);
+      positions.push(pos.x, pos.y, pos.z);
+      if (norAttr) {
+        nor.fromBufferAttribute(norAttr, i).applyMatrix3(normMat).normalize();
+        normals.push(nor.x, nor.y, nor.z);
+      } else {
+        normals.push(0, 1, 0);
+      }
+    }
+
+    if (geo.index) {
+      const idx = geo.index;
+      for (let i = 0; i < idx.count; i++) {
+        indices.push(idx.getX(i) + vertexOffset);
+      }
+    } else {
+      for (let i = 0; i < posAttr.count; i++) {
+        indices.push(i + vertexOffset);
+      }
+    }
+    vertexOffset += posAttr.count;
+
+    const parent = o.parent;
+    if (parent) parent.remove(o);
+    if (o.geometry.userData?.shared !== true && !isCachedOutlineGeo(o.geometry)) {
+      o.geometry.dispose();
+    }
+    const mat = o.material as THREE.Material;
+    if (mat && !mat.userData?.shared) mat.dispose();
+  }
+
+  if (positions.length === 0) return null;
+
+  const mergedGeo = new THREE.BufferGeometry();
+  mergedGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  mergedGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  mergedGeo.setIndex(indices);
+  mergedGeo.computeBoundingBox();
+  mergedGeo.computeBoundingSphere();
 
   const merged = new THREE.Mesh(mergedGeo, getOutlineMaterial(OUTLINE_COLOR));
   merged.name = `${root.name || 'root'}_merged_outline`;
@@ -380,13 +435,174 @@ export function mergeTowerOutlines(root: THREE.Group, outlineWidth = OUTLINE_WID
   merged.userData.isMergedOutline = true;
   root.add(merged);
 
-  // Dispose individual geometries that are no longer used
-  outlines.forEach((o) => {
-    if (o.geometry.userData.shared !== true) o.geometry.dispose();
-    (o.material as THREE.Material).dispose();
+  return merged;
+}
+
+function isCachedOutlineGeo(geo: THREE.BufferGeometry): boolean {
+  for (const cached of _outlineGeoCache.values()) {
+    if (cached === geo) return true;
+  }
+  return false;
+}
+
+function mergeGroupMeshOutlines(
+  group: THREE.Object3D,
+  meshes: THREE.Mesh[],
+  outlineWidth: number,
+  outlineColor: number
+): THREE.Mesh | null {
+  if (meshes.length === 0) return null;
+  group.updateMatrixWorld(true);
+  const groupInv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const relMat = new THREE.Matrix4();
+  const normMat = new THREE.Matrix3();
+  const pos = new THREE.Vector3();
+  const nor = new THREE.Vector3();
+  const worldScale = new THREE.Vector3();
+
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  let vertexOffset = 0;
+
+  for (const mesh of meshes) {
+    const geo = mesh.geometry;
+    const posAttr = geo.attributes.position;
+    const norAttr = geo.attributes.normal;
+    if (!posAttr || !norAttr) continue;
+
+    relMat.multiplyMatrices(groupInv, mesh.matrixWorld);
+    normMat.getNormalMatrix(relMat);
+    mesh.matrixWorld.decompose(pos, new THREE.Quaternion(), worldScale);
+    const avgScale = Math.max(0.25, (Math.abs(worldScale.x) + Math.abs(worldScale.y) + Math.abs(worldScale.z)) / 3);
+    const localExtrude = outlineWidth / avgScale;
+
+    for (let i = 0; i < posAttr.count; i++) {
+      pos.fromBufferAttribute(posAttr, i);
+      nor.fromBufferAttribute(norAttr, i);
+      pos.addScaledVector(nor, localExtrude);
+      pos.applyMatrix4(relMat);
+      positions.push(pos.x, pos.y, pos.z);
+      nor.applyMatrix3(normMat).normalize();
+      normals.push(nor.x, nor.y, nor.z);
+    }
+
+    if (geo.index) {
+      const idx = geo.index;
+      for (let i = 0; i < idx.count; i++) {
+        indices.push(idx.getX(i) + vertexOffset);
+      }
+    } else {
+      for (let i = 0; i < posAttr.count; i++) {
+        indices.push(i + vertexOffset);
+      }
+    }
+    vertexOffset += posAttr.count;
+  }
+
+  if (positions.length === 0) return null;
+
+  const mergedGeo = new THREE.BufferGeometry();
+  mergedGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  mergedGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  mergedGeo.setIndex(indices);
+  mergedGeo.computeBoundingBox();
+  mergedGeo.computeBoundingSphere();
+
+  const hull = new THREE.Mesh(mergedGeo, getOutlineMaterial(outlineColor));
+  hull.name = `${group.name || 'tower'}_cel_outline`;
+  hull.castShadow = false;
+  hull.receiveShadow = false;
+  hull.userData.isOutlineHull = true;
+  hull.userData.ignoreGroundBounds = true;
+  hull.userData.lowDetail = true;
+  hull.userData.outlineWidth = outlineWidth;
+  hull.userData.isMergedOutline = true;
+  group.add(hull);
+  return hull;
+}
+
+/**
+ * Adds cel-shaded charcoal (#1e1b18) inverted-hull outlines to a tower/structure root
+ * using at most 1–2 merged draw calls (static root + optional rotating upper assembly).
+ * Skips small detail meshes, transparent meshes, emissive cores, muzzle flashes, and
+ * meshes that already carry outlines. Safe to call on both R6 humanoid rigs and static buildings.
+ */
+export function applyTowerCelOutlines(
+  root: THREE.Group,
+  rotatingAssembly?: THREE.Object3D | null,
+  outlineWidth = OUTLINE_WIDTH,
+  outlineColor = OUTLINE_COLOR
+): void {
+  if (root.userData?.celOutlinesApplied) return;
+  root.userData.celOutlinesApplied = true;
+
+  // If the builder already emitted per-mesh outline hulls, merge them cleanly in place.
+  let hasExistingHull = false;
+  root.traverse((c) => {
+    if (c.userData?.isOutlineHull) hasExistingHull = true;
+  });
+  if (hasExistingHull) {
+    mergeTowerOutlines(root, outlineWidth);
+    return;
+  }
+
+  root.updateMatrixWorld(true);
+  const sizeVec = new THREE.Vector3();
+  const scaleVec = new THREE.Vector3();
+  const staticMeshes: THREE.Mesh[] = [];
+  const movingMeshes: THREE.Mesh[] = [];
+
+  const isInside = (obj: THREE.Object3D, ancestor: THREE.Object3D): boolean => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (cur === ancestor) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
+  root.traverse((child) => {
+    if (!('isMesh' in child) || !(child as THREE.Mesh).isMesh) return;
+    const mesh = child as THREE.Mesh;
+    if (mesh.userData?.isOutlineHull || mesh.userData?.skipOutline || mesh.userData?.ignoreGroundBounds) return;
+    if (!mesh.visible) return;
+    const name = (mesh.name || '').toLowerCase();
+    if (name.includes('muzzle') || name.includes('flash') || name.includes('ring') || name.includes('beam') || name.includes('glass')) {
+      return;
+    }
+    const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (!mat) return;
+    if (mat.transparent && (mat.opacity ?? 1) < 0.92) return;
+    const emissiveInt = (mat as THREE.MeshStandardMaterial).emissiveIntensity ?? 0;
+    if (emissiveInt >= 1.1) return;
+
+    const geo = mesh.geometry;
+    if (!geo || !geo.attributes.position || !geo.attributes.normal) return;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    if (!geo.boundingBox) return;
+    geo.boundingBox.getSize(sizeVec);
+    mesh.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), scaleVec);
+    const maxDim = Math.max(
+      sizeVec.x * Math.abs(scaleVec.x),
+      sizeVec.y * Math.abs(scaleVec.y),
+      sizeVec.z * Math.abs(scaleVec.z)
+    );
+    if (maxDim < OUTLINE_MIN_SIZE) return;
+
+    if (rotatingAssembly && isInside(mesh, rotatingAssembly)) {
+      movingMeshes.push(mesh);
+    } else {
+      staticMeshes.push(mesh);
+    }
   });
 
-  return merged;
+  if (staticMeshes.length > 0) {
+    mergeGroupMeshOutlines(root, staticMeshes, outlineWidth, outlineColor);
+  }
+  if (rotatingAssembly && movingMeshes.length > 0) {
+    mergeGroupMeshOutlines(rotatingAssembly, movingMeshes, outlineWidth, outlineColor);
+  }
 }
 
 /** Pre-built PBR preset lookup for Vanguard TD's grounded military-realism palette. */

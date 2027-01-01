@@ -801,6 +801,8 @@ export class GameAudio {
   }
 
   public dispose() {
+    this.setConvoyEngine(0);
+    this.setVtolHum(0);
     this.stopMusicLoop();
     this.stopBaseAmbience();
     if (this.ctx && this.ctx.state !== 'closed') {
@@ -1465,6 +1467,72 @@ export class GameAudio {
     osc.stop(now + 0.27);
   }
 
+  public playLockOnBeep() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    // Rapid dual tactical radar lock-on chirps rising into solid tone
+    [0, 0.14, 0.28].forEach((offset, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i === 2 ? 'square' : 'sine';
+      const freq = i === 2 ? 1580 : 1180 + i * 160;
+      osc.frequency.setValueAtTime(freq, now + offset);
+      gain.gain.setValueAtTime(i === 2 ? 0.055 : 0.04, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + (i === 2 ? 0.18 : 0.08));
+      osc.connect(gain);
+      gain.connect(bus);
+      osc.start(now + offset);
+      osc.stop(now + offset + (i === 2 ? 0.19 : 0.09));
+    });
+  }
+
+  public playShieldBash() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    // Heavy steel slam impact + sub-bass shockwave
+    const sub = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(175, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.24);
+    sGain.gain.setValueAtTime(0.22, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    sub.connect(sGain);
+    sGain.connect(bus);
+    sub.start(now);
+    sub.stop(now + 0.27);
+
+    const clang = ctx.createOscillator();
+    const cGain = ctx.createGain();
+    clang.type = 'square';
+    clang.frequency.setValueAtTime(420, now);
+    clang.frequency.exponentialRampToValueAtTime(140, now + 0.12);
+    cGain.gain.setValueAtTime(0.08, now);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    clang.connect(cGain);
+    cGain.connect(bus);
+    clang.start(now);
+    clang.stop(now + 0.14);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(900, now);
+    bp.Q.value = 1.6;
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.11, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(bus);
+    noise.start(now, Math.random() * 0.4, 0.17);
+  }
+
   public playExplosion() {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -1691,6 +1759,113 @@ export class GameAudio {
       };
     }
     this.vtolHum.gain.gain.setTargetAtTime(0.09 * Math.min(1, level), ctx.currentTime, 0.25);
+  }
+
+  private convoyEngine: { gain: GainNode; stop: () => void } | null = null;
+
+  /** Twin-diesel armored Humvee convoy rumble + tire hiss loop. Call with 0..1; 0 stops it. */
+  public setConvoyEngine(level: number) {
+    if (level <= 0 || this.muted) {
+      this.convoyEngine?.stop();
+      this.convoyEngine = null;
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (!this.convoyEngine) {
+      const gain = ctx.createGain();
+      gain.gain.value = 0.001;
+      gain.connect(this.getSfxBus(ctx));
+
+      // Low twin-diesel cylinder chug
+      const oscA = ctx.createOscillator();
+      oscA.type = 'sawtooth';
+      oscA.frequency.value = 46;
+      const oscB = ctx.createOscillator();
+      oscB.type = 'triangle';
+      oscB.frequency.value = 92.5;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 11.5;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = 4.2;
+      lfo.connect(lfoGain);
+      lfoGain.connect(oscA.frequency);
+      lfoGain.connect(oscB.frequency);
+
+      const engineLp = ctx.createBiquadFilter();
+      engineLp.type = 'lowpass';
+      engineLp.frequency.value = 165;
+      oscA.connect(engineLp);
+      oscB.connect(engineLp);
+      engineLp.connect(gain);
+
+      // Gravel/highway tire hiss bed
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getNoiseBuffer(ctx);
+      noise.loop = true;
+      const roadBp = ctx.createBiquadFilter();
+      roadBp.type = 'bandpass';
+      roadBp.frequency.value = 420;
+      roadBp.Q.value = 0.7;
+      const roadGain = ctx.createGain();
+      roadGain.gain.value = 0.28;
+      noise.connect(roadBp);
+      roadBp.connect(roadGain);
+      roadGain.connect(gain);
+
+      oscA.start();
+      oscB.start();
+      lfo.start();
+      noise.start();
+      this.convoyEngine = {
+        gain,
+        stop: () => {
+          try { oscA.stop(); oscB.stop(); lfo.stop(); noise.stop(); } catch { /* ignore */ }
+          gain.disconnect();
+        },
+      };
+    }
+    this.convoyEngine.gain.gain.setTargetAtTime(0.11 * Math.min(1, level), ctx.currentTime, 0.22);
+  }
+
+  /** Crisp comedy head-slap SMACK SFX for the impatient Humvee driver easter egg. */
+  public playHeadSlap() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+
+    // 1. Sharp skin-on-helmet slap transient (bandpass noise burst)
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1650, t);
+    bp.frequency.exponentialRampToValueAtTime(620, t + 0.085);
+    bp.Q.value = 1.4;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, t);
+    ng.gain.linearRampToValueAtTime(0.58, t + 0.004);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.getSfxBus(ctx));
+    src.start(t);
+    src.stop(t + 0.12);
+
+    // 2. Comedy pop / smack pitch drop
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, t);
+    osc.frequency.exponentialRampToValueAtTime(88, t + 0.095);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.36, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    osc.connect(og);
+    og.connect(this.getSfxBus(ctx));
+    osc.start(t);
+    osc.stop(t + 0.11);
   }
 
   /** Falling-bomb whistle. */

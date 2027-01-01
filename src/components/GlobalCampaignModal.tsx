@@ -36,26 +36,19 @@ interface GlobalCampaignModalProps {
   completedCampaignNodes: readonly string[];
   profile: PlayerProfile;
   onLaunchNode: (node: CampaignMapNode, isSandbox: boolean) => void;
+  onLaunchConvoy?: (difficulty: DifficultyId, isSandbox: boolean) => void;
   onLaunchChallenge: (challengeId: string) => void;
   onLaunchEvent?: (eventId: 'detour' | 'mire' | 'harbor' | 'storm_surge') => void;
   onPlayClick: () => void;
 }
 
-const NODE_LAYOUT: Record<CampaignMapNode['slot'], { x: number; y: number }> = {
-  map1: { x: 14, y: 50 },
-  map2: { x: 34, y: 50 },
-  map3: { x: 54, y: 50 },
-  front_a: { x: 82, y: 20 },
-  front_b: { x: 82, y: 50 },
-  front_c: { x: 82, y: 80 },
-};
-
-const WEATHER_LABELS: Record<CampaignMapNode['theme']['weather'], string> = {
-  clear: 'CLEAR SKIES',
-  rain: 'HEAVY RAIN',
-  snow: 'ALPINE SNOW',
-  dust: 'DUST HAZE',
-  ember: 'VOLCANIC ASH',
+const SECTOR_SLOT_LABEL: Record<CampaignMapNode['slot'], string> = {
+  map1: 'MAP 1',
+  map2: 'MAP 2',
+  map3: 'CROSSROADS',
+  front_a: 'FRONT A · EU',
+  front_b: 'FRONT B · APAC',
+  front_c: 'FRONT C · HL',
 };
 
 export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
@@ -65,6 +58,7 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
   completedCampaignNodes,
   profile,
   onLaunchNode,
+  onLaunchConvoy,
   onLaunchChallenge,
   onLaunchEvent,
   onPlayClick,
@@ -79,6 +73,7 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
   const frontsCleared = getCountFrontsCleared(activeOp, completedCampaignNodes);
   const opComplete = isOperationComplete(activeOp, completedCampaignNodes);
   const allCleared = isAllFrontsCleared(activeOp, completedCampaignNodes);
+  const usesPaperMap = !sandboxMode && (activeOp === 'elite' || activeOp === 'expert');
 
   const selectedNode = useMemo(() => {
     const found = op.nodes.find((n) => n.key === selectedKey);
@@ -418,14 +413,14 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
           </button>
         </div>
 
-        {/* Main Content: Holographic 3-Front Crossroads + Node Briefing */}
+        {/* Main Content: Streamlined Operation Briefing (Sector Selection Happens Inside Convoy) */}
         <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto bg-[#121713] p-4 lg:grid-cols-12">
-          {/* Left: Interactive Holographic Globe & 3-Front Crossroads Network */}
-          <div className="flex flex-col gap-3 lg:col-span-8">
-            <div className="fob-panel-olive border border-[#4c564e] bg-[#171d17] px-3.5 py-2.5 text-xs leading-relaxed text-[#d5ccb4]">
-              <div className="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">
+          {/* Left: Operation Intel & Theater Status Ledger */}
+          <div className="flex flex-col gap-3 lg:col-span-7">
+            <div className="fob-panel-olive border border-[#4c564e] bg-[#171d17] px-4 py-3 text-xs leading-relaxed text-[#d5ccb4]">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.12em]">
                 <span style={{ color: sandboxMode ? '#48d1e8' : op.accentHex }} className="font-bold">
-                  {sandboxMode ? 'CLASSIFIED WARGAME SIMULATOR' : `${op.title} · ${op.faction}`}
+                  {sandboxMode ? 'CLASSIFIED WARGAME SIMULATOR' : `${op.codename} · ${op.title}`}
                 </span>
                 <span className="text-[#9a927d]">
                   Fronts Cleared: {frontsCleared}/3
@@ -441,141 +436,79 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
               </p>
             </div>
 
-            {/* Holographic Node Map Canvas */}
-            <div className="relative h-[300px] w-full overflow-hidden border border-[#2d5259] bg-[#091519] sm:h-[340px]">
-              {/* Subtle topographic graticule lines */}
-              <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-                <defs>
-                  <radialGradient id="holoGlobeGlow" cx="50%" cy="50%" r="46%">
-                    <stop offset="0%" stopColor="#48d1e8" stopOpacity="0.22" />
-                    <stop offset="70%" stopColor="#1c4a57" stopOpacity="0.08" />
-                    <stop offset="100%" stopColor="#091519" stopOpacity="0" />
-                  </radialGradient>
-                </defs>
-                <rect x="0" y="0" width="100" height="100" fill="url(#holoGlobeGlow)" />
-                {/* Stylized Globe Circles */}
-                <circle cx="50" cy="50" r="42" fill="none" stroke="#48d1e8" strokeOpacity="0.16" strokeWidth="0.35" />
-                <ellipse cx="50" cy="50" rx="42" ry="18" fill="none" stroke="#48d1e8" strokeOpacity="0.12" strokeWidth="0.25" />
-                <ellipse cx="50" cy="50" rx="22" ry="42" fill="none" stroke="#48d1e8" strokeOpacity="0.12" strokeWidth="0.25" />
-                <line x1="8" y1="50" x2="92" y2="50" stroke="#48d1e8" strokeOpacity="0.12" strokeWidth="0.25" />
-                <line x1="50" y1="8" x2="50" y2="92" stroke="#48d1e8" strokeOpacity="0.12" strokeWidth="0.25" />
+            {/* Convoy Navigation & GPS Status Banner */}
+            <div
+              className={`border px-3.5 py-2.5 font-mono text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                usesPaperMap
+                  ? 'border-[#b59460]/70 bg-[#241c12] text-[#e8cf9b]'
+                  : 'border-[#2d6270] bg-[#0d1f26] text-[#8be0f0]'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Crosshair className="h-3.5 w-3.5 shrink-0" />
+                <span className="font-bold uppercase tracking-[0.12em]">
+                  {usesPaperMap ? 'GPS DENIED · ENEMY EW ACTIVE' : 'GPS ONLINE · SATELLITE UPLINK'}
+                </span>
+              </div>
+              <span className="text-[10px] uppercase tracking-[0.1em] opacity-85">
+                {usesPaperMap ? 'Physical Folded Field Map in Convoy' : 'Digital Dot-Matrix Tactical Map in Convoy'}
+              </span>
+            </div>
 
-                {/* Connection Links: Map 1 -> Map 2 -> Map 3 -> 3 Fronts */}
-                {[
-                  ['map1', 'map2'],
-                  ['map2', 'map3'],
-                  ['map3', 'front_a'],
-                  ['map3', 'front_b'],
-                  ['map3', 'front_c'],
-                ].map(([a, b]) => {
-                  const pA = NODE_LAYOUT[a as CampaignMapNode['slot']];
-                  const pB = NODE_LAYOUT[b as CampaignMapNode['slot']];
-                  const nodeB = op.nodes.find((n) => n.slot === b)!;
+            {/* Compact Sector Progress Ledger (selection happens inside Humvee Convoy) */}
+            <div className="border border-[#3a433c] bg-[#141914] p-3">
+              <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-[#9a927d]">
+                <span>Operation Sector Ledger</span>
+                <span>{op.nodes.filter((n) => completedCampaignNodes.includes(n.key)).length}/{op.nodes.length} Cleared</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {op.nodes.map((node) => {
+                  const completed = completedCampaignNodes.includes(node.key);
                   const unlocked = sandboxMode
                     ? isSandboxUnlocked(accountLevel)
-                    : isCampaignNodeUnlocked(nodeB, completedCampaignNodes, accountLevel);
+                    : isCampaignNodeUnlocked(node, completedCampaignNodes, accountLevel);
                   return (
-                    <line
-                      key={`${a}-${b}`}
-                      x1={pA.x}
-                      y1={pA.y}
-                      x2={pB.x}
-                      y2={pB.y}
-                      stroke={unlocked ? '#48d1e8' : '#3d5257'}
-                      strokeOpacity={unlocked ? 0.78 : 0.45}
-                      strokeWidth={unlocked ? 0.65 : 0.4}
-                      strokeDasharray={unlocked ? undefined : '1.4 1.4'}
-                    />
+                    <div
+                      key={node.key}
+                      className={`border px-2.5 py-2 font-mono ${
+                        completed
+                          ? 'border-[#6d8e4e]/80 bg-[#172318] text-[#dce8cf]'
+                          : unlocked
+                          ? 'border-[#4c564e] bg-[#1a201b] text-[#ede7d5]'
+                          : 'border-[#2d352e] bg-[#111512] text-[#6d756e]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[8px] uppercase tracking-wider">
+                        <span className={completed ? 'text-[#9ec278]' : unlocked ? 'text-[#f0ad42]' : 'text-[#626a63]'}>
+                          {SECTOR_SLOT_LABEL[node.slot]}
+                        </span>
+                        {completed ? (
+                          <Check className="h-3 w-3 text-[#9ec278]" />
+                        ) : !unlocked ? (
+                          <Lock className="h-2.5 w-2.5 text-[#626a63]" />
+                        ) : null}
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px] font-bold">{node.name}</div>
+                    </div>
                   );
                 })}
-              </svg>
-
-              {/* Theater Region Headers */}
-              <div className="pointer-events-none absolute left-3 top-2 font-mono text-[9px] uppercase tracking-[0.16em] text-[#48d1e8]/80">
-                Linear Staging · Map 1 → 2 → 3 Crossroads
               </div>
-              <div className="pointer-events-none absolute right-3 top-2 font-mono text-[9px] uppercase tracking-[0.16em] text-[#f0ad42]/90">
-                3-Front Global Crossroads
-              </div>
-
-              {/* Interactive Map Nodes */}
-              {op.nodes.map((node) => {
-                const pos = NODE_LAYOUT[node.slot];
-                const completed = completedCampaignNodes.includes(node.key);
-                const unlocked = sandboxMode
-                  ? isSandboxUnlocked(accountLevel)
-                  : isCampaignNodeUnlocked(node, completedCampaignNodes, accountLevel);
-                const active = selectedNode.key === node.key;
-                return (
-                  <button
-                    key={node.key}
-                    onClick={() => {
-                      onPlayClick();
-                      setSelectedKey(node.key);
-                    }}
-                    style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
-                    className={`absolute -translate-x-1/2 -translate-y-1/2 border px-2.5 py-2 text-left transition cursor-pointer w-[112px] sm:w-[138px] ${
-                      active
-                        ? 'z-20 border-[#f0ad42] bg-[#2a2719] text-[#ede7d5]'
-                        : completed
-                        ? 'z-10 border-[#7c9e59] bg-[#162417] text-[#dce8cf] hover:border-[#f0ad42]'
-                        : unlocked
-                        ? 'z-10 border-[#48d1e8]/70 bg-[#11262d] text-[#d6f5fb] hover:border-[#f0ad42]'
-                        : 'z-10 border-[#364447] bg-[#121718]/90 text-[#7d8585] hover:border-[#5e6e70]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 font-mono text-[8px] uppercase tracking-wider">
-                      <span
-                        className={
-                          node.isCrossroads
-                            ? 'text-[#f0ad42] font-bold'
-                            : node.order === 4
-                            ? 'text-[#48d1e8]'
-                            : 'text-[#9a927d]'
-                        }
-                      >
-                        {node.isCrossroads
-                          ? 'Crossroads'
-                          : node.slot === 'front_a'
-                          ? 'Front A · EU'
-                          : node.slot === 'front_b'
-                          ? 'Front B · APAC'
-                          : node.slot === 'front_c'
-                          ? 'Front C · HL'
-                          : `Map ${node.order}`}
-                      </span>
-                      {completed ? (
-                        <Check className="h-3 w-3 text-[#9ec278]" />
-                      ) : unlocked ? (
-                        <Crosshair className="h-2.5 w-2.5 text-[#48d1e8]" />
-                      ) : (
-                        <Lock className="h-2.5 w-2.5 text-[#7d8585]" />
-                      )}
-                    </div>
-                    <div className="mt-0.5 truncate text-[11px] font-bold leading-tight text-white">
-                      {node.name}
-                    </div>
-                  </button>
-                );
-              })}
             </div>
           </div>
 
-          {/* Right: Selected Node Tactical Briefing & Deploy */}
-          <div className="flex flex-col justify-between gap-3 border border-[#4c564e] bg-[#1a2019] p-4 lg:col-span-4">
+          {/* Right: Operation Specs & Single Primary DEPLOY Button */}
+          <div className="flex flex-col justify-between gap-3 border border-[#4c564e] bg-[#1a2019] p-4 lg:col-span-5">
             <div className="space-y-3">
               <div>
-                <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#48d1e8]">
-                  {selectedNode.theaterLabel}
+                <div className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: sandboxMode ? '#48d1e8' : op.accentHex }}>
+                  {sandboxMode ? 'FREEPLAY TESTING' : op.threatRating}
                 </div>
-                <h3 className="font-stencil text-xl font-extrabold tracking-[0.08em] text-[#ede7d5]">
-                  {selectedNode.name}
+                <h3 className="font-stencil text-2xl font-extrabold tracking-[0.08em] text-[#ede7d5]">
+                  {sandboxMode ? 'SANDBOX WARGAME' : op.title}
                 </h3>
-                <div className="font-mono text-[10px] text-[#9a927d]">{selectedNode.region}</div>
-              </div>
-
-              <div className="border border-[#3f4840] bg-[#141813] p-3 text-xs leading-relaxed text-[#cfc6ae]">
-                {selectedNode.description}
+                <div className="font-mono text-[10px] text-[#9a927d]">
+                  {sandboxMode ? 'All unlocked sectors · Unlimited testing' : op.faction}
+                </div>
               </div>
 
               <div className="space-y-1.5 font-mono text-[11px]">
@@ -584,18 +517,20 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
                   <span className="font-bold text-[#ede7d5]">{op.maxWaves} Waves</span>
                 </div>
                 <div className="flex justify-between border-b border-[#2e362f] pb-1">
-                  <span className="text-[#9a927d]">Atmosphere</span>
-                  <span className="text-[#c2ac7c]">{WEATHER_LABELS[selectedNode.theme.weather]}</span>
-                </div>
-                <div className="flex justify-between border-b border-[#2e362f] pb-1">
                   <span className="text-[#9a927d]">Starting Cash</span>
                   <span className="font-bold text-[#f0ad42]">
                     {sandboxMode ? '$99,999' : `$${op.startCash.toLocaleString()}`}
                   </span>
                 </div>
+                <div className="flex justify-between border-b border-[#2e362f] pb-1">
+                  <span className="text-[#9a927d]">Convoy Navigation</span>
+                  <span className={usesPaperMap ? 'font-bold text-[#e2c280]' : 'font-bold text-[#48d1e8]'}>
+                    {usesPaperMap ? 'Physical Map (No GPS)' : 'Digital Sat-Map'}
+                  </span>
+                </div>
                 <div className="flex justify-between pb-1">
-                  <span className="text-[#9a927d]">First-Clear Reward</span>
-                  <span className="font-bold text-[#9ec278]">+{selectedNode.rewardCredits} CR</span>
+                  <span className="text-[#9a927d]">Sectors</span>
+                  <span className="font-bold text-[#9ec278]">{op.nodes.length} Theater Zones</span>
                 </div>
               </div>
 
@@ -615,28 +550,28 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
                   LOCKED · Requires Account Level {sandboxMode ? SANDBOX_LEVEL_REQ : op.levelReq} (Current: Lv.{accountLevel})
                 </div>
               )}
-              {opUnlocked && !selectedUnlocked && (
-                <div className="border border-[#9a8458]/70 bg-[#2a2315] px-3 py-2 text-center font-mono text-[10px] text-[#e8c682]">
-                  {selectedNode.order === 4
-                    ? 'Clear Map 3 (Crossroads Hub) to unlock this theater front.'
-                    : `Clear Map ${selectedNode.order - 1} first to advance.`}
-                </div>
-              )}
               <button
-                disabled={!selectedUnlocked}
+                disabled={onLaunchConvoy ? !opUnlocked : !selectedUnlocked}
                 onClick={() => {
                   onPlayClick();
-                  onLaunchNode(selectedNode, sandboxMode);
+                  if (onLaunchConvoy) {
+                    onLaunchConvoy(activeOp, sandboxMode);
+                  } else {
+                    onLaunchNode(selectedNode, sandboxMode);
+                  }
                 }}
-                className={`flex min-h-[48px] w-full items-center justify-center gap-2 font-stencil text-base font-extrabold tracking-[0.14em] uppercase transition ${
-                  selectedUnlocked
+                className={`flex min-h-[50px] w-full items-center justify-center gap-2 font-stencil text-base font-extrabold tracking-[0.16em] uppercase transition ${
+                  (onLaunchConvoy ? opUnlocked : selectedUnlocked)
                     ? 'fob-btn-amber cursor-pointer'
                     : 'border border-[#454d45] bg-[#1e231e] text-[#6d736d] cursor-not-allowed'
                 }`}
               >
                 <Play className="h-4 w-4 fill-current" />
-                {sandboxMode ? 'Launch Sandbox' : 'Deploy to Sector'}
+                Deploy
               </button>
+              <div className="text-center font-mono text-[9px] uppercase tracking-[0.12em] text-[#8d9689]">
+                Pick your exact sector inside the armored Humvee convoy
+              </div>
             </div>
           </div>
         </div>

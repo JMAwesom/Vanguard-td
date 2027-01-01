@@ -45,6 +45,8 @@ import {
   RECON_SNIPER_TOP_UPGRADES,
   SCRAPYARD_BOTTOM_UPGRADES,
   SCRAPYARD_TOP_UPGRADES,
+  SHOTGUNNER_BOTTOM_UPGRADES,
+  SHOTGUNNER_TOP_UPGRADES,
   SONIC_SOLDIER_BOTTOM_UPGRADES,
   SONIC_SOLDIER_TOP_UPGRADES,
   STRIKE_TEAM_BOTTOM_UPGRADES,
@@ -63,6 +65,7 @@ import {
   VOID_MINER_BOTTOM_UPGRADES,
   VOID_MINER_TOP_UPGRADES,
   getAAGunnerStats,
+  getShotgunnerStats,
   getArbalistStats,
   getAssassinStats,
   getBarracksConfig,
@@ -143,6 +146,7 @@ const ALL_TOWERS: TowerType[] = [
   'marksman',
   'scout',
   'vanguard_mech',
+  'shotgunner',
 ];
 
 const TIER_OPTIONS: { key: TierKey; label: string; group: 'base' | 'top' | 'bot' | 'apex' }[] = [
@@ -238,6 +242,8 @@ function getUpgradeList(type: TowerType, path: 'top' | 'bottom'): UpgradeInfo[] 
       return path === 'top' ? DROID_STATION_TOP_UPGRADES : DROID_STATION_BOTTOM_UPGRADES;
     case 'supply_line':
       return path === 'top' ? SUPPLY_LINE_TOP_UPGRADES : SUPPLY_LINE_BOTTOM_UPGRADES;
+    case 'shotgunner':
+      return path === 'top' ? SHOTGUNNER_TOP_UPGRADES : SHOTGUNNER_BOTTOM_UPGRADES;
   }
 }
 
@@ -541,6 +547,14 @@ function resolveStats(type: TowerType, key: TierKey, modId?: string): ResolvedTo
     hidden = st.hiddenDetection;
     flying = st.flyingDetection;
     note = `${st.hasMiniguns ? 'Dual Rotary Miniguns' : 'Twin Autocannons'}${st.hasRockets ? ` · ${st.rocketCount}x Splash Rockets` : ''}${st.hasRailLaser ? ` · Rail-Laser (Pierce ${st.railPierce})` : ''}`;
+  } else if (type === 'shotgunner') {
+    const st = getShotgunnerStats(topTier, modId);
+    damage = st.damage * st.pellets * st.burst;
+    range = st.range;
+    fireRate = 1 / st.cooldown;
+    hidden = st.hidden;
+    flying = st.air;
+    note = `${st.pellets}×${st.damage} Heavy Bullet (${st.spreadDeg}° spread · Pierce ${st.pierce})${st.burst > 1 ? ` · ${st.burst}-round burst` : ''}${st.poisonDps > 0 ? ` · Poison ${st.poisonDps}/s (${st.poisonDuration}s)` : ''}${st.burnDps > 0 ? ` · Burn ${st.burnDps}/s (${st.burnDuration}s)` : ''}`;
   } else {
     const st = getJTACStats(topTier, bottomTier, isT6);
     damage = st.damage;
