@@ -15,6 +15,7 @@ import {
   CampaignMapNode,
   SANDBOX_LEVEL_REQ,
   isCampaignNodeUnlocked,
+  getSideOps,
   isDifficultyUnlocked,
   isSandboxUnlocked,
 } from '../game/campaign';
@@ -91,9 +92,10 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
   const isNightmareConvoy = false;
   const opUnlocked = sandboxMode ? isSandboxUnlocked(accountLevel) : isDifficultyUnlocked(activeOp, accountLevel);
 
+  const sideOps = useMemo(() => getSideOps(activeOp), [activeOp]);
   const selectedNode = useMemo(() => {
-    return op.nodes.find((n) => n.key === selectedKey) ?? op.nodes[0];
-  }, [op, selectedKey]);
+    return [...op.nodes, ...sideOps].find((n) => n.key === selectedKey) ?? op.nodes[0];
+  }, [op, sideOps, selectedKey]);
 
   const selectedUnlocked = sandboxMode
     ? isSandboxUnlocked(accountLevel)
@@ -375,6 +377,32 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
             setSelectedKey(key);
           }}
         />
+
+        {/* Optional side operations */}
+        <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[#213e44] bg-[#081316] px-2.5 py-1.5">
+          <span className="shrink-0 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[#7aa3ab]">Side Ops</span>
+          {sideOps.map((node) => {
+            const done = completedCampaignNodes.includes(node.key);
+            return (
+              <button
+                key={node.key}
+                disabled={arrivalStage !== null}
+                onClick={() => {
+                  onUiClick();
+                  setSelectedKey(node.key);
+                }}
+                className={`min-h-[30px] shrink-0 border px-2 font-stencil text-[10px] font-bold uppercase tracking-[0.06em] cursor-pointer ${
+                  selectedNode.key === node.key
+                    ? 'border-[#f0ad42] bg-[#302916] text-[#f5d590]'
+                    : 'border-[#2b4950] bg-[#0e1f24] text-[#9ec2c9] hover:border-[#48d1e8]'
+                }`}
+              >
+                {done ? '✓ ' : ''}
+                {node.name}
+              </button>
+            );
+          })}
+        </div>
 
         {/* Selected Sector Briefing & Deploy CTA */}
         <div className="flex flex-1 flex-col justify-between gap-2.5 overflow-y-auto p-3.5 short:contents">
