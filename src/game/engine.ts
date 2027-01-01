@@ -5386,6 +5386,31 @@ export class VanguardEngine {
     this.emitSnapshot(true);
   }
 
+  public leaveActiveMatchWithLoss(): void {
+    if (this.phase !== 'playing') {
+      this.returnToMenu();
+      return;
+    }
+    this.phase = 'defeat';
+    this.profile.stats.gamesPlayed += 1;
+    this.persistProfile();
+    this.emitSnapshot(true);
+
+    // 2.8s loss medevac/extraction: drone-down, sprint, knee-tending, humvee departure.
+    this.startMedevacExtractionLoss();
+  }
+
+  private startMedevacExtractionLoss(): void {
+    this.spawnBurstParticles(0, 6.5, 0, 0xef4444, 18, 7.5);
+    this.addFloatingText(0, 8.2, 0, 'RECON DRONE DOWN! MEDEVAC INBOUND!', '#ef4444', 1.8);
+    window.setTimeout(() => {
+      this.addFloatingText(0, 7.0, 0, 'COMMANDER TENDING DRIVER — EXTRACTING', '#38bdf8', 1.6);
+    }, 900);
+    window.setTimeout(() => {
+      this.returnToMenu();
+    }, 2800);
+  }
+
   public returnToMenu() {
     if (!this.isSandbox) {
       this.persistProfile();

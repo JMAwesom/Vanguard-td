@@ -32,7 +32,7 @@ interface HumveeConvoyScreenProps {
   onEngineAudio: (level: number) => void;
   onSlapSfx: () => void;
   onUiClick: () => void;
-  onOpenEvents?: () => void;
+  onSelectEventDeploy?: (eventId: 'detour' | 'project_mire' | 'harbor' | 'storm_surge') => void;
 }
 
 const ARRIVAL_STAGES = [
@@ -59,7 +59,7 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
   onEngineAudio,
   onSlapSfx,
   onUiClick,
-  onOpenEvents,
+  onSelectEventDeploy,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<HumveeConvoyScene | null>(null);
@@ -71,13 +71,14 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
   const [selectedKey, setSelectedKey] = useState<string>(`${initialDifficulty}:map1`);
   const [slapBubble, setSlapBubble] = useState(false);
   const [slapFlash, setSlapFlash] = useState(false);
-  const [fuelPct, setFuelPct] = useState(34);
+  const [fuelPct, setFuelPct] = useState(100);
   const [idleSec, setIdleSec] = useState(0);
   const [arrivalStage, setArrivalStage] = useState<number | null>(null);
   const arrivalTimersRef = useRef<number[]>([]);
 
   const op = CAMPAIGN_OPERATIONS[activeOp];
   const isPaperMap = !sandboxMode && (activeOp === 'elite' || activeOp === 'expert');
+  const isNightmareConvoy = false;
   const opUnlocked = sandboxMode ? isSandboxUnlocked(accountLevel) : isDifficultyUnlocked(activeOp, accountLevel);
 
   const selectedNode = useMemo(() => {
@@ -123,24 +124,45 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
   useEffect(() => {
     sceneRef.current?.setBiome(sandboxMode ? 'sandbox' : activeOp);
     sceneRef.current?.setEwJammed(isPaperMap);
-  }, [activeOp, sandboxMode, isPaperMap]);
+    sceneRef.current?.setRainEnabled(selectedNode.theme.weather === 'rain');
+    sceneRef.current?.setNightmareMode(isNightmareConvoy);
+  }, [activeOp, sandboxMode, isPaperMap, selectedNode.theme.weather, isNightmareConvoy]);
 
-  // 25s Impatient Driver "Out of Fuel" head-slap easter egg (repeats every 20s)
+  // 45s fuel cycle: 100% -> 0%. 25s head-slap reminder, then 20s repeats.
   useEffect(() => {
     if (arrivalStage !== null) return;
     let elapsed = 0;
     let nextSlapAt = 25;
+    let outOfGasStarted = false;
     const timer = window.setInterval(() => {
       elapsed += 1;
       setIdleSec(elapsed);
-      setFuelPct((f) => Math.max(4, f - (elapsed % 3 === 0 ? 1 : 0)));
+      setFuelPct((f) => {
+        const next = Math.max(0, f - 100 / 45);
+        if (next === 0) {
+          sceneRef.current?.triggerDriverSlap();
+        }
+        return next;
+      });
+
       if (elapsed >= nextSlapAt) {
         sceneRef.current?.triggerDriverSlap();
         nextSlapAt = elapsed + 20;
       }
+
+      if (elapsed >= 45 && !outOfGasStarted) {
+        outOfGasStarted = true;
+        window.clearInterval(timer);
+        sceneRef.current?.triggerArrival();
+        setSlapBubble(true);
+        window.setTimeout(() => {
+          setSlapBubble(false);
+          onReturnToBase();
+        }, 4000);
+      }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [arrivalStage]);
+  }, [arrivalStage, onReturnToBase]);
 
   const handleSelectOp = (diff: DifficultyId) => {
     if (arrivalStage !== null) return;
@@ -227,7 +249,7 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
               SMACK! · DRIVER
             </div>
             <div className="mt-1 text-sm font-bold leading-snug text-white">
-              &ldquo;HEY! We&apos;re running out of fuel here—pick a damn sector already!&rdquo;
+              &ldquo;ARE YOU KIDDING ME?! We burned the whole tank sitting here! Turning back to base—zero penalty!&rdquo;
             </div>
             <div className="absolute -bottom-2 left-8 h-3.5 w-3.5 rotate-45 border-b-2 border-r-2 border-amber-400 bg-[#1a120d]" />
           </div>
@@ -261,18 +283,27 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
               {sandboxMode ? 'SANDBOX WARGAME' : `${op.codename} · ${op.title}`}
             </h2>
           </div>
-          {onOpenEvents && (
-            <button
-              disabled={arrivalStage !== null}
-              onClick={() => {
-                onUiClick();
-                onOpenEvents();
-              }}
-              className="shrink-0 inline-flex items-center gap-1 border border-[#38bdf8]/50 bg-[#102833] px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-[#7dd3fc] hover:border-[#7dd3fc] cursor-pointer disabled:opacity-50"
-            >
-              <Sparkles className="h-3 w-3" />
-              Spec-Ops
-            </button>
+          {onSelectEventDeploy && (
+            <div className="flex shrink-0 gap-1">
+              {[
+                ['detour', 'Detour'],
+                ['project_mire', 'Mire'],
+                ['harbor', 'Leviathan'],
+                ['storm_surge', 'Storm Surge'],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  disabled={arrivalStage !== null}
+                  onClick={() => {
+                    onUiClick();
+                    onSelectEventDeploy(id as 'detour' | 'project_mire' | 'harbor' | 'storm_surge');
+                  }}
+                  className="inline-flex items-center border border-[#38bdf8]/50 bg-[#102833] px-1.5 py-1 font-mono text-[8px] font-bold uppercase tracking-[0.08em] text-[#7dd3fc] hover:border-[#7dd3fc] cursor-pointer disabled:opacity-50"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           )}
         </div>
 

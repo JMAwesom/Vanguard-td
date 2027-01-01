@@ -1039,13 +1039,13 @@ export default function App() {
               setShowCampaign(false);
               setLobbyPanelOpen(false);
               if (eventId === 'detour') {
-                launchEventWithTransition('DETOUR: STRANDED WORLD', () => engineRef.current?.startTheDetour());
+                setConvoyState({ difficulty: 'intermediate', isSandbox: false });
               } else if (eventId === 'mire') {
                 launchEventWithTransition('PROJECT MIRE', () => engineRef.current?.startProjectMire());
               } else if (eventId === 'harbor') {
                 launchEventWithTransition('HARBOR LEVIATHAN', () => engineRef.current?.startHarborLeviathan());
               } else {
-                launchEventWithTransition('STORM SURGE / SUBMERGED', () => engineRef.current?.startStormSurge());
+                setConvoyState({ difficulty: 'elite', isSandbox: false });
               }
             }}
           />
@@ -2729,7 +2729,7 @@ export default function App() {
                               </div>
 
                               <button
-                                onClick={() => engineRef.current?.startNightmareChapter(ch.chapter)}
+                                onClick={() => { setConvoyState({ difficulty: 'expert', isSandbox: false }); }}
                                 disabled={!isUnlocked}
                                 className={`w-full py-1.5 px-3 rounded-[2px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                                   !isUnlocked
@@ -2759,7 +2759,9 @@ export default function App() {
                   );
                 })()}
 
-                {/* Featured Special Event: Detour: Stranded World (13 Waves · 2 Endings) */}
+                {/* Events are selected inside the Humvee convoy map only; removed from deployment tab. */}
+                {false && (
+                <>{/* Featured Special Event: Detour: Stranded World (13 Waves · 2 Endings) */}
                 <div className="rounded-[2px] bg-gradient-to-br from-[#231032] via-[#171122] to-[#0f1014] border border-purple-500/55 p-5 md:p-6 shadow-xl space-y-5">
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div className="space-y-2 max-w-2xl">
@@ -2798,7 +2800,7 @@ export default function App() {
 
                     <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
                       <button
-                        onClick={() => launchEventWithTransition('DETOUR: STRANDED WORLD', () => engineRef.current?.startTheDetour())}
+                        onClick={() => setConvoyState({ difficulty: 'intermediate', isSandbox: false })}
                         className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-purple-500 hover:bg-purple-400 text-[#120b18] text-sm font-bold cursor-pointer transition-colors shadow-lg"
                       >
                         <Flame className="w-4 h-4" />
@@ -2843,8 +2845,11 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+                </>)}
 
                 {/* Featured Special Event: Project Mire */}
+                {false && (
+                <>
                 <div className="rounded-[2px] bg-gradient-to-br from-[#0c1a15] via-[#0e1513] to-[#0a1216] border border-[#7c9e59]/50 p-5 md:p-6 shadow-xl space-y-5">
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div className="space-y-2 max-w-2xl">
@@ -2989,8 +2994,11 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+                </>)}
 
                 {/* Featured Challenge Event: Harbor Leviathan */}
+                {false && (
+                <>
                 <div className="rounded-[2px] bg-gradient-to-br from-[#081524] via-[#0c1420] to-[#0a1a28] border border-[#6f8672]/50 p-5 md:p-6 shadow-xl space-y-4">
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div className="space-y-2 max-w-2xl">
@@ -3035,8 +3043,11 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+                </>)}
 
                 {/* Standalone Event: Storm Surge / Submerged (Coastal Flood Hazard) */}
+                {false && (
+                <>
                 <div className="rounded-[2px] bg-gradient-to-br from-[#071828] via-[#0c1522] to-[#081018] border border-sky-500/55 p-5 md:p-6 shadow-xl">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-2 max-w-2xl">
@@ -3058,7 +3069,7 @@ export default function App() {
                     </div>
                     <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
                       <button
-                        onClick={() => launchEventWithTransition('STORM SURGE / SUBMERGED', () => engineRef.current?.startStormSurge())}
+                        onClick={() => setConvoyState({ difficulty: 'elite', isSandbox: false })}
                         className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[2px] bg-sky-500 hover:bg-sky-400 text-[#071828] text-sm font-bold cursor-pointer transition-colors shadow-lg"
                       >
                         <Waves className="w-4 h-4" />
@@ -3070,6 +3081,7 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+                </>)}
 
                 {/* Secret Challenge: The Missing Cave (Void Miner Unlock + Savior Cutscene) */}
                 <div className="rounded-[2px] bg-[#160f1e] border border-[#8a7654]/45 p-4 md:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -4370,7 +4382,11 @@ export default function App() {
               <button
                 onClick={() => {
                   engineRef.current?.playUiLatch();
-                  handleReturnToMenu();
+                  if (snap.phase === 'playing') {
+                    engineRef.current?.leaveActiveMatchWithLoss();
+                  } else {
+                    handleReturnToMenu();
+                  }
                 }}
                 className="fob-btn-steel inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap px-2 font-mono text-[10px] font-bold uppercase text-[#ede7d5] cursor-pointer"
                 aria-label="Return to Main Menu"
@@ -7288,7 +7304,7 @@ export default function App() {
                           Chapter {nextChapter.roman} ({nextChapter.title}) Unlocked
                         </span>
                         <button
-                          onClick={() => engineRef.current?.startNightmareChapter(nextChapter.chapter)}
+                          onClick={() => setConvoyState({ difficulty: 'expert', isSandbox: false })}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#9e2a24] hover:bg-[#9e2a24] text-white text-[11px] font-sans font-semibold transition-colors cursor-pointer"
                         >
                           <Play className="w-3 h-3 fill-current" />
@@ -7578,18 +7594,21 @@ export default function App() {
           onUiClick={() => engineRef.current?.playUiClick()}
           onEngineAudio={(lvl) => engineRef.current?.setConvoyEngine(lvl)}
           onSlapSfx={() => engineRef.current?.playHeadSlap()}
-          onOpenEvents={() => {
+          onSelectEventDeploy={(eventId) => {
+            setConvoyState(null);
+            engineRef.current?.setExternalRenderSuspended(false);
             transitionScene(
               {
-                title: 'RETURNING TO COMMAND BASE',
-                subtitle: 'CONVOY → OPERATIONS BRIEFING',
+                title: 'EVENT DEPLOYMENT',
+                subtitle: 'CONVOY ARRIVAL → ACTIVE OPERATION',
                 intelBadge: 'SPEC-OPS',
                 accentHex: '#38bdf8',
               },
               () => {
-                setConvoyState(null);
-                engineRef.current?.setExternalRenderSuspended(false);
-                setShowCampaign(true);
+                if (eventId === 'detour') engineRef.current?.startTheDetour();
+                else if (eventId === 'project_mire') engineRef.current?.startProjectMire();
+                else if (eventId === 'harbor') engineRef.current?.startHarborLeviathan();
+                else engineRef.current?.startStormSurge();
               },
               650
             );

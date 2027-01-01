@@ -122,6 +122,8 @@ export class HumveeConvoyScene {
   private dashSphereMat!: THREE.MeshBasicMaterial;
   private dashCoreMat!: THREE.MeshBasicMaterial;
   private ewJammed = false;
+  private rainStreaks: THREE.Mesh[] = [];
+  private nightmareMode = false;
 
   // Arrival braking sequence state
   private arriving = false;
@@ -220,6 +222,14 @@ export class HumveeConvoyScene {
   }
 
   /** Switch dashboard holographic globe between GPS-online cyan and EW-jammed amber/red. */
+  public setRainEnabled(enabled: boolean) {
+    for (const streak of this.rainStreaks) streak.visible = enabled;
+  }
+
+  public setNightmareMode(enabled: boolean) {
+    this.nightmareMode = enabled;
+  }
+
   public setEwJammed(jammed: boolean) {
     this.ewJammed = jammed;
     const hex = jammed ? 0xef4444 : 0x48d1e8;
@@ -311,6 +321,18 @@ export class HumveeConvoyScene {
       g.position.set(side * (9.2 + (i % 5) * 4.4), 0, 12 - i * 4.6);
       this.scene.add(g);
       this.roadsideProps.push(g);
+    }
+
+    // Slanted rain streak pool for Storm Surge convoy mode.
+    const rainGeo = new THREE.PlaneGeometry(0.012, 0.42);
+    for (let i = 0; i < 180; i++) {
+      const streakMat = new THREE.MeshBasicMaterial({ color: 0xcfeeff, transparent: true, opacity: 0.34, depthWrite: false });
+      const streak = new THREE.Mesh(rainGeo, streakMat);
+      streak.position.set((Math.random() - 0.5) * 18, 2 + Math.random() * 8, 8 - Math.random() * 28);
+      streak.rotation.z = -0.32;
+      streak.visible = false;
+      this.scene.add(streak);
+      this.rainStreaks.push(streak);
     }
 
     // Recycled road dust puff pool
@@ -531,6 +553,17 @@ export class HumveeConvoyScene {
       if (s.position.z > 12) s.position.z -= 16 * 8.5;
     }
 
+    // Rain streaks in Storm Surge convoy mode.
+    for (const streak of this.rainStreaks) {
+      if (!streak.visible) continue;
+      streak.position.y -= dt * 14;
+      streak.position.z += dt * 7;
+      if (streak.position.y < 0) {
+        streak.position.y = 8 + Math.random() * 3;
+        streak.position.z = 8 - Math.random() * 28;
+      }
+    }
+
     // 2. Scroll roadside props
     for (let i = 0; i < this.roadsideProps.length; i++) {
       const p = this.roadsideProps[i];
@@ -542,6 +575,10 @@ export class HumveeConvoyScene {
     this.leadTruck.position.y = (Math.sin(this.elapsed * 9.5) * 0.065 + Math.sin(this.elapsed * 21.0) * 0.025) * speedFactor;
     this.leadTruck.rotation.z = Math.sin(this.elapsed * 4.8) * 0.022 * speedFactor;
     this.leadTruck.position.x = -0.6 + Math.sin(this.elapsed * 1.1) * 0.18 * speedFactor;
+    if (this.nightmareMode) {
+      this.leadTruck.rotation.z += Math.sin(this.elapsed * 13) * dt * 0.035;
+      this.cabinGroup.rotation.z += Math.sin(this.elapsed * 17) * dt * 0.018;
+    }
     for (let i = 0; i < this.leadWheels.length; i++) {
       this.leadWheels[i].rotation.x -= dt * 16 * speedFactor;
     }

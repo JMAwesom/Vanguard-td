@@ -131,8 +131,67 @@ const THEMES: Record<MapId, Theme> = {
     ],
     particles: { color: 0xffb067, count: 130, size: 0.14, rise: 0.8, drift: 0.6 },
   },
-  the_detour: {
-    patches: [
+  mactan_strait: {
+    patches: [{ color: 0x14323f, count: 55, opacity: 0.35, size: [0.8, 3.0] }],
+    ground: [{ kind: 'pebble', color: 0x4a6f78, count: 260 }, { kind: 'reed', color: 0x6f7f2c, count: 180 }],
+    props: [{ kind: 'wreck', color: 0x4b5c41, count: 16 }, { kind: 'crate', color: 0x6f5534, count: 30 }],
+    particles: { color: 0xe6f6ff, count: 220, size: 0.14, rise: 0.3, drift: 1.2 },
+  },
+  gotthard_alpine: {
+    patches: [{ color: 0x7e8b91, count: 70, opacity: 0.30, size: [1.0, 4.0] }],
+    ground: [{ kind: 'pebble', color: 0x88949a, count: 300 }, { kind: 'crack', color: 0x3f484d, count: 130 }],
+    props: [{ kind: 'post', color: 0x4f595f, count: 60 }, { kind: 'rock', color: 0x747e83, count: 90 }],
+    particles: { color: 0xe8f3f7, count: 260, size: 0.14, rise: 0.2, drift: 1.0 },
+  },
+  ironfall_gorge: {
+    patches: [{ color: 0x2c201b, count: 80, opacity: 0.38, size: [0.8, 3.5] }],
+    ground: [{ kind: 'pebble', color: 0x5a3c32, count: 360 }, { kind: 'ember', color: 0xff7a2a, count: 180 }],
+    props: [{ kind: 'junk', color: 0x6b4a35, count: 120 }, { kind: 'barrel', color: 0x86401f, count: 45 }],
+    particles: { color: 0xff8a3d, count: 300, size: 0.16, rise: 1.1, drift: 0.7 },
+  },
+  kowloon_labyrinth: {
+    patches: [{ color: 0x20272d, count: 90, opacity: 0.30, size: [0.6, 2.8] }],
+    ground: [{ kind: 'pebble', color: 0x596167, count: 280 }, { kind: 'crack', color: 0x2a3035, count: 140 }],
+    props: [{ kind: 'crate', color: 0x6f5534, count: 120 }, { kind: 'junk', color: 0x59646b, count: 100 }],
+    particles: { color: 0x77cce0, count: 180, size: 0.12, rise: 0.45, drift: 0.9 },
+  },
+  blacksite_cryo_dam: {
+    patches: [{ color: 0x3f5d68, count: 70, opacity: 0.32, size: [0.8, 3.2] }],
+    ground: [{ kind: 'pebble', color: 0x7f969d, count: 260 }, { kind: 'reed', color: 0x6f7f2c, count: 120 }],
+    props: [{ kind: 'post', color: 0x4f595f, count: 55 }, { kind: 'barrel', color: 0x3d5a42, count: 32 }],
+    particles: { color: 0xdffaff, count: 260, size: 0.12, rise: 0.25, drift: 1.0 },
+  },
+  orbital_spaceport: {
+    patches: [{ color: 0x26333b, count: 80, opacity: 0.28, size: [0.6, 3.0] }],
+    ground: [{ kind: 'pebble', color: 0x667179, count: 300 }, { kind: 'crack', color: 0x30373c, count: 150 }],
+    props: [{ kind: 'crate', color: 0x6f5534, count: 70 }, { kind: 'post', color: 0x4f595f, count: 70 }],
+    particles: { color: 0xbde8ff, count: 220, size: 0.12, rise: 0.6, drift: 1.2 },
+  },
+  highway_tollbooth: {
+    patches: [{ color: 0x4a4f50, count: 45, opacity: 0.25, size: [0.5, 2.0] }],
+    ground: [{ kind: 'pebble', color: 0x6b6f70, count: 220 }, { kind: 'crack', color: 0x252829, count: 100 }],
+    props: [{ kind: 'post', color: 0x34383a, count: 50 }, { kind: 'barrel', color: 0x8f3a28, count: 24 }],
+    particles: { color: 0xe6f6ff, count: 120, size: 0.12, rise: 0.2, drift: 0.8 },
+  },
+  subway_concourse: {
+    patches: [{ color: 0x30363a, count: 50, opacity: 0.32, size: [0.5, 2.0] }],
+    ground: [{ kind: 'pebble', color: 0x555e63, count: 220 }, { kind: 'crack', color: 0x252a2d, count: 130 }],
+    props: [{ kind: 'post', color: 0x3f464b, count: 55 }, { kind: 'junk', color: 0x59646b, count: 70 }],
+    particles: { color: 0xf3d7a2, count: 100, size: 0.10, rise: 0.18, drift: 0.6 },
+  },
+  rooftop_helipad: {
+    patches: [{ color: 0x66727a, count: 45, opacity: 0.24, size: [0.5, 2.0] }],
+    ground: [{ kind: 'pebble', color: 0x7a858b, count: 180 }, { kind: 'crack', color: 0x3a4145, count: 100 }],
+    props: [{ kind: 'post', color: 0x4f595f, count: 40 }, { kind: 'crate', color: 0x6f5534, count: 35 }],
+    particles: { color: 0xe6f6ff, count: 140, size: 0.12, rise: 0.35, drift: 1.0 },
+  },
+  reactor_core: {
+    patches: [{ color: 0x3b1f1a, count: 55, opacity: 0.38, size: [0.5, 2.2] }],
+    ground: [{ kind: 'pebble', color: 0x5b4036, count: 220 }, { kind: 'ember', color: 0xff7a2a, count: 140 }],
+    props: [{ kind: 'barrel', color: 0x86401f, count: 35 }, { kind: 'junk', color: 0x59646b, count: 80 }],
+    particles: { color: 0xff8a3d, count: 240, size: 0.14, rise: 0.9, drift: 0.7 },
+  },
+  the_detour: {    patches: [
       { color: 0x140a08, count: 70, opacity: 0.45, size: [0.8, 3.5] },
       { color: 0xc2471c, count: 30, opacity: 0.25, size: [0.5, 2] },
     ],
