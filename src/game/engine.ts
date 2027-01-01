@@ -624,7 +624,14 @@ interface MortarShellEntity {
   targetEnemyId?: number;
 }
 
+const ENEMY_SPEED_MULT = 1.18;
+/** HP multiplier for heavies, shielders and bosses from wave 16. */
+const LATE_HEAVY_HP_MULT: Record<DifficultyId, number> = { easy: 1.75, intermediate: 1.85, elite: 1.95, expert: 2.05 };
+
 interface EnemyEntity {
+  /** Cash per point of damage; below 1 so the larger HP pools don't raise income. */
+  cashMult?: number;
+  cashCarry?: number;
   id: number;
   type: keyof typeof ENEMY_STATS;
   dist: number;
@@ -8088,6 +8095,20 @@ export class VanguardEngine {
 
   // --- Enemy & Unit Spawning ---
 
+  /** Long-map rebalance: faster, tankier enemies in the standard wave modes (events keep their own tuning). */
+  private getBalanceMults(type: keyof typeof ENEMY_STATS): { hp: number; speed: number } {
+    if (this.isDetour || this.isProjectMire || this.isHarborLeviathan || this.isStormSurge || this.activeNightmareChapter) {
+      return { hp: 1, speed: 1 };
+    }
+    const st = ENEMY_STATS[type];
+    const speed = ENEMY_SPEED_MULT;
+    if (this.wave <= 6) return { hp: 1.3, speed };
+    const armored = st.armor > 0 || /shield/.test(type);
+    if (this.wave <= 15) return { hp: armored ? 1.65 : 1.5, speed };
+    const heavy = armored || !!st.isBoss || /truck|_apc|exomech|mech|tank|juggernaut/.test(type);
+    return { hp: heavy ? LATE_HEAVY_HP_MULT[this.difficulty] : 1.5, speed };
+  }
+
   private spawnEnemy(type: keyof typeof ENEMY_STATS, hpMult: number, forcedLat?: number) {
     const st = ENEMY_STATS[type];
     const rig = createEnemyModel(type);
@@ -8124,7 +8145,8 @@ export class VanguardEngine {
     const modHpMult = (mods?.enemyHpMult ?? 1) * (isHeavyOrBoss ? mods?.heavyBossHpMult ?? 1 : 1);
     const modSpeedMult = (mods?.enemySpeedMult ?? 1) * (st.flying ? mods?.flyingSpeedMult ?? 1 : 1);
     const voidCaveHpMult = this.voidCaveActivated ? 3 : 1;
-    const maxHp = Math.round(st.hp * hpMult * modHpMult * voidCaveHpMult * (bossVariant?.hpMult ?? 1));
+    const balance = this.getBalanceMults(type);
+    const maxHp = Math.round(st.hp * hpMult * modHpMult * voidCaveHpMult * (bossVariant?.hpMult ?? 1) * balance.hp);
     if (bossVariant?.extraPlates) {
       // Visual difficulty-variant shoulder armor plates / overdrive halo
       const plateMat = new THREE.MeshStandardMaterial({
@@ -8153,7 +8175,8 @@ export class VanguardEngine {
       z,
       hp: maxHp,
       maxHp,
-      speed: st.speed * modSpeedMult * (bossVariant?.speedMult ?? 1),
+      speed: st.speed * modSpeedMult * (bossVariant?.speedMult ?? 1) * balance.speed,
+      cashMult: 1 / balance.hp,
       reward: st.reward,
       baseDamage: st.baseDamage,
       hidden: !!st.hidden,
@@ -8634,7 +8657,9 @@ export class VanguardEngine {
     // Strict Damage-Based Economy: $1 Cash per 1 HP of actual damage dealt (50% for traitor/non-cash enemies)
     if (dmgForCash > 0) {
       const isHalfCashEnemy = e.type === 'traitor_unit';
-      const payout = Math.floor(Math.min(actual, hpBefore) * (isHalfCashEnemy ? 0.5 : 1.0));
+      const earned = Math.min(actual, hpBefore) * (isHalfCashEnemy ? 0.5 : 1.0) * (e.cashMult ?? 1) + (e.cashCarry ?? 0);
+      const payout = Math.floor(earned);
+      e.cashCarry = earned - payout;
       if (payout > 0) this.cash += payout;
     }
     if (owner?.type === 'recon_sniper' && owner.topTier >= 3 && hpBefore > 0 && e.hp <= 0) {
