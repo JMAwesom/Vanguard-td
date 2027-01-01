@@ -160,7 +160,7 @@ const PROJECT_MIRE_ENEMIES: EnemyType[] = [
   'mire_leviathan',
 ];
 
-const MAP_LIST: MapId[] = ['river_crossing', 'desert_outpost', 'military_base', 'desert_insurgent_base', 'harbor', 'scrapyard_yard', 'mactan_strait', 'gotthard_alpine', 'ironfall_gorge', 'kowloon_labyrinth', 'blacksite_cryo_dam', 'orbital_spaceport', 'highway_tollbooth', 'subway_concourse', 'rooftop_helipad', 'reactor_core'];
+const MAP_LIST: MapId[] = ['river_crossing', 'desert_outpost', 'military_base', 'desert_insurgent_base', 'harbor', 'scrapyard_yard'];
 const DIFFICULTY_LIST: DifficultyId[] = ['easy', 'intermediate', 'elite', 'expert'];
 const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'shotgunner', 'gunboat', 'hideout', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'vanguard_assault_squad', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line'];
 const INSURGENT_ENEMIES: EnemyType[] = [

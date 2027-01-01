@@ -1,4 +1,4 @@
-import { MAP_DEFINITIONS, type DifficultyId, type MapId, type TowerType } from './types';
+import type { DifficultyId, MapId, TowerType } from './types';
 import type { FabricationMaterialId } from './profile';
 
 export type CampaignTheater = 'hub' | 'europe' | 'asia' | 'heartland';
@@ -23,8 +23,6 @@ export interface CampaignThemeOverride {
 }
 
 export interface CampaignMapNode {
-  /** Side operation: open with its difficulty and never required for progression. */
-  optional?: boolean;
   /** Unique key, e.g. 'easy:map1' or 'expert:front_b' */
   key: string;
   difficulty: DifficultyId;
@@ -777,61 +775,6 @@ export const CAMPAIGN_OPERATIONS: Record<DifficultyId, CampaignOperationDef> = {
   },
 };
 
-/** [map, sector name, credits, weather] per difficulty. Long fronts first, short spec-ops last. */
-const SIDE_OPS: Record<DifficultyId, [MapId, string, number, CampaignWeather][]> = {
-  easy: [
-    ['mactan_strait', 'Island Causeways', 200, 'rain'],
-    ['highway_tollbooth', 'Tollbooth Ambush', 150, 'clear'],
-  ],
-  intermediate: [
-    ['gotthard_alpine', 'Alpine Switchbacks', 420, 'snow'],
-    ['kowloon_labyrinth', 'Container Labyrinth', 420, 'rain'],
-    ['subway_concourse', 'Station Concourse', 300, 'dust'],
-  ],
-  elite: [
-    ['ironfall_gorge', 'Slag Gorge', 750, 'ember'],
-    ['blacksite_cryo_dam', 'Cryo-Dam', 750, 'snow'],
-    ['rooftop_helipad', 'Helipad Siege', 550, 'clear'],
-  ],
-  expert: [
-    ['orbital_spaceport', 'Orbital Spaceport', 1300, 'clear'],
-    ['reactor_core', 'Core Breach', 950, 'ember'],
-  ],
-};
-
-export function getSideOps(diff: DifficultyId): CampaignMapNode[] {
-  return SIDE_OPS[diff].map(([mapId, name, rewardCredits, weather]) => {
-    const map = MAP_DEFINITIONS[mapId];
-    return {
-      key: `${diff}:${mapId}`,
-      optional: true,
-      difficulty: diff,
-      slot: 'map1',
-      order: 1,
-      theater: 'hub',
-      theaterLabel: 'Side Operation',
-      name,
-      region: map.name,
-      description: map.terrainNote,
-      baseMapId: mapId,
-      theme: {
-        name,
-        terrainNote: map.terrainNote,
-        skyColor: map.skyColor,
-        fogColor: map.fogColor,
-        fogDensity: map.fogDensity,
-        groundColor: map.groundColor,
-        accentColor: map.accentColor,
-        waterColor: map.waterColor,
-        roadColor: map.roadColor,
-        weather,
-      },
-      globePos: { lon: 0, lat: 0 },
-      rewardCredits,
-    };
-  });
-}
-
 export const CAMPAIGN_OPERATION_LIST: CampaignOperationDef[] = [
   CAMPAIGN_OPERATIONS.easy,
   CAMPAIGN_OPERATIONS.intermediate,
@@ -839,10 +782,7 @@ export const CAMPAIGN_OPERATION_LIST: CampaignOperationDef[] = [
   CAMPAIGN_OPERATIONS.expert,
 ];
 
-export const ALL_CAMPAIGN_NODES: CampaignMapNode[] = CAMPAIGN_OPERATION_LIST.flatMap((op) => [
-  ...op.nodes,
-  ...getSideOps(op.id),
-]);
+export const ALL_CAMPAIGN_NODES: CampaignMapNode[] = CAMPAIGN_OPERATION_LIST.flatMap((op) => op.nodes);
 
 export function getCampaignNode(key: string): CampaignMapNode | undefined {
   return ALL_CAMPAIGN_NODES.find((n) => n.key === key);
@@ -862,7 +802,6 @@ export function isCampaignNodeUnlocked(
   accountLevel: number
 ): boolean {
   if (!isDifficultyUnlocked(node.difficulty, accountLevel)) return false;
-  if (node.optional) return true;
   if (node.order === 1) return true;
   if (node.order === 2) return completedKeys.includes(`${node.difficulty}:map1`);
   if (node.order === 3) return completedKeys.includes(`${node.difficulty}:map2`);
