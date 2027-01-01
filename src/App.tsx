@@ -5520,7 +5520,7 @@ export default function App() {
                       })}
                     </div>
                   )}
-                  <div className={sel.type === 'contractor' ? 'grid grid-cols-3 gap-1.5' : 'space-y-1.5'}>
+                  <div className="grid grid-cols-3 gap-1 w-full">
                     {sel.spawnerSlots
                       .filter(
                         (slot) =>
@@ -5560,57 +5560,38 @@ export default function App() {
                           : slot.accent === 'violet'
                           ? 'text-violet-300'
                           : 'text-emerald-300';
+                      const fillOpacity = slot.status === 'capped' ? 'opacity-50' : 'opacity-30';
                       return (
                         <div
                           key={slot.id}
-                          className="p-2 rounded-[2px] bg-slate-800/95 border border-slate-600/80 text-[11px] tabular-nums"
+                          className="relative h-6 min-w-0 rounded bg-slate-900/90 border border-slate-700/70 overflow-hidden"
                         >
-                          <div className="flex items-center justify-between gap-2 mb-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className={`font-semibold truncate ${textCls}`}>{slot.label}</span>
-                              {slot.countPerCycle > 1 && (
-                                <span className="font-mono text-[10px] text-slate-400">×{slot.countPerCycle}</span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0 font-mono">
-                              <span className="text-white font-semibold">
-                                {slot.alive}/{slot.maxAlive}
-                              </span>
-                              <span
-                                className={
-                                  slot.status === 'capped'
-                                    ? 'text-emerald-300 font-bold text-[10px]'
-                                    : slot.status === 'paused'
-                                    ? 'text-slate-400 text-[10px]'
-                                    : 'text-amber-300 font-bold text-[10px]'
-                                }
-                              >
-                                {slot.status === 'capped'
-                                  ? 'CAP'
-                                  : slot.status === 'paused'
-                                  ? 'WAIT'
-                                  : `${slot.timer.toFixed(1)}s`}
-                              </span>
-                            </div>
-                          </div>
-                          {slot.traits && slot.traits.length > 0 && (
-                            <div className="flex flex-wrap gap-1 mb-1.5">
-                              {slot.traits.map((tr) => (
-                                <span
-                                  key={tr}
-                                  className="px-1 py-0 rounded-[2px] bg-slate-900 border border-slate-600 text-[9px] font-mono text-slate-200"
-                                >
-                                  {tr}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                          <div className="h-2 w-full rounded-[2px] bg-slate-950 border border-slate-700 overflow-hidden">
-                            <div className={`h-full transition-all duration-100 ${barCls}`} style={{ width: `${pct}%` }} />
+                          <div
+                            className={`absolute inset-y-0 left-0 ${barCls} ${fillOpacity} ${slot.status === 'capped' ? 'animate-pulse' : ''} transition-all duration-100`}
+                            style={{ width: `${pct}%` }}
+                          />
+                          <div className="relative z-10 h-full px-1.5 flex items-center justify-between gap-1 text-[9.5px] font-mono font-bold leading-none tabular-nums">
+                            <span className={`min-w-0 truncate ${textCls}`}>
+                              {slot.label} {slot.alive}/{slot.maxAlive}
+                            </span>
+                            <span className="shrink-0 ml-1 text-[9.5px] text-white">
+                              {slot.status === 'capped'
+                                ? 'CAP'
+                                : slot.status === 'paused'
+                                ? 'WAIT'
+                                : `${slot.timer.toFixed(1)}s`}
+                            </span>
                           </div>
                         </div>
                       );
                     })}
+                    {Array.from({ length: Math.ceil(sel.spawnerSlots.filter((slot) => sel.type !== 'barracks' || barracksTab === 'all' || slot.id === barracksTab).length / 3) * 3 - sel.spawnerSlots.filter((slot) => sel.type !== 'barracks' || barracksTab === 'all' || slot.id === barracksTab).length }).map((_, i) => (
+                      <div
+                        key={`spawner-empty-${i}`}
+                        className="h-6 rounded bg-slate-950/40 border border-slate-800/40"
+                        aria-hidden="true"
+                      />
+                    ))}
                   </div>
                 </div>
               )}
@@ -6052,34 +6033,67 @@ export default function App() {
                     />
                   ) : (
                     <>
-                      {/* Top Path (keep visible when opposite path is T5 so 1-5 / 2-5 remain buyable) */}
-                      {sel.branchState !== 'b' && (!sel.nextTier6 || sel.topTier < 5) && (
-                        <UpgradeButton
-                          towerType={sel.type}
-                          label={sel.branchState ? 'Path A' : 'Top Path'}
-                          hotkey="E / Ctrl+E Max"
-                          tier={sel.topTier}
-                          locked={sel.topLocked}
-                          upgrade={sel.nextTop}
-                          cash={snap.cash}
-                          accent="amber"
-                          onBuy={() => engineRef.current?.upgradeTower(sel.id, 'top')}
-                        />
-                      )}
-                      {/* Bottom Path (keep visible when opposite path is T5 so 5-1 / 5-2 remain buyable) */}
-                      {!sel.isOnePath && sel.branchState !== 'a' && (!sel.nextTier6 || sel.bottomTier < 5) && (
-                        <UpgradeButton
-                          towerType={sel.type}
-                          label={sel.branchState ? 'Path B' : 'Bottom Path'}
-                          hotkey="R / Ctrl+R Max"
-                          tier={sel.bottomTier}
-                          locked={sel.bottomLocked}
-                          upgrade={sel.nextBottom}
-                          cash={snap.cash}
-                          accent="sky"
-                          onBuy={() => engineRef.current?.upgradeTower(sel.id, 'bottom')}
-                        />
-                      )}
+                      {/* Level-2 gate: one linear card at 0–1, two choices only at Level 2. */}
+                      {sel.branchState === 'choice' || sel.branchState === 'a' || sel.branchState === 'b' ? (
+                        <>
+                          {sel.branchState !== 'b' && sel.branchState !== 'a' && (
+                            <UpgradeButton
+                              towerType={sel.type}
+                              label="Path A"
+                              hotkey="E / Ctrl+E Max"
+                              tier={sel.topTier}
+                              maxTier={sel.maxTier ?? 5}
+                              locked={sel.topLocked}
+                              upgrade={sel.nextTop}
+                              cash={snap.cash}
+                              accent="amber"
+                              onBuy={() => engineRef.current?.upgradeTower(sel.id, 'top')}
+                            />
+                          )}
+                          {sel.branchState === 'choice' && (
+                            <UpgradeButton
+                              towerType={sel.type}
+                              label="Path B"
+                              hotkey="R / Ctrl+R Max"
+                              tier={sel.bottomTier}
+                              maxTier={sel.maxTier ?? 5}
+                              locked={sel.bottomLocked}
+                              upgrade={sel.nextBottom}
+                              cash={snap.cash}
+                              accent="sky"
+                              onBuy={() => engineRef.current?.upgradeTower(sel.id, 'bottom')}
+                            />
+                          )}
+                          {sel.branchState === 'a' && (
+                            <UpgradeButton
+                              towerType={sel.type}
+                              label="Path A"
+                              hotkey="E / Ctrl+E Max"
+                              tier={sel.topTier}
+                              maxTier={sel.maxTier ?? 5}
+                              locked={sel.topLocked}
+                              upgrade={sel.nextTop}
+                              cash={snap.cash}
+                              accent="amber"
+                              onBuy={() => engineRef.current?.upgradeTower(sel.id, 'top')}
+                            />
+                          )}
+                          {sel.branchState === 'b' && (
+                            <UpgradeButton
+                              towerType={sel.type}
+                              label="Path B"
+                              hotkey="R / Ctrl+R Max"
+                              tier={sel.bottomTier}
+                              maxTier={sel.maxTier ?? 5}
+                              locked={sel.bottomLocked}
+                              upgrade={sel.nextBottom}
+                              cash={snap.cash}
+                              accent="sky"
+                              onBuy={() => engineRef.current?.upgradeTower(sel.id, 'bottom')}
+                            />
+                          )}
+                        </>
+                      ) : null}
                     </>
                   )}
                 </div>
@@ -7523,20 +7537,25 @@ function UpgradeButton({ towerType, label, hotkey, tier, maxTier = 5, displayOff
           <span>{label}</span>
           <span className="font-mono text-[10px] text-slate-300">[{hotkey}]</span>
         </span>
-        <div className="flex items-center gap-0.5">
-          {Array.from({ length: maxTier }, (_, i) => (
-            <span
-              key={`${i}-${i < tier ? 'on' : 'off'}`}
-              className={`h-1.5 ${maxTier > 5 ? 'w-1.5' : 'w-2.5'} rounded-[1px] ${i < tier ? `${pipActive} tier-pip-pop` : 'bg-slate-700'}`}
-            />
-          ))}
+        <div className="flex items-center gap-1.5">
+          <span className="shrink-0 font-mono text-[9px] font-bold text-slate-200">
+            LV {tier + displayOffset} / {maxTier + displayOffset}
+          </span>
+          <div className="flex items-center gap-1">
+            {Array.from({ length: maxTier }, (_, i) => (
+              <span
+                key={`${i}-${i < tier ? 'on' : 'off'}`}
+                className={`h-1.5 ${maxTier > 5 ? 'w-1.5' : 'w-2.5'} rounded-[1px] ${i < tier ? `${pipActive} tier-pip-pop` : 'bg-slate-700'}`}
+              />
+            ))}
+          </div>
         </div>
       </div>
 
       {locked ? (
         <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-slate-400">
           <Lock className="h-3 w-3" />
-          {tier >= 2 ? 'CAPPED AT TIER 2' : 'LOCKED BY OTHER PATH'}
+          Locked by branch selection
         </div>
       ) : !upgrade ? (
         <div className="font-mono text-xs font-bold uppercase text-emerald-300">MAX TIER ({tier + displayOffset}/{maxTier + displayOffset})</div>

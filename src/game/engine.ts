@@ -708,6 +708,7 @@ interface UnitEntity {
   burstRemaining: number;
   burstTimer: number;
   ammo: number;
+  maxAmmo: number;
   reloading: boolean;
   reloadTimer: number;
   reloadDuration: number;
@@ -5899,8 +5900,8 @@ export class VanguardEngine {
   private tryBuyUpgradeStep(t: TowerEntity, path: 'top' | 'bottom'): number {
     const gated = LEVEL2_BRANCH_TOWERS.has(t.type);
     if (gated && path === 'bottom' && t.bottomTier === 0) {
-      // Taking path B at level 2 moves the shared levels across to the bottom track
-      if (t.topTier !== 2) return 0;
+      // Strict Level-2 gate: path B only becomes purchasable at shared Level 2.
+      if (t.topTier < 2) return 0;
       const info = this.getUpgradeList(t.type, 'bottom')[2];
       const effCost = Math.round(info.cost * this.getTowerCostMult());
       if (this.cash < effCost) return 0;
@@ -6008,12 +6009,7 @@ export class VanguardEngine {
         let replaced = false;
         for (const u of matchingUnits) {
           if (u.type === slot.unitType) continue;
-          const pos = { lane: u.lane ?? 0, dist: u.dist, lateralOffset: u.lateralOffset };
-          u.skipDeathAnim = true;
-          u.hp = 0;
-          this.spawnBarracksUnit(t, slot.unitType, cat, pos.lateralOffset, 0, t.tier6 ? 60 : 0, t.tier6 ? 10 : 0, {
-            at: pos,
-          });
+          this.promoteSpawnedUnitInPlace(u, slot.unitType, cat);
           replaced = true;
         }
         const aliveNow = matchingUnits.filter((u) => u.hp > 0 && u.type === slot.unitType).length + (replaced ? 1 : 0);
@@ -6050,8 +6046,8 @@ export class VanguardEngine {
             type: u.type,
             role: u.spawnRoleTag,
           });
-          u.skipDeathAnim = true;
-          u.hp = 0;
+          const newType: UnitType = u.category === 'squad' ? cfg.squadUnitType : 'pmc_elite';
+          this.promoteSpawnedUnitInPlace(u, newType, u.category);
         }
       }
       const pickPos = (match: (p: { type: UnitType; role?: string }) => boolean) => {
@@ -6184,12 +6180,19 @@ export class VanguardEngine {
       for (const u of this.units) {
         if (u.ownerId !== t.id || u.hp <= 0 || !u.spawnRoleTag || !staleRoles.has(u.spawnRoleTag)) continue;
         const pos = { lane: u.lane ?? 0, dist: u.dist, lateralOffset: u.lateralOffset };
-        u.skipDeathAnim = true;
-        u.hp = 0;
-        if (u.spawnRoleTag.startsWith('squad_')) squadPos.push(pos);
-        else if (u.spawnRoleTag.startsWith('breacher_')) breacherPos.push(pos);
-        else if (u.spawnRoleTag.startsWith('ugv_')) truckPos.push(pos);
-        else if (u.spawnRoleTag.startsWith('bradley_')) mechPos.push(pos);
+        if (u.spawnRoleTag.startsWith('squad_')) {
+          squadPos.push(pos);
+          this.promoteSpawnedUnitInPlace(u, tier >= 3 ? 'strike_trooper' : u.type, u.category);
+        } else if (u.spawnRoleTag.startsWith('breacher_')) {
+          breacherPos.push(pos);
+          this.promoteSpawnedUnitInPlace(u, 'juggernaut', u.category);
+        } else if (u.spawnRoleTag.startsWith('ugv_')) {
+          truckPos.push(pos);
+          this.promoteSpawnedUnitInPlace(u, 'strike_turret_truck', u.category);
+        } else if (u.spawnRoleTag.startsWith('bradley_')) {
+          mechPos.push(pos);
+          this.promoteSpawnedUnitInPlace(u, 'strike_mech', u.category);
+        }
       }
 
       if (squadPos.length > 0) {
@@ -6591,6 +6594,7 @@ export class VanguardEngine {
   }
 
   private getUpgradeList(type: TowerType, path: 'top' | 'bottom') {
+    if (path === 'bottom' && isOnePathTower(type)) return [];
     if (type === 'ranger') return path === 'top' ? RANGER_TOP_UPGRADES : RANGER_BOTTOM_UPGRADES;
     if (type === 'recon_sniper') return path === 'top' ? RECON_SNIPER_TOP_UPGRADES : RECON_SNIPER_BOTTOM_UPGRADES;
     if (type === 'engineer') return path === 'top' ? ENGINEER_TOP_UPGRADES : ENGINEER_BOTTOM_UPGRADES;
@@ -6808,6 +6812,13 @@ export class VanguardEngine {
 
   private checkPlacementValid(type: TowerType, x: number, z: number): boolean {
     return this.getPlacementCheck(type, x, z).ok;
+  }
+
+  private clampVehicleTurretYaw(rig: R6Rig, hullYaw: number, targetYaw: number, dt: number, heavy = false): void {
+    if (!rig.turretPivot) return;
+    const maxStep = (heavy ? 0.90 : 1.25) * dt;
+    const clampedTarget = hullYaw + THREE.MathUtils.clamp(yawDelta(targetYaw, hullYaw), -THREE.MathUtils.degToRad(175), THREE.MathUtils.degToRad(175));
+    rig.turretPivot.rotation.y = lerpAngle(rig.turretPivot.rotation.y, clampedTarget, Math.min(1, maxStep));
   }
 
   private updateGhost() {
@@ -7907,6 +7918,41 @@ export class VanguardEngine {
     }
   }
 
+  private promoteSpawnedUnitInPlace(u: UnitEntity, newType: UnitType, category: UnitEntity['category']): void {
+    const oldMaxHp = Math.max(1, u.maxHp);
+    const oldHp = Math.max(0, u.hp);
+    const hpRatio = oldHp / oldMaxHp;
+    const newStats = UNIT_STATS[newType];
+
+    this.scene.remove(u.rig.rootPivot);
+    disposeObject3D(u.rig.rootPivot);
+
+    const newRig = createUnitModel(newType, {
+      weaponOverride: undefined,
+      withShield: category === 'special' ? !!u.rig.hasShield : undefined,
+    });
+
+    newRig.rootPivot.position.set(u.x, u.y, u.z);
+    newRig.rootPivot.rotation.y = u.rig.rootPivot.rotation.y;
+    this.scene.add(newRig.rootPivot);
+
+    u.rig = newRig;
+    u.type = newType;
+    u.category = category;
+    u.maxHp = Math.max(1, Math.round(newStats.hp));
+    u.hp = Math.max(1, Math.round(hpRatio * u.maxHp));
+    u.damage = newStats.damage;
+    u.range = newStats.range;
+    u.speed = newStats.speed;
+    u.maxAmmo = newStats.maxAmmo;
+    u.reloadDuration = newStats.reloadTime;
+    u.baseTorsoY = newRig.torsoPivot.position.y;
+
+    this.spawnBurstParticles(u.x, u.y + 1.2, u.z, 0xf0ad42, 18, 3.8);
+    this.spawnBurstParticles(u.x, u.y + 1.2, u.z, 0x38bdf8, 18, 3.8);
+    this.emitSnapshot(true);
+  }
+
   private spawnBarracksUnit(
     owner: TowerEntity,
     type: UnitType,
@@ -8083,6 +8129,7 @@ export class VanguardEngine {
       burstRemaining: 0,
       burstTimer: 0,
       ammo: st.maxAmmo,
+      maxAmmo: st.maxAmmo,
       reloading: false,
       reloadTimer: 0,
       reloadDuration: st.reloadTime,
@@ -16723,9 +16770,11 @@ export class VanguardEngine {
         u.stopped = !!target;
         u.rig.weaponPivot.position.z = THREE.MathUtils.lerp(
           u.rig.weaponPivot.position.z,
-          (u.type === 'pmc_heavy_tank' ? 0.97 : 0.76) - u.recoil * 0.34,
-          1 - Math.exp(-16 * dt)
+          (u.type === 'pmc_heavy_tank' ? 0.97 : 0.76) - u.recoil * Math.min(0.12, Math.max(0.05, 0.34 * 0.25)),
+          1 - Math.exp(-10 * dt)
         );
+        u.rig.weaponPivot.rotation.y = 0;
+        u.rig.weaponPivot.rotation.x = THREE.MathUtils.clamp(u.rig.weaponPivot.rotation.x, THREE.MathUtils.degToRad(-8), THREE.MathUtils.degToRad(18));
 
         if (!u.stopped) {
           const tankRadius = u.collisionRadius ?? getUnitCollisionRadius(u.type, true, false);
@@ -16766,7 +16815,9 @@ export class VanguardEngine {
           const desiredWorldYaw = Math.atan2(target.x - u.x, target.z - u.z);
           const relYaw = desiredWorldYaw - u.rig.rootPivot.rotation.y;
           if (u.rig.turretPivot) {
-            u.rig.turretPivot.rotation.y = lerpAngle(u.rig.turretPivot.rotation.y, relYaw, 1 - Math.exp(-6.5 * dt));
+            this.clampVehicleTurretYaw(u.rig, u.rig.rootPivot.rotation.y, u.rig.rootPivot.rotation.y + relYaw, dt, u.type.includes('heavy'));
+            u.rig.weaponPivot.rotation.y = 0;
+            u.rig.weaponPivot.rotation.x = THREE.MathUtils.clamp(u.rig.weaponPivot.rotation.x, THREE.MathUtils.degToRad(-8), THREE.MathUtils.degToRad(18));
           }
           u.rig.torsoPivot.position.y = 0.55;
 
@@ -16950,6 +17001,11 @@ export class VanguardEngine {
             u.rig.rootPivot.position.set(u.x, 0, u.z);
             const moveAngle = Math.atan2(-_vecB.x, -_vecB.z);
             u.rig.rootPivot.rotation.y = lerpAngle(u.rig.rootPivot.rotation.y, moveAngle, 1 - Math.exp(-7 * dt));
+            if (u.rig.turretPivot) u.rig.turretPivot.rotation.y = u.rig.rootPivot.rotation.y;
+            if (u.rig.weaponPivot) {
+              u.rig.weaponPivot.rotation.y = 0;
+              u.rig.weaponPivot.position.z = THREE.MathUtils.lerp(u.rig.weaponPivot.position.z, 0.36, 1 - Math.exp(-10 * dt));
+            }
             if (u.rig.wheels?.length) {
               for (const w of u.rig.wheels) w.rotation.x += dt * u.speed * 2.4;
             }
@@ -19095,7 +19151,7 @@ export class VanguardEngine {
     // Which cards the HUD shows: one linear card, both branches, or only the chosen one
     const branchState: 'linear' | 'choice' | 'a' | 'b' | undefined = !gated
       ? undefined
-      : t.bottomTier >= 3 ? 'b' : t.topTier >= 3 ? 'a' : t.topTier === 2 ? 'choice' : 'linear';
+      : t.bottomTier >= 3 ? 'b' : t.topTier >= 3 ? 'a' : t.topTier >= 2 ? 'choice' : 'linear';
     const topList = hasModBay(t.type)
       ? getModDef(t.type as 'starbreaker' | 'cobalt_9' | 'vanguard_mech', t.activeModId ?? 'default').upgrades
       : this.getUpgradeList(t.type, 'top');
