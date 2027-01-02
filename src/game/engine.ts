@@ -10703,14 +10703,14 @@ export class VanguardEngine {
           hp: e.hp,
           flying: !!ENEMY_STATS[e.type].flying,
           hidden: !!ENEMY_STATS[e.type].hidden && (e.revealedTimer ?? 0) <= 0,
-          progress: e.progress,
+          progress: e.dist,
         }));
         stepAviationTower(t.aviation, t.topTier, dt, this.elapsedTime, avTargets, {
           onFire: (sx, sy, sz, targetId, dmg, splash, nationCol, _hd, cat) => {
             const target = this.enemies.find((en) => en.id === targetId && en.hp > 0);
             if (!target) return;
             this.spawnBeam(sx, sy, sz, target.x, target.y + 0.9, target.z, nationCol, cat === 'gunship' ? 0.14 : 0.09);
-            const tacType: TacticalDamageType = cat === 'jet' ? 'blast' : cat === 'gunship' ? 'heavy' : 'bullet';
+            const tacType: TacticalDamageType = cat === 'jet' ? 'blast' : cat === 'gunship' ? 'heavy_bullet' : 'bullet';
             if (splash > 1.2) {
               this.spawnBurstParticles(target.x, target.y + 0.6, target.z, nationCol, cat === 'jet' ? 10 : 6, 4.5);
               for (const en of this.enemies) {

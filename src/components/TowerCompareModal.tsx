@@ -3,6 +3,14 @@ import { BarChart3, Eye, Plane, Shield, X } from 'lucide-react';
 import { hasModBay } from '../game/mods';
 import { getResolvedTowerDef } from '../game/towers';
 import {
+  AIRCRAFT_SPECS,
+  GUNSHIP_RUNWAY_UPGRADES,
+  HELICOPTER_BASE_UPGRADES,
+  JET_AIR_BASE_UPGRADES,
+  isAviationTowerType,
+  resolveAviationSlotModels,
+} from '../game/aviationData';
+import {
   AA_GUNNER_BOTTOM_UPGRADES,
   AA_GUNNER_TOP_UPGRADES,
   ARBALIST_BOTTOM_UPGRADES,
@@ -241,6 +249,12 @@ function getUpgradeList(type: TowerType, path: 'top' | 'bottom'): UpgradeInfo[] 
       return path === 'top' ? SUPPLY_LINE_TOP_UPGRADES : SUPPLY_LINE_BOTTOM_UPGRADES;
     case 'shotgunner':
       return path === 'top' ? SHOTGUNNER_TOP_UPGRADES : SHOTGUNNER_BOTTOM_UPGRADES;
+    case 'helicopter_base':
+      return HELICOPTER_BASE_UPGRADES;
+    case 'gunship_runway':
+      return GUNSHIP_RUNWAY_UPGRADES;
+    case 'jet_air_base':
+      return JET_AIR_BASE_UPGRADES;
   }
 }
 
@@ -549,6 +563,15 @@ function resolveStats(type: TowerType, key: TierKey, modId?: string): ResolvedTo
     hidden = st.hidden;
     flying = st.air;
     note = `${st.pellets}×${st.damage} Heavy Bullet (${st.spreadDeg}° spread · Pierce ${st.pierce})${st.burst > 1 ? ` · ${st.burst}-round burst` : ''}${st.poisonDps > 0 ? ` · Poison ${st.poisonDps}/s (${st.poisonDuration}s)` : ''}${st.burnDps > 0 ? ` · Burn ${st.burnDps}/s (${st.burnDuration}s)` : ''}`;
+  } else if (isAviationTowerType(type)) {
+    const slots = resolveAviationSlotModels(type, topTier, 'usa', 'usa');
+    const lead = AIRCRAFT_SPECS[slots[slots.length - 1].modelId];
+    damage = slots.reduce((sum, s) => sum + AIRCRAFT_SPECS[s.modelId].damage, 0);
+    range = Math.max(...slots.map((s) => AIRCRAFT_SPECS[s.modelId].range));
+    fireRate = lead.fireRate;
+    hidden = slots.some((s) => AIRCRAFT_SPECS[s.modelId].hidden);
+    flying = slots.some((s) => AIRCRAFT_SPECS[s.modelId].fighter);
+    note = `${slots.length}/3 Active Slots · ${slots.map((s) => AIRCRAFT_SPECS[s.modelId].short).join(' + ')} (Nation Pick Lv.1/6)`;
   } else {
     const st = getJTACStats(topTier, bottomTier, isT6);
     damage = st.damage;

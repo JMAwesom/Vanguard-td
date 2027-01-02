@@ -69,6 +69,13 @@ import type { LobbyActivePrompt, LobbyStationId } from './game/commandLobbyScene
 import { TowerCompareModal } from './components/TowerCompareModal';
 import { InlineSpecializationPicker, type InlinePickerOption } from './components/InlineSpecializationPicker';
 import {
+  AIR_NATIONS,
+  AIR_NATION_META,
+  AVIATION_NATION_SUMMARIES,
+  isAviationTowerType,
+  type AirNation,
+} from './game/aviationData';
+import {
   AudioRadioModal,
   DogTagCard,
   RadioWaveBanner,
@@ -162,7 +169,7 @@ const PROJECT_MIRE_ENEMIES: EnemyType[] = [
 
 const MAP_LIST: MapId[] = ['river_crossing', 'desert_outpost', 'military_base', 'desert_insurgent_base', 'harbor', 'scrapyard_yard'];
 const DIFFICULTY_LIST: DifficultyId[] = ['easy', 'intermediate', 'elite', 'expert', 'nightmare'];
-const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'shotgunner', 'gunboat', 'hideout', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'vanguard_assault_squad', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line'];
+const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'shotgunner', 'gunboat', 'hideout', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'vanguard_assault_squad', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line', 'helicopter_base', 'gunship_runway', 'jet_air_base'];
 const INSURGENT_ENEMIES: EnemyType[] = [
   'infantry',
   'scout',
@@ -433,23 +440,50 @@ export default function App() {
   handleStationRef.current = (id: LobbyStationId) => {
     const engine = engineRef.current;
     if (!engine || snap?.phase !== 'title') return;
-    const level = getLevelFromXp(profile.xp).level;
     engine.playUiLatch();
     if (id === 'command_post') {
       setShowCampaign(true);
     } else if (id === 'armory') {
+      // Quartermaster Armory -> Inventory / Shop
       setLobbyTab('loadout');
       setLobbyPanelOpen(true);
     } else if (id === 'contracts') {
+      // Comms Room -> Contracts / Compare
       setMasterySubTab('contracts');
       setLobbyTab('mastery');
       setLobbyPanelOpen(true);
+    } else if (id === 'server_room') {
+      // Server Room -> Codex / Profile
+      setCodexTab(titleDiff);
+      setShowCodex(true);
     } else if (id === 'forge') {
+      // Foundry Warehouse -> Prototype Forge
       setLobbyTab('fabrication');
       setLobbyPanelOpen(true);
     } else if (id === 'motor_pool') {
-      setLobbyTab('achievements');
-      setLobbyPanelOpen(true);
+      // Motor Pool -> Humvee Boarding / Drive-Away Deploy
+      if (profile.equippedTowers.length === 0) {
+        showLobbyNotice('EQUIP AT LEAST ONE TOWER AT THE ARMORY BEFORE DEPLOYING');
+        return;
+      }
+      setLobbyPanelOpen(false);
+      setShowCampaign(false);
+      const opDef = CAMPAIGN_OPERATIONS[titleDiff];
+      engine.triggerLobbyDeployDriveOff(() => {
+        transitionScene(
+          {
+            title: `${opDef.codename} CONVOY`,
+            subtitle: 'MOTOR POOL → ARMORED HUMVEE',
+            intelBadge: opDef.id.toUpperCase(),
+            detailLine: `${opDef.title} · ${opDef.maxWaves} Waves · Pick Sector Inside Humvee`,
+            accentHex: opDef.accentHex,
+          },
+          () => {
+            engineRef.current?.setExternalRenderSuspended(true);
+            setConvoyState({ difficulty: titleDiff, isSandbox: false });
+          }
+        );
+      });
     }
   };
 
@@ -730,6 +764,9 @@ export default function App() {
     if (type === 'supply_line') return <Plane className="w-4 h-4 text-emerald-300" />;
     if (type === 'shotgunner') return <Crosshair className="w-4 h-4 text-amber-400" />;
     if (type === 'gunboat') return <Anchor className="w-4 h-4 text-[#b6c9b4]" />;
+    if (type === 'helicopter_base') return <Plane className="w-4 h-4 text-amber-300 -rotate-45" />;
+    if (type === 'gunship_runway') return <Plane className="w-4 h-4 text-sky-300" />;
+    if (type === 'jet_air_base') return <Plane className="w-4 h-4 text-rose-400 rotate-45" />;
     return <Shield className="w-4 h-4 text-[#9ec278]" />;
   };
 
@@ -990,21 +1027,28 @@ export default function App() {
               const opDef = CAMPAIGN_OPERATIONS[difficulty];
               setShowCampaign(false);
               setLobbyPanelOpen(false);
-              transitionScene(
-                {
-                  title: isSandbox ? 'SANDBOX CONVOY EN ROUTE' : `${opDef.codename} CONVOY`,
-                  subtitle: 'COMMAND BASE → ARMORED HUMVEE',
-                  intelBadge: isSandbox ? 'SANDBOX' : opDef.id.toUpperCase(),
-                  detailLine: isSandbox
-                    ? 'Wargame Proving Ground · $99,999 Starting Cash'
-                    : `${opDef.title} · ${opDef.maxWaves} Waves · Pick Sector Inside Humvee`,
-                  accentHex: isSandbox ? '#48d1e8' : opDef.accentHex,
-                },
-                () => {
-                  engineRef.current?.setExternalRenderSuspended(true);
-                  setConvoyState({ difficulty, isSandbox });
-                }
-              );
+              const launchTransition = () => {
+                transitionScene(
+                  {
+                    title: isSandbox ? 'SANDBOX CONVOY EN ROUTE' : `${opDef.codename} CONVOY`,
+                    subtitle: 'COMMAND BASE → ARMORED HUMVEE',
+                    intelBadge: isSandbox ? 'SANDBOX' : opDef.id.toUpperCase(),
+                    detailLine: isSandbox
+                      ? 'Wargame Proving Ground · $99,999 Starting Cash'
+                      : `${opDef.title} · ${opDef.maxWaves} Waves · Pick Sector Inside Humvee`,
+                    accentHex: isSandbox ? '#48d1e8' : opDef.accentHex,
+                  },
+                  () => {
+                    engineRef.current?.setExternalRenderSuspended(true);
+                    setConvoyState({ difficulty, isSandbox });
+                  }
+                );
+              };
+              if (engineRef.current) {
+                engineRef.current.triggerLobbyDeployDriveOff(launchTransition);
+              } else {
+                launchTransition();
+              }
             }}
             onLaunchNode={(node, isSandbox) => {
               if (profile.equippedTowers.length === 0) {
@@ -1195,6 +1239,16 @@ export default function App() {
                         </button>
                       );
                     })}
+                    <button
+                      onClick={() => {
+                        engineRef.current?.playUiClick();
+                        setShowCompare(true);
+                      }}
+                      className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[#8d966c]/70 bg-[#1f261e] hover:border-[#f0ad42] hover:text-[#ede7d5] text-xs font-bold text-[#c9c0a8] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5 text-[#8d966c]" />
+                      Compare Units
+                    </button>
                   </div>
                 )}
 
@@ -3996,13 +4050,27 @@ export default function App() {
                       Enemy Intel Codex
                     </h2>
                   </div>
-                  <button
-                    onClick={() => setShowCodex(false)}
-                    className="p-2 rounded-[2px] text-[#9a927d] hover:text-white hover:bg-[#282f28] transition-colors cursor-pointer"
-                    aria-label="Close Enemy Intel"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        engineRef.current?.playUiClick();
+                        setShowCodex(false);
+                        setLobbyTab('profile');
+                        setLobbyPanelOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[#b88c4a]/60 bg-[#232018] hover:border-[#f0ad42] text-xs font-bold text-[#e8c682] transition-colors cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      Profile
+                    </button>
+                    <button
+                      onClick={() => setShowCodex(false)}
+                      className="p-2 rounded-[2px] text-[#9a927d] hover:text-white hover:bg-[#282f28] transition-colors cursor-pointer"
+                      aria-label="Close Enemy Intel"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Active Difficulty & Faction Lore Banner + Faction Tabs */}
@@ -5797,6 +5865,128 @@ export default function App() {
                 </div>
               )}
 
+              {/* Aviation Air Wing Inspector (grid-cols-3 EoE Sortie/RTB/Reload bars + SET PATROL [G]) */}
+              {isAviationTowerType(sel.type) && sel.aviation && (() => {
+                const av = sel.aviation;
+                const patrolTargeting = snap.patrolTargetingTowerId === sel.id;
+                return (
+                  <div className="mb-3 space-y-2">
+                    {av.runwayBlocked && (
+                      <div className="flex items-center gap-1.5 rounded-[2px] border border-red-500/80 bg-red-950/85 px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wide text-red-200">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" />
+                        <span>Runway Approach Blocked — Clear Obstacles</span>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-mono tracking-wider text-slate-300 uppercase">
+                        <span>Air Wing Slots</span>
+                        <span className="text-sky-300">RTB · RELOAD</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 w-full">
+                        {av.slots.map((slot) => {
+                          const nationAccent =
+                            slot.nation && slot.nation !== 'starter'
+                              ? AIR_NATION_META[slot.nation].accent
+                              : 'amber';
+                          const pct =
+                            slot.phase === 'locked'
+                              ? 0
+                              : slot.phase === 'blocked'
+                              ? 100
+                              : slot.phase === 'takeoff'
+                              ? 100
+                              : slot.maxTimer > 0
+                              ? Math.max(0, Math.min(100, ((slot.maxTimer - slot.timer) / slot.maxTimer) * 100))
+                              : 0;
+                          const barCls =
+                            slot.phase === 'locked'
+                              ? 'bg-slate-700'
+                              : slot.phase === 'blocked'
+                              ? 'bg-red-500 animate-pulse'
+                              : slot.phase === 'reloading'
+                              ? 'bg-amber-400'
+                              : slot.phase === 'rtb'
+                              ? 'bg-orange-400'
+                              : slot.phase === 'takeoff'
+                              ? 'bg-cyan-400'
+                              : nationAccent === 'sky'
+                              ? 'bg-sky-400'
+                              : nationAccent === 'crimson'
+                              ? 'bg-red-400'
+                              : nationAccent === 'emerald'
+                              ? 'bg-emerald-400'
+                              : 'bg-amber-400';
+                          const textCls =
+                            slot.phase === 'locked'
+                              ? 'text-slate-500'
+                              : slot.phase === 'blocked'
+                              ? 'text-red-300'
+                              : nationAccent === 'sky'
+                              ? 'text-sky-300'
+                              : nationAccent === 'crimson'
+                              ? 'text-red-300'
+                              : nationAccent === 'emerald'
+                              ? 'text-emerald-300'
+                              : 'text-amber-300';
+                          const statusLabel =
+                            slot.phase === 'locked'
+                              ? slot.slot === 2
+                                ? 'LV.1'
+                                : 'LV.6'
+                              : slot.phase === 'blocked'
+                              ? 'BLK'
+                              : slot.phase === 'takeoff'
+                              ? 'T/O'
+                              : slot.phase === 'rtb'
+                              ? 'RTB'
+                              : slot.phase === 'reloading'
+                              ? `${slot.timer.toFixed(1)}s`
+                              : `${slot.timer.toFixed(0)}s`;
+                          return (
+                            <div
+                              key={`av-slot-${slot.slot}`}
+                              title={slot.active ? `${slot.name} (${slot.phase.toUpperCase()})` : `Slot ${slot.slot} locked`}
+                              className="relative h-6 min-w-0 rounded bg-slate-900/90 border border-slate-700/70 overflow-hidden"
+                            >
+                              <div
+                                className={`absolute inset-y-0 left-0 ${barCls} ${slot.phase === 'patrol' ? 'opacity-35' : 'opacity-45'} transition-all duration-100`}
+                                style={{ width: `${pct}%` }}
+                              />
+                              <div className="relative z-10 h-full px-1.5 flex items-center justify-between gap-1 text-[9.5px] font-mono font-bold leading-none tabular-nums">
+                                <span className={`min-w-0 truncate ${textCls}`}>
+                                  {slot.active ? slot.short : `S${slot.slot}`}
+                                </span>
+                                <span className="shrink-0 text-[9px] text-white">
+                                  {statusLabel}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => engineRef.current?.startPatrolTargeting(sel.id)}
+                      className={`w-full min-h-[34px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[2px] border font-mono text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                        patrolTargeting
+                          ? 'bg-sky-500/25 border-sky-300 text-sky-100 animate-pulse'
+                          : 'bg-[#0b1016] hover:bg-slate-800 border-sky-500/60 text-sky-300'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Radar className="h-3.5 w-3.5" />
+                        <span>{patrolTargeting ? 'Click Map to Set Patrol [G]' : 'Set Patrol [G]'}</span>
+                      </span>
+                      <span className="text-[10px] text-slate-300 tabular-nums">
+                        R{Math.round(av.patrolRadius)}m
+                      </span>
+                    </button>
+                  </div>
+                );
+              })()}
+
               {/* AC-130 moved to JTAC Tactical Tablet */}
 
               {/* Void Syphoner Cash Gain & Base Overheal Readout */}
@@ -6150,7 +6340,35 @@ export default function App() {
               {/* Integrated Linear / Branching Upgrades (Standalone Tier 6 card removed) */}
               <div className="short:-order-1">
                 <div className="space-y-2 mb-3">
-                  {sel.isOnePath || sel.branchState === 'linear' ? (
+                  {isAviationTowerType(sel.type) && sel.aviation && sel.aviation.awaitingNationSlot !== null ? (
+                    (() => {
+                      const slotNum = sel.aviation.awaitingNationSlot;
+                      const summaryMap =
+                        AVIATION_NATION_SUMMARIES[sel.type][slotNum === 2 ? 'slot2Summary' : 'slot3Summary'];
+                      const stepCost = sel.nextTop?.cost ?? 0;
+                      const nationOptions: InlinePickerOption[] = AIR_NATIONS.map((n: AirNation) => {
+                        const meta = AIR_NATION_META[n];
+                        return {
+                          id: n,
+                          label: meta.label,
+                          cost: stepCost,
+                          deltas: summaryMap[n],
+                          accent: meta.accent,
+                          onSelect: () => engineRef.current?.setAviationNationPick(sel.id, slotNum, n),
+                        };
+                      });
+                      return (
+                        <InlineSpecializationPicker
+                          title={`Select Slot ${slotNum} Nation Doctrine`}
+                          tier={sel.topTier}
+                          maxTier={sel.maxTier ?? 10}
+                          cash={snap.cash}
+                          options={nationOptions}
+                          columns={4}
+                        />
+                      );
+                    })()
+                  ) : sel.isOnePath || sel.branchState === 'linear' ? (
                     <UpgradeButton
                       towerType={sel.type}
                       label={sel.type === 'hideout' ? 'Hideout Level' : sel.branchState ? 'Upgrade' : 'Upgrade Path'}
@@ -6310,6 +6528,21 @@ export default function App() {
 
           {/* Bottom Hotbar Dock */}
           <div className={`${snap.ac130?.active || snap.vtol?.gunner || snap.saviorCutscene?.active || snap.detour?.cutsceneActive ? 'hidden ' : ''}absolute bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1.5 pointer-events-none max-w-[98vw] sm:max-w-[97vw]`}>
+            {(snap.runwayWarning || snap.patrolTargetingTowerId != null) && (
+              <div className="pointer-events-none flex items-center gap-2 rounded-[2px] border px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-wider shadow-lg bg-[#111619]/95 border-amber-400/80 text-amber-200">
+                {snap.runwayWarning ? (
+                  <>
+                    <AlertTriangle className="h-3.5 w-3.5 text-red-400 shrink-0" />
+                    <span className="text-red-200">{snap.runwayWarning}</span>
+                  </>
+                ) : (
+                  <>
+                    <Radar className="h-3.5 w-3.5 text-sky-400 shrink-0 animate-pulse" />
+                    <span className="text-sky-200">Click Ground to Place Aviation Patrol Beacon · [G / ESC] Cancel</span>
+                  </>
+                )}
+              </div>
+            )}
             <div className="fob-panel pointer-events-auto flex max-w-full items-stretch gap-1 overflow-x-auto p-1.5 touch-pan-x sm:gap-1.5">
               {(snap.detour?.active
                 ? snap.unlockedTowers
@@ -6451,7 +6684,7 @@ export default function App() {
               Drag to Pan · Pinch to Zoom · Tap Pad to Place · Tap Tower to Upgrade
             </div>
             <div className="hidden bg-[#141812]/85 px-3 py-0.5 font-mono text-[10px] tracking-wide text-[#c9c0a8] whitespace-nowrap lg:block">
-              WASD Pan · Scroll Zoom · 1-5 Place · 6-7 Empty · E/R Upgrade · X Sell · Tab Priority · Space Pause · Q Cancel
+              WASD Pan · Scroll Zoom · 1-5 Place · 6-7 Empty · E/R Upgrade · G Patrol · X Sell · Tab Priority · Space Pause · Q Cancel
             </div>
           </div>
 
