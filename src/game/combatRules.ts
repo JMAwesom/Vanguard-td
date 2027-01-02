@@ -1,6 +1,6 @@
 import type { EnemyStats, EnemyType, GunslingerWeaponChoice, TowerType, UnitType, UpgradeInfo } from './types';
 
-export type TacticalDamageType = 'bullet' | 'heavy_bullet' | 'laser' | 'heavy_laser' | 'collision' | 'blast' | 'nuclear' | 'sonic';
+export type TacticalDamageType = 'bullet' | 'heavy_bullet' | 'laser' | 'heavy_laser' | 'railshot' | 'heavy_railshot' | 'water' | 'collision' | 'blast' | 'nuclear' | 'sonic';
 export type TacticalStance = 'stand' | 'crouch' | 'prone';
 
 export const AOE_CORE_RADIUS = 0.6;
@@ -45,6 +45,24 @@ export const DAMAGE_TYPE_META: Record<
     short: 'HLSR',
     badgeClass: 'bg-gradient-to-r from-amber-500/25 to-sky-500/25 text-amber-200 border-amber-400/60',
     hex: '#f59e0b',
+  },
+  railshot: {
+    label: 'RAILSHOT',
+    short: 'RAIL',
+    badgeClass: 'bg-cyan-500/25 text-cyan-200 border-cyan-300/75 shadow-[0_0_8px_rgba(34,211,238,0.28)]',
+    hex: '#22d3ee',
+  },
+  heavy_railshot: {
+    label: 'HEAVY RAILSHOT',
+    short: 'HRAIL',
+    badgeClass: 'bg-gradient-to-r from-amber-500/35 to-cyan-500/30 text-amber-100 border-amber-300/80 shadow-[0_0_10px_rgba(56,189,248,0.35)]',
+    hex: '#38bdf8',
+  },
+  water: {
+    label: 'WATER',
+    short: 'WTR',
+    badgeClass: 'bg-sky-500/25 text-sky-200 border-sky-400/70',
+    hex: '#38bdf8',
   },
   collision: {
     label: 'COLLISION',
@@ -91,12 +109,18 @@ export function getTowerDamageType(
     return modId === 'heavy_laser_sniper' ? 'heavy_laser' : 'laser';
   }
   if (type === 'starbreaker') {
+    if (!modId || modId === 'default') {
+      return topTier >= 4 ? 'heavy_railshot' : 'railshot';
+    }
     return 'laser';
   }
-  if (type === 'harvester' || type === 'void_miner' || type === 'droid_station') {
+  if (type === 'leviathan') {
+    return 'water';
+  }
+  if (type === 'harvester' || type === 'droid_station') {
     return 'laser';
   }
-  if (type === 'headhunter' || type === 'scrapyard') {
+  if (type === 'headhunter' || type === 'void_miner' || type === 'scrapyard') {
     return 'collision';
   }
   if (type === 'mortar' || type === 'meltdown' || type === 'arbalist' || type === 'jtac' || type === 'drone_operator') {
@@ -163,14 +187,35 @@ export const ENEMY_ARCHETYPE_RESISTS: Record<
   EnemyArchetype,
   Partial<Record<TacticalDamageType, number>>
 > = {
-  light: { bullet: 0, heavy_bullet: 0, laser: 0, heavy_laser: -10, collision: -25, blast: -15, nuclear: 0, sonic: 0 },
-  armored: { bullet: 45, heavy_bullet: 20, laser: -20, heavy_laser: -30, collision: 25, blast: -25, nuclear: 0, sonic: 0 },
-  shielded: { bullet: 20, heavy_bullet: 0, laser: 45, heavy_laser: 22, collision: -30, blast: 0, nuclear: 0, sonic: 0 },
-  bio: { bullet: 50, heavy_bullet: 25, laser: -15, heavy_laser: -30, collision: 60, blast: 20, nuclear: 0, sonic: 0 },
+  light: { bullet: 0, heavy_bullet: 0, laser: 0, heavy_laser: -10, railshot: 0, heavy_railshot: 0, water: 0, collision: -25, blast: -15, nuclear: 0, sonic: 0 },
+  armored: { bullet: 45, heavy_bullet: 20, laser: -20, heavy_laser: -30, railshot: -25, heavy_railshot: -35, water: 0, collision: 25, blast: -25, nuclear: 0, sonic: 0 },
+  shielded: { bullet: 20, heavy_bullet: 0, laser: 45, heavy_laser: 22, railshot: 20, heavy_railshot: 0, water: 0, collision: -30, blast: 0, nuclear: 0, sonic: 0 },
+  bio: { bullet: 50, heavy_bullet: 25, laser: -15, heavy_laser: -30, railshot: -25, heavy_railshot: -35, water: 0, collision: 60, blast: 20, nuclear: 0, sonic: 0 },
   nuclear: { nuclear: 45 }, // Never immune
   sonic_resilient: { sonic: 50 }, // Slow debuff still applies at full strength
-  air: { bullet: 0, heavy_bullet: 0, laser: -15, heavy_laser: -25, collision: 100, blast: -25, nuclear: 0, sonic: 0 },
+  air: { bullet: 0, heavy_bullet: 0, laser: -15, heavy_laser: -25, railshot: 0, heavy_railshot: 0, water: 0, collision: 100, blast: -25, nuclear: 0, sonic: 0 },
 };
+
+export function isFireOrThermalEnemy(enemyType: EnemyType, stats: EnemyStats, burnTimer = 0): boolean {
+  if (burnTimer > 0 || !!stats.lightFireResist) return true;
+  const t = enemyType.toLowerCase();
+  const n = (stats.name ?? '').toLowerCase();
+  return (
+    t.includes('fire') ||
+    t.includes('flame') ||
+    t.includes('pyro') ||
+    t.includes('magma') ||
+    t.includes('inferno') ||
+    t.includes('thermal') ||
+    t.includes('burn') ||
+    n.includes('fire') ||
+    n.includes('flame') ||
+    n.includes('pyro') ||
+    n.includes('magma') ||
+    n.includes('inferno') ||
+    n.includes('thermal')
+  );
+}
 
 export function classifyEnemyArchetypes(enemyType: EnemyType, stats: EnemyStats): EnemyArchetype[] {
   const tags: EnemyArchetype[] = [];
@@ -276,6 +321,21 @@ export function computeResistanceMultiplier(
   }
   if (damageType === 'collision' && archetypes.includes('air')) {
     return 0; // Ground ramming/melee cannot hit air
+  }
+  if (damageType === 'heavy_railshot') {
+    // Ignores 100% of energy/laser shielding; deals +35% bonus vs Armored & Bio-Juggernaut
+    if (archetypes.includes('armored') || archetypes.includes('bio')) return 1.35;
+    return 1.0;
+  }
+  if (damageType === 'railshot') {
+    // 20% resisted by energy shields; +25% bonus vs Armored & Bio-Juggernaut
+    if (archetypes.includes('shielded')) return 0.8;
+    if (archetypes.includes('armored') || archetypes.includes('bio')) return 1.25;
+    return 1.0;
+  }
+  if (damageType === 'water') {
+    // Neutral vs standard armor; +25% vs burning/thermal enemies handled in engine hit logic
+    return 1.0;
   }
 
   // Pick the most prominent primary resistance archetype (air -> shielded -> bio -> armored -> light)

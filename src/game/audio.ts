@@ -1868,6 +1868,109 @@ export class GameAudio {
     osc.stop(t + 0.11);
   }
 
+  /** MGSV-style iDroid digital hologram boot-up chirp & emitter sweep (~0.7s). */
+  public playIdroidBoot() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
+    const t = ctx.currentTime;
+
+    // Mechanical emitter latch click
+    const latch = ctx.createOscillator();
+    latch.type = 'square';
+    latch.frequency.setValueAtTime(620, t);
+    latch.frequency.exponentialRampToValueAtTime(240, t + 0.045);
+    const lg = ctx.createGain();
+    lg.gain.setValueAtTime(0.09, t);
+    lg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+    latch.connect(lg);
+    lg.connect(bus);
+    latch.start(t);
+    latch.stop(t + 0.06);
+
+    // Ascending digital hologram lock triad
+    [740, 1108, 1480, 1760].forEach((hz, idx) => {
+      const start = t + 0.06 + idx * 0.075;
+      const osc = ctx.createOscillator();
+      osc.type = idx === 3 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(hz, start);
+      osc.frequency.exponentialRampToValueAtTime(hz * 1.06, start + 0.11);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(idx === 3 ? 0.085 : 0.065, start + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(start);
+      osc.stop(start + 0.26);
+    });
+
+    // Subtle rising projection shimmer noise
+    const ns = ctx.createBufferSource();
+    ns.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(900, t + 0.14);
+    bp.frequency.exponentialRampToValueAtTime(3400, t + 0.68);
+    bp.Q.value = 3.2;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, t + 0.14);
+    ng.gain.linearRampToValueAtTime(0.055, t + 0.34);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
+    ns.connect(bp);
+    bp.connect(ng);
+    ng.connect(bus);
+    ns.start(t + 0.14, Math.random() * 0.2, 0.62);
+  }
+
+  /** Filtered-noise multi-flap paper map unfold rustle & crease snaps (~0.9s). */
+  public playPaperUnfold() {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const bus = this.getSfxBus(ctx);
+    const t = ctx.currentTime;
+
+    const rustles = [
+      { off: 0.0, dur: 0.24, f0: 950, f1: 1850, vol: 0.22 },
+      { off: 0.22, dur: 0.22, f0: 1200, f1: 2300, vol: 0.24 },
+      { off: 0.48, dur: 0.26, f0: 1050, f1: 2100, vol: 0.26 },
+      { off: 0.76, dur: 0.14, f0: 1650, f1: 900, vol: 0.14 },
+    ];
+    for (const r of rustles) {
+      const start = t + r.off;
+      const ns = ctx.createBufferSource();
+      ns.buffer = this.getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(r.f0, start);
+      bp.frequency.exponentialRampToValueAtTime(r.f1, start + r.dur);
+      bp.Q.value = 1.6;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(r.vol, start + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, start + r.dur);
+      ns.connect(bp);
+      bp.connect(g);
+      g.connect(bus);
+      ns.start(start, Math.random() * 0.4, r.dur + 0.02);
+    }
+
+    // Soft brass pin/compass tap when flattened
+    const tap = ctx.createOscillator();
+    tap.type = 'sine';
+    tap.frequency.setValueAtTime(1420, t + 0.84);
+    tap.frequency.exponentialRampToValueAtTime(860, t + 0.91);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.045, t + 0.84);
+    tg.gain.exponentialRampToValueAtTime(0.001, t + 0.92);
+    tap.connect(tg);
+    tg.connect(bus);
+    tap.start(t + 0.84);
+    tap.stop(t + 0.94);
+  }
+
   /** Falling-bomb whistle. */
   public playBombWhistle() {
     const ctx = this.ensureContext();
@@ -2259,6 +2362,25 @@ export class GameAudio {
     bp.connect(ng);
     ng.connect(bus);
     ns.start(now + 0.038, Math.random() * 0.4, 0.12);
+  }
+
+  /** Crisp tactical radio chirp (used for aviation tasking & convoy banter). */
+  public playRadioChirp() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.canPlaySig('radio_chirp', 0.12)) return;
+    const bus = this.getSfxBus(ctx);
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1480, now);
+    osc.frequency.exponentialRampToValueAtTime(2120, now + 0.045);
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc.connect(gain);
+    gain.connect(bus);
+    osc.start(now);
+    osc.stop(now + 0.095);
   }
 
   /** Marksman L6 Nuclear Shot: warning tone + massive sub-bass rumble (30–90Hz) + radiation crackle. */
@@ -2677,3 +2799,33 @@ export class GameAudio {
     noise.start(now, Math.random() * 0.4, 0.04);
   }
 }
+
+/** Synthesized driver/radio banter via Web Speech API (no-ops gracefully if muted or unavailable). */
+export function speakConvoyBanter(
+  text: string,
+  role: 'driver' | 'radio',
+  muted = false
+): void {
+  if (muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = role === 'driver' ? 1.12 : 1.04;
+    u.pitch = role === 'driver' ? 0.88 : 1.18;
+    u.volume = 0.72;
+    synth.speak(u);
+  } catch {
+    // Graceful no-op on restricted webviews
+  }
+}
+
+export function stopConvoyBanter(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // ignore
+  }
+}
+

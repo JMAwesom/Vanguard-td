@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { TowerType } from './types';
 
-export type LobbyStationId = 'command_post' | 'armory' | 'contracts' | 'forge' | 'motor_pool';
+export type LobbyStationId = 'command_post' | 'armory' | 'contracts' | 'server_room' | 'forge' | 'motor_pool';
 
 export interface LobbyStationDef {
   id: LobbyStationId;
@@ -41,14 +41,24 @@ export const LOBBY_STATIONS: LobbyStationDef[] = [
   },
   {
     id: 'contracts',
-    label: 'Contracts & Intel',
-    actionHint: 'View Contracts',
+    label: 'Comms & Contracts',
+    actionHint: 'Contracts & Unit Compare',
     x: 16,
     z: 0,
     interactRadius: 4.2,
     promptY: 2.9,
     reqLevel: 50,
     accentHex: '#f0ad42',
+  },
+  {
+    id: 'server_room',
+    label: 'Server Room',
+    actionHint: 'Open Tactical Codex',
+    x: 24.5,
+    z: -7.5,
+    interactRadius: 4.0,
+    promptY: 2.9,
+    accentHex: '#38bdf8',
   },
   {
     id: 'forge',
@@ -63,7 +73,7 @@ export const LOBBY_STATIONS: LobbyStationDef[] = [
   },
   {
     id: 'motor_pool',
-    label: 'Motor Pool & Hangar',
+    label: 'Motor Pool Garage',
     actionHint: 'Service Record & Sandbox',
     x: -15,
     z: -16,
@@ -114,8 +124,11 @@ export interface CommandLobbyScene {
   getNearestStation: () => LobbyStationDef | null;
   /** Low: fewer patrol NPCs, no weld sparks, no exterior convoy/aircraft. */
   setQuality: (q: 'high' | 'low') => void;
+  /** Progressive HQ damage driven by reached/selected threat tier (Elite / Nightmare). */
+  setDamageState: (state: 'normal' | 'elite' | 'nightmare') => void;
   getCommanderPos: () => { x: number; z: number; yaw: number };
   resetCommander: () => void;
+  triggerDeployDriveOff: (onDone: () => void) => void;
   dispose: () => void;
 }
 
@@ -957,9 +970,35 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
   }
 
   // =========================================================================
-  // ZONE 2: WEST WING — ARMORY & LOADOUT BAY (X: -16, Z: 0)
+  // ZONE 2: WEST WING — ENCLOSED ARMORY & QUARTERMASTER (X: -16, Z: 0)
   // =========================================================================
-  addZoneSign(-16, 5.2, 0, Math.PI / 2, 'ARMORY & LOADOUT', '[E] CONFIGURE SQUAD DECK', '#9ec278');
+  const wallPanelMat = tMat(new THREE.MeshStandardMaterial({ color: 0x3b4146, roughness: 0.78, metalness: 0.25 }));
+  const corrWallMat = tMat(new THREE.MeshStandardMaterial({ color: 0x2e3439, roughness: 0.82, metalness: 0.32 }));
+  const roofDeckMat = tMat(new THREE.MeshStandardMaterial({ color: 0x222629, roughness: 0.85, metalness: 0.22 }));
+
+  // Armory room walls (West backdrop + North/South side partitions + fascia overhang)
+  const armoryWallN = new THREE.Mesh(tGeo(new THREE.BoxGeometry(11.5, 5.8, 0.4)), wallPanelMat);
+  armoryWallN.position.set(-23.2, 2.9, -9.2);
+  const armoryWallS = new THREE.Mesh(tGeo(new THREE.BoxGeometry(11.5, 5.8, 0.4)), wallPanelMat);
+  armoryWallS.position.set(-23.2, 2.9, 9.2);
+  const armoryRoof = new THREE.Mesh(tGeo(new THREE.BoxGeometry(12.2, 0.38, 19.0)), roofDeckMat);
+  armoryRoof.position.set(-23.2, 5.95, 0);
+  const armoryFascia = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.45, 0.95, 19.0)), steelMat);
+  armoryFascia.position.set(-17.3, 5.65, 0);
+  group.add(armoryWallN, armoryWallS, armoryRoof, armoryFascia);
+  addCollider(-23.2, -9.2, 11.6, 0.6);
+  addCollider(-23.2, 9.2, 11.6, 0.6);
+
+  // Wall-mounted sign tucked cleanly onto the Armory fascia (no mid-air hovering!)
+  addZoneSign(-28.75, 4.65, 0, Math.PI / 2, 'ARMORY & QUARTERMASTER', '[E] SHOP & INVENTORY', '#9ec278');
+
+  // Service counter behind Armory terminal
+  const armoryCounter = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.95, 1.08, 6.2)), darkMetalMat);
+  armoryCounter.position.set(-20.2, 0.54, 0);
+  armoryCounter.castShadow = true;
+  const armoryCounterTop = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.15, 0.12, 6.4)), coyoteMat);
+  armoryCounterTop.position.set(-20.2, 1.12, 0);
+  group.add(armoryCounter, armoryCounterTop);
 
   // Illuminated weapon racks along the West wall
   for (const rz of [-5.5, 0, 5.5]) {
@@ -1038,37 +1077,77 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
   npcs.push(quartermaster);
 
   // =========================================================================
-  // ZONE 3: EAST WING — CONTRACTS & INTEL TERMINAL (X: +16, Z: 0)
+  // ZONE 3: EAST WING — COMMS & SERVER ROOM (X: +16, Z: 0 / Server: +24.5, -7.5)
   // =========================================================================
-  addZoneSign(16, 5.2, 0, -Math.PI / 2, 'CONTRACTS & INTEL', '[E] VIEW CONTRACTS · LV.50', '#f0ad42');
+  // Enclosed Comms & Server Alcove partitions
+  const commsWallN = new THREE.Mesh(tGeo(new THREE.BoxGeometry(10.8, 5.8, 0.4)), wallPanelMat);
+  commsWallN.position.set(24.0, 2.9, -10.5);
+  const commsWallS = new THREE.Mesh(tGeo(new THREE.BoxGeometry(10.8, 5.8, 0.4)), wallPanelMat);
+  commsWallS.position.set(24.0, 2.9, 9.8);
+  const commsRoof = new THREE.Mesh(tGeo(new THREE.BoxGeometry(11.4, 0.38, 20.8)), roofDeckMat);
+  commsRoof.position.set(24.0, 5.95, -0.35);
+  const commsFascia = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.45, 0.95, 20.8)), steelMat);
+  commsFascia.position.set(18.5, 5.65, -0.35);
+  group.add(commsWallN, commsWallS, commsRoof, commsFascia);
+  addCollider(24.0, -10.5, 10.9, 0.6);
+  addCollider(24.0, 9.8, 10.9, 0.6);
+
+  // Wall-mounted sign tucked flush on back East wall
+  addZoneSign(28.85, 4.65, 0, -Math.PI / 2, 'COMMS & CONTRACTS', '[E] CONTRACTS · COMPARE', '#f0ad42');
+  addZoneSign(28.85, 4.45, -7.2, -Math.PI / 2, 'SERVER ROOM', '[E] TACTICAL CODEX', '#38bdf8');
+
+  // Back comms uplink monitor wall
+  for (const mz of [-2.4, 0, 2.4]) {
+    const monFrame = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.22, 1.45, 2.1)), darkMetalMat);
+    monFrame.position.set(28.7, 3.0, mz);
+    const monScr = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.08, 1.25, 1.88)), mz === 0 ? cyanGlowMat : amberGlowMat);
+    monScr.position.set(28.56, 3.0, mz);
+    group.add(monFrame, monScr);
+  }
 
   // Classified corkboards along East wall
   const corkTex = tTex(makeCorkboardTexture());
-  for (const cz of [-4.2, 4.2]) {
+  for (const cz of [4.8]) {
     const board = new THREE.Mesh(
-      tGeo(new THREE.BoxGeometry(0.24, 2.6, 5.2)),
+      tGeo(new THREE.BoxGeometry(0.24, 2.5, 4.8)),
       tMat(new THREE.MeshStandardMaterial({ map: corkTex, roughness: 0.92 }))
     );
-    board.position.set(29.2, 2.6, cz);
+    board.position.set(28.9, 2.5, cz);
     group.add(board);
   }
 
-  // Encrypted radio comms racks
-  for (const rz of [-7.5, 7.5]) {
-    const rack = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.4, 3.8, 1.8)), darkMetalMat);
-    rack.position.set(25.2, 1.9, rz);
+  // Blinking Server Rack Bank (Codex terminal)
+  const serverLeds: THREE.Mesh[] = [];
+  for (const [rx, rz] of [
+    [25.2, -8.5],
+    [25.2, -6.5],
+    [27.2, -8.5],
+    [27.2, -6.5],
+    [25.2, 7.5],
+  ]) {
+    const rack = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.4, 3.8, 1.7)), darkMetalMat);
+    rack.position.set(rx, 1.9, rz);
     rack.castShadow = true;
     group.add(rack);
-    for (let led = 0; led < 4; led++) {
+    for (let led = 0; led < 5; led++) {
       const strip = new THREE.Mesh(
-        tGeo(new THREE.BoxGeometry(0.06, 0.14, 1.1)),
+        tGeo(new THREE.BoxGeometry(0.07, 0.14, 1.1)),
         led % 2 === 0 ? cyanGlowMat : amberGlowMat
       );
-      strip.position.set(24.47, 1.2 + led * 0.62, rz);
+      strip.position.set(rx - 0.72, 1.0 + led * 0.56, rz);
       group.add(strip);
+      serverLeds.push(strip);
     }
-    addCollider(25.2, rz, 1.5, 1.9);
+    addCollider(rx, rz, 1.5, 1.8);
   }
+  // Server room console pedestal
+  const srvConsole = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.2, 1.25, 1.4)), steelMat);
+  srvConsole.position.set(23.2, 0.625, -7.5);
+  const srvScr = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.1, 0.62, 1.05)), cyanGlowMat);
+  srvScr.position.set(22.58, 1.42, -7.5);
+  srvScr.rotation.z = 0.25;
+  group.add(srvConsole, srvScr);
+  addCollider(23.2, -7.5, 1.35, 1.5);
 
   // Intel terminal + physical lock warning beacon (amber/red < Lv.50, green Lv.50+)
   const intelDesk = new THREE.Mesh(tGeo(new THREE.BoxGeometry(2.6, 1.35, 1.3)), steelMat);
@@ -1098,27 +1177,53 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
   npcs.push(briefingOfficer);
 
   // =========================================================================
-  // ZONE 4: NORTH-EAST WING — PROTOTYPE FORGE FOUNDRY (X: +15, Z: -16)
+  // ZONE 4: NORTH-EAST WING — PROTOTYPE FORGE WAREHOUSE (X: +15, Z: -16)
   // =========================================================================
-  addZoneSign(15, 5.5, -13.5, 0, 'PROTOTYPE FORGE', '[E] FABRICATION · LV.75', '#e07a5f');
+  // Proper enclosed corrugated industrial warehouse (removes camera-blocking floating hazard cross-beam!)
+  const fWallL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.55, 6.8, 10.2)), corrWallMat);
+  fWallL.position.set(8.6, 3.4, -18.5);
+  const fWallR = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.55, 6.8, 10.2)), corrWallMat);
+  fWallR.position.set(21.4, 3.4, -18.5);
+  const fWallBack = new THREE.Mesh(tGeo(new THREE.BoxGeometry(13.4, 6.8, 0.55)), corrWallMat);
+  fWallBack.position.set(15.0, 3.4, -23.3);
+  const fRoof = new THREE.Mesh(tGeo(new THREE.BoxGeometry(13.8, 0.45, 10.8)), roofDeckMat);
+  fRoof.position.set(15.0, 6.85, -18.5);
+  // High overhead steel rail fascia (out of camera line!)
+  const fFascia = new THREE.Mesh(tGeo(new THREE.BoxGeometry(13.8, 0.72, 0.6)), steelMat);
+  fFascia.position.set(15.0, 6.45, -13.4);
+  group.add(fWallL, fWallR, fWallBack, fRoof, fFascia);
+  addCollider(8.6, -18.5, 0.8, 10.4);
+  addCollider(21.4, -18.5, 0.8, 10.4);
+  addCollider(15.0, -23.3, 13.4, 0.8);
 
-  // Heavy blast-door frame + hazard stripes
-  const forgeFrameL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.1, 5.2, 1.2)), steelMat);
-  forgeFrameL.position.set(10.6, 2.6, -13.5);
-  const forgeFrameR = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.1, 5.2, 1.2)), steelMat);
-  forgeFrameR.position.set(19.4, 2.6, -13.5);
-  const forgeHeader = new THREE.Mesh(tGeo(new THREE.BoxGeometry(10.0, 0.9, 1.3)), hazardMat);
-  forgeHeader.position.set(15, 4.95, -13.5);
-  group.add(forgeFrameL, forgeFrameR, forgeHeader);
+  // Sign tucked cleanly onto high warehouse fascia
+  addZoneSign(15, 6.38, -13.05, 0, 'PROTOTYPE FORGE', '[E] FABRICATION · LV.75', '#e07a5f');
 
-  // Physical Red Blast Shutters (closed when accountLevel < 75, open slide when >= 75!)
+  // Exhaust flue & molten glow vent on back wall + workbenches
+  const flue = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.65, 0.75, 4.6, 10)), darkMetalMat);
+  flue.position.set(19.6, 4.5, -22.2);
+  const moltenVent = new THREE.Mesh(tGeo(new THREE.BoxGeometry(3.8, 1.4, 0.16)), redGlowMat);
+  moltenVent.position.set(15.0, 2.2, -22.92);
+  const benchL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.1, 0.98, 4.2)), steelMat);
+  benchL.position.set(10.0, 0.49, -18.8);
+  const benchR = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.1, 0.98, 4.2)), steelMat);
+  benchR.position.set(20.0, 0.49, -18.8);
+  group.add(flue, moltenVent, benchL, benchR);
+
+  // Physical Red Blast Shutters (tall recessed side frames, no low blocking bar!)
+  const forgeFrameL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.0, 5.8, 1.0)), steelMat);
+  forgeFrameL.position.set(10.2, 2.9, -13.6);
+  const forgeFrameR = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.0, 5.8, 1.0)), steelMat);
+  forgeFrameR.position.set(19.8, 2.9, -13.6);
+  group.add(forgeFrameL, forgeFrameR);
+
   const shutterMat = tMat(
     new THREE.MeshStandardMaterial({ color: 0x6b2622, roughness: 0.55, metalness: 0.58, emissive: 0x3a0f0d, emissiveIntensity: 0.5 })
   );
-  const forgeShutterL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(4.0, 4.5, 0.32)), shutterMat);
-  forgeShutterL.position.set(13.0, 2.25, -13.5);
-  const forgeShutterR = new THREE.Mesh(tGeo(new THREE.BoxGeometry(4.0, 4.5, 0.32)), shutterMat);
-  forgeShutterR.position.set(17.0, 2.25, -13.5);
+  const forgeShutterL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(4.2, 5.2, 0.32)), shutterMat);
+  forgeShutterL.position.set(12.8, 2.6, -13.6);
+  const forgeShutterR = new THREE.Mesh(tGeo(new THREE.BoxGeometry(4.2, 5.2, 0.32)), shutterMat);
+  forgeShutterR.position.set(17.2, 2.6, -13.6);
   group.add(forgeShutterL, forgeShutterR);
 
   // Foundry assembly pedestal (progressively adds physical prototype parts!)
@@ -1185,17 +1290,52 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
   addCollider(15, -17.5, 5.2, 4.8);
 
   // =========================================================================
-  // ZONE 5: NORTH-WEST WING — MOTOR POOL & AIRFIELD HANGAR (X: -15, Z: -16)
+  // ZONE 5: NORTH-WEST WING — 3-BAY ENCLOSED MOTOR POOL GARAGE (X: -15, Z: -16)
   // =========================================================================
-  addZoneSign(-15, 5.6, -13.0, 0, 'MOTOR POOL & HANGAR', '[E] SERVICE RECORD & SANDBOX', '#c2ac7c');
+  const gWallW = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.55, 6.8, 12.2)), corrWallMat);
+  gWallW.position.set(-28.4, 3.4, -18.0);
+  const gWallE = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.55, 6.8, 12.2)), corrWallMat);
+  gWallE.position.set(-6.6, 3.4, -18.0);
+  const gRoof = new THREE.Mesh(tGeo(new THREE.BoxGeometry(22.4, 0.48, 12.6)), roofDeckMat);
+  gRoof.position.set(-17.5, 6.88, -18.0);
+  const gFascia = new THREE.Mesh(tGeo(new THREE.BoxGeometry(22.4, 0.85, 0.55)), steelMat);
+  gFascia.position.set(-17.5, 6.45, -11.95);
+  group.add(gWallW, gWallE, gRoof, gFascia);
+  addCollider(-28.4, -18.0, 0.8, 12.4);
+  addCollider(-6.6, -18.0, 0.8, 12.4);
 
-  // Overhead yellow gantry crane
-  const craneRailL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.35, 0.4, 14)), hazardMat);
-  craneRailL.position.set(-22.5, 6.2, -18);
-  const craneRailR = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.35, 0.4, 14)), hazardMat);
-  craneRailR.position.set(-7.5, 6.2, -18);
-  const craneBridge = new THREE.Mesh(tGeo(new THREE.BoxGeometry(15.6, 0.5, 0.55)), coyoteMat);
-  craneBridge.position.set(-15, 6.5, -18.5);
+  // Rolling bay shutter dividers separating 3 vehicle bays (opening out toward North highway)
+  for (const px of [-22.6, -15.6]) {
+    const pillar = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.75, 6.4, 0.9)), steelMat);
+    pillar.position.set(px, 3.2, -12.1);
+    const doorHdr = new THREE.Mesh(tGeo(new THREE.BoxGeometry(6.4, 0.85, 0.45)), darkMetalMat);
+    doorHdr.position.set(px - 3.0, 5.45, -23.6);
+    group.add(pillar, doorHdr);
+  }
+  // Tire stacks, oil drums & red tool chest
+  for (let i = 0; i < 3; i++) {
+    const tire = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.46, 0.46, 0.34, 12)), darkMetalMat);
+    tire.position.set(-7.6, 0.18 + i * 0.34, -16.8);
+    group.add(tire);
+  }
+  const drumA = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.36, 0.36, 1.05, 10)), oliveMat);
+  drumA.position.set(-7.6, 0.525, -15.2);
+  const drumB = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.36, 0.36, 1.05, 10)), hazardMat);
+  drumB.position.set(-7.6, 0.525, -14.2);
+  const toolChest = new THREE.Mesh(tGeo(new THREE.BoxGeometry(1.1, 1.15, 0.72)), shutterMat);
+  toolChest.position.set(-8.8, 0.575, -19.8);
+  group.add(drumA, drumB, toolChest);
+
+  // Sign mounted flush on garage fascia
+  addZoneSign(-16.5, 6.42, -11.6, 0, 'MOTOR POOL GARAGE', '[E] SERVICE RECORD & SANDBOX', '#c2ac7c');
+
+  // Overhead yellow gantry crane mounted neatly inside garage ceiling
+  const craneRailL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.35, 0.4, 11.4)), hazardMat);
+  craneRailL.position.set(-22.5, 6.1, -18);
+  const craneRailR = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.35, 0.4, 11.4)), hazardMat);
+  craneRailR.position.set(-7.5, 6.1, -18);
+  const craneBridge = new THREE.Mesh(tGeo(new THREE.BoxGeometry(15.6, 0.48, 0.55)), coyoteMat);
+  craneBridge.position.set(-15, 6.2, -18.5);
   group.add(craneRailL, craneRailR, craneBridge);
 
   // Helper: Composite armored Humvee with interior seating & doors
@@ -1259,9 +1399,13 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
     }
     group.add(hv);
     addCollider(cx, cz, Math.abs(Math.cos(rotY)) * 2.6 + Math.abs(Math.sin(rotY)) * 4.9, Math.abs(Math.sin(rotY)) * 2.6 + Math.abs(Math.cos(rotY)) * 4.9);
+    return hv;
   };
   buildHumvee(-19.5, -17.5, 0.28, 0x4b5c41);
-  buildHumvee(-11.2, -18.2, -0.36, 0x8f7a52);
+  const deployHumvee = buildHumvee(-11.2, -18.2, Math.PI, 0x8f7a52);
+  const deployHeadlights = new THREE.PointLight(0xfff1c4, 0, 18, 1.5);
+  deployHeadlights.position.set(0, 1.2, 3.2);
+  deployHumvee.add(deployHeadlights);
 
   // Supply Truck near west hangar wall
   const supplyTruck = new THREE.Group();
@@ -1531,6 +1675,142 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
   commander.root.add(shadowDisc);
   group.add(commander.root);
 
+  // =========================================================================
+  // PROGRESSIVE HQ DAMAGE LAYERS (ELITE SCORCH/RUBBLE · NIGHTMARE + INJURED + DRONES)
+  // =========================================================================
+  const eliteDamageGroup = new THREE.Group();
+  eliteDamageGroup.visible = false;
+  const scorchMat = tMat(
+    new THREE.MeshBasicMaterial({ color: 0x0f0e0d, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+  const rubbleMat = tMat(new THREE.MeshStandardMaterial({ color: 0x454440, roughness: 0.96, metalness: 0.08 }));
+  const scorchCoords: Array<[number, number, number]> = [
+    [-6.5, 5.2, 2.2],
+    [8.2, -3.5, 2.6],
+    [-2.5, 13.5, 1.9],
+    [11.4, 8.8, 2.4],
+    [-12.2, 9.2, 2.0],
+  ];
+  for (const [sx, sz, rad] of scorchCoords) {
+    const mark = new THREE.Mesh(tGeo(new THREE.CircleGeometry(rad, 14)), scorchMat);
+    mark.rotation.x = -Math.PI / 2;
+    mark.position.set(sx, 0.032, sz);
+    eliteDamageGroup.add(mark);
+    for (let r = 0; r < 3; r++) {
+      const chunk = new THREE.Mesh(tGeo(new THREE.DodecahedronGeometry(0.22 + (r % 2) * 0.14, 0)), rubbleMat);
+      chunk.position.set(sx + (r - 1) * 0.9, 0.12, sz + ((r % 2) - 0.5) * 0.8);
+      chunk.rotation.set(r * 0.7, r * 1.1, r * 0.4);
+      chunk.castShadow = true;
+      eliteDamageGroup.add(chunk);
+    }
+  }
+  const eliteAlertLight = new THREE.PointLight(0xf59e0b, 0, 26, 1.4);
+  eliteAlertLight.position.set(0, 6.8, 8);
+  eliteDamageGroup.add(eliteAlertLight);
+  group.add(eliteDamageGroup);
+
+  const nightmareDamageGroup = new THREE.Group();
+  nightmareDamageGroup.visible = false;
+  const heavyRubbleMat = tMat(new THREE.MeshStandardMaterial({ color: 0x2a2625, roughness: 0.98 }));
+  const bandageMat = tMat(new THREE.MeshStandardMaterial({ color: 0xe8e0d0, roughness: 0.95 }));
+  const bloodStainMat = tMat(new THREE.MeshStandardMaterial({ color: 0x7d231e, roughness: 0.96 }));
+  const medkitMat = tMat(new THREE.MeshStandardMaterial({ color: 0xd9d2c4, roughness: 0.65 }));
+  const medCrossMat = tMat(new THREE.MeshBasicMaterial({ color: 0xdc2626 }));
+
+  // Fallen twisted beams & heavier debris clusters
+  for (const [bx, bz, ry] of [
+    [-9.5, 11.2, 0.45],
+    [10.2, 10.6, -0.6],
+    [-4.8, -11.4, 0.9],
+  ]) {
+    const beam = new THREE.Mesh(tGeo(new THREE.BoxGeometry(3.8, 0.28, 0.34)), heavyRubbleMat);
+    beam.position.set(bx, 0.22, bz);
+    beam.rotation.set(0.08, ry, 0.16);
+    beam.castShadow = true;
+    nightmareDamageGroup.add(beam);
+  }
+
+  // Red emergency alert light sweeping overhead
+  const nightmareAlertLight = new THREE.PointLight(0xef4444, 0, 38, 1.3);
+  nightmareAlertLight.position.set(0, 6.6, -4);
+  nightmareDamageGroup.add(nightmareAlertLight);
+
+  // Drifting ember/ash cloud inside damaged HQ
+  const emberCount = 72;
+  const emberPos = new Float32Array(emberCount * 3);
+  for (let i = 0; i < emberCount; i++) {
+    emberPos[i * 3] = (Math.random() - 0.5) * 44;
+    emberPos[i * 3 + 1] = 0.6 + Math.random() * 7.5;
+    emberPos[i * 3 + 2] = (Math.random() - 0.5) * 36;
+  }
+  const emberGeo = tGeo(new THREE.BufferGeometry());
+  emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+  const emberMat = tMat(
+    new THREE.PointsMaterial({ color: 0xff6b35, size: 0.18, transparent: true, opacity: 0.85, depthWrite: false })
+  );
+  const embers = new THREE.Points(emberGeo, emberMat);
+  nightmareDamageGroup.add(embers);
+
+  // 3 Injured personnel seated/leaning with white bandages & field medkits
+  const injuredConfigs: Array<{ x: number; z: number; rotY: number; headWrap: boolean }> = [
+    { x: -7.2, z: 10.6, rotY: 0.9, headWrap: true },
+    { x: 7.4, z: 10.8, rotY: -0.85, headWrap: false },
+    { x: -13.2, z: 4.5, rotY: 1.45, headWrap: true },
+  ];
+  const injuredActors: NpcActor[] = [];
+  for (const cfg of injuredConfigs) {
+    const soldier = makeSoldierRig(0x41483b, 0x30332b, 0x262924, 0xd99026);
+    soldier.root.position.set(cfg.x, -0.34, cfg.z);
+    soldier.root.rotation.y = cfg.rotY;
+    // Seated against debris/pillar posture
+    soldier.leftLeg.rotation.x = -Math.PI * 0.48;
+    soldier.rightLeg.rotation.x = -Math.PI * 0.42;
+    soldier.leftArm.rotation.x = -0.35;
+    soldier.rightArm.rotation.x = -0.6;
+    soldier.head.rotation.x = 0.28;
+    // White cloth bandage wrap on forearm
+    const armBandage = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.24, 0.22, 0.25)), bandageMat);
+    armBandage.position.y = -0.36;
+    soldier.rightArm.add(armBandage);
+    const armStain = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.11, 0.1, 0.26)), bloodStainMat);
+    armStain.position.y = -0.36;
+    soldier.rightArm.add(armStain);
+    if (cfg.headWrap) {
+      const headBandage = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.41, 0.14, 0.41)), bandageMat);
+      headBandage.position.set(0, 0.24, 0);
+      soldier.head.add(headBandage);
+    }
+    nightmareDamageGroup.add(soldier.root);
+    injuredActors.push(soldier);
+
+    // Nearby field medkit crate with crisp red cross
+    const kit = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.52, 0.26, 0.36)), medkitMat);
+    kit.position.set(cfg.x + Math.cos(cfg.rotY) * 0.85, 0.13, cfg.z - Math.sin(cfg.rotY) * 0.85);
+    kit.rotation.y = cfg.rotY + 0.4;
+    const crossA = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.18, 0.02, 0.06)), medCrossMat);
+    crossA.position.y = 0.135;
+    const crossB = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.06, 0.02, 0.18)), medCrossMat);
+    crossB.position.y = 0.135;
+    kit.add(crossA, crossB);
+    nightmareDamageGroup.add(kit);
+  }
+
+  // 16 hostile attacking drones outside the Command Post glass windows (2 draw calls!)
+  const lobbyDroneCount = 16;
+  const ldBodyGeo = tGeo(new THREE.OctahedronGeometry(0.65, 0).scale(1.65, 0.42, 1.15));
+  const ldBodyMat = tMat(new THREE.MeshStandardMaterial({ color: 0x181a1f, roughness: 0.45, metalness: 0.72 }));
+  const ldEyeGeo = tGeo(new THREE.SphereGeometry(0.22, 6, 5));
+  const ldEyeMat = tMat(new THREE.MeshBasicMaterial({ color: 0xff2b2b }));
+  const lobbyDroneBodies = new THREE.InstancedMesh(ldBodyGeo, ldBodyMat, lobbyDroneCount);
+  const lobbyDroneEyes = new THREE.InstancedMesh(ldEyeGeo, ldEyeMat, lobbyDroneCount);
+  lobbyDroneBodies.frustumCulled = false;
+  lobbyDroneEyes.frustumCulled = false;
+  nightmareDamageGroup.add(lobbyDroneBodies, lobbyDroneEyes);
+
+  group.add(nightmareDamageGroup);
+
+  let damageState: 'normal' | 'elite' | 'nightmare' = 'normal';
+
   // Controller state
   let activeKeys = new Set<string>();
   let cmdX = 0;
@@ -1548,6 +1828,9 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
   let nearestStation: LobbyStationDef | null = null;
   let forgeUnlocked = false;
   let forgeProgress = 0;
+
+  // Humvee Deploy Cutscene state
+  let deployCutscene: { elapsed: number; startX: number; startZ: number; onDone: () => void; done: boolean } | null = null;
 
   const isBlocked = (x: number, z: number): boolean => {
     const pad = 0.58;
@@ -1586,6 +1869,33 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
         n.root.visible = !lowQ || seen++ === 0; // keep a single patrol on Low
       }
     },
+    setDamageState(state: 'normal' | 'elite' | 'nightmare') {
+      damageState = state;
+      eliteDamageGroup.visible = state === 'elite' || state === 'nightmare';
+      nightmareDamageGroup.visible = state === 'nightmare';
+      if (state === 'nightmare') {
+        hemi.color.setHex(0x8a5b58);
+        hemi.intensity = 0.52;
+        sun.color.setHex(0xff775c);
+        sun.intensity = 0.78;
+        atriumLight.color.setHex(0xff5247);
+        atriumLight.intensity = 10;
+      } else if (state === 'elite') {
+        hemi.color.setHex(0x8f9ca6);
+        hemi.intensity = 0.68;
+        sun.color.setHex(0xffd2a6);
+        sun.intensity = 1.08;
+        atriumLight.color.setHex(0xf0ad42);
+        atriumLight.intensity = 11;
+      } else {
+        hemi.color.setHex(0xaec6d8);
+        hemi.intensity = 0.85;
+        sun.color.setHex(0xfff0d4);
+        sun.intensity = 1.45;
+        atriumLight.color.setHex(0x48d1e8);
+        atriumLight.intensity = 12;
+      }
+    },
     setKeys(keys: Set<string>) {
       activeKeys = keys;
     },
@@ -1614,6 +1924,11 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
       return { x: cmdX, z: cmdZ, yaw: cmdYaw };
     },
     resetCommander() {
+      deployCutscene = null;
+      commander.root.visible = true;
+      deployHumvee.position.set(-11.2, 0, -18.2);
+      deployHumvee.rotation.y = Math.PI;
+      deployHeadlights.intensity = 0;
       cmdX = 0;
       cmdZ = 7;
       cmdYaw = Math.PI;
@@ -1623,6 +1938,11 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
       camDist = 11.5;
       commander.root.position.set(cmdX, 0, cmdZ);
       commander.root.rotation.y = cmdYaw;
+    },
+    triggerDeployDriveOff(onDone: () => void) {
+      if (deployCutscene) return;
+      deployCutscene = { elapsed: 0, startX: cmdX, startZ: cmdZ, onDone, done: false };
+      walkTarget = null;
     },
     handlePointerClickWorld(raycaster: THREE.Raycaster): LobbyStationId | null {
       const hits = raycaster.intersectObject(floorHitMesh, false);
@@ -1696,8 +2016,50 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
       holoOrbitB.rotation.y -= dt * 0.42;
       for (const a of armoryTurntableAnchors) a.rotation.y = elapsed * 0.55;
       for (const d of roofRadars) d.rotation.y = elapsed * 0.65;
+      for (let i = 0; i < serverLeds.length; i++) {
+        serverLeds[i].visible = Math.sin(elapsed * (3.2 + (i % 5) * 0.9) + i * 1.3) > -0.35;
+      }
       flagMesh.rotation.y = Math.sin(elapsed * 3.1) * 0.16;
       foamStrip.position.z = -20 + ((elapsed * 3.5) % 12) - 6;
+
+      // Humvee Deploy Boarding & Drive-Off Cutscene
+      if (deployCutscene) {
+        deployCutscene.elapsed += dt;
+        const t = deployCutscene.elapsed;
+        if (t < 0.72) {
+          // Commander jogs briskly toward the Motor Pool Humvee door
+          const k = Math.min(1, t / 0.72);
+          cmdX = THREE.MathUtils.lerp(deployCutscene.startX, -10.0, k);
+          cmdZ = THREE.MathUtils.lerp(deployCutscene.startZ, -17.6, k);
+          commander.root.position.set(cmdX, Math.abs(Math.sin(t * 14)) * 0.08, cmdZ);
+          commander.root.rotation.y = Math.atan2(-10.0 - deployCutscene.startX, -17.6 - deployCutscene.startZ);
+          commander.leftLeg.rotation.x = Math.sin(t * 14) * 0.65;
+          commander.rightLeg.rotation.x = -Math.sin(t * 14) * 0.65;
+          deployHeadlights.intensity = k * 8;
+        } else if (t < 1.85) {
+          // Commander boarded; Humvee accelerates straight out the garage bay onto the highway!
+          commander.root.visible = false;
+          const k = (t - 0.72) / 1.13;
+          const driveZ = -18.2 - k * k * 28.0;
+          deployHumvee.position.set(-11.2, Math.sin(t * 32) * 0.025, driveZ);
+          deployHeadlights.intensity = 14;
+          camera.position.x = THREE.MathUtils.damp(camera.position.x, -6.5, 5, dt);
+          camera.position.y = THREE.MathUtils.damp(camera.position.y, 4.2, 5, dt);
+          camera.position.z = THREE.MathUtils.damp(camera.position.z, -11.5, 5, dt);
+          camera.lookAt(-11.2, 1.5, driveZ - 2.0);
+        } else if (!deployCutscene.done) {
+          deployCutscene.done = true;
+          const cb = deployCutscene.onDone;
+          cb();
+        }
+        if (t < 0.72) {
+          camera.position.x = THREE.MathUtils.damp(camera.position.x, -6.2, 5, dt);
+          camera.position.y = THREE.MathUtils.damp(camera.position.y, 4.5, 5, dt);
+          camera.position.z = THREE.MathUtils.damp(camera.position.z, -10.5, 5, dt);
+          camera.lookAt(-11.2, 1.4, -18.2);
+        }
+        return;
+      }
 
       // Highway convoy headlight movement
       if (!lowQ) for (let i = 0; i < convoyLights.length; i++) {
@@ -1733,6 +2095,53 @@ export function buildCommandLobbyScene(callbacks: CommandLobbyCallbacks = {}): C
         }
       }
       sparkGeo.attributes.position.needsUpdate = true;
+
+      // Progressive damage animations (flickering emergency lights, drifting embers, injured breathing, attacking drones)
+      if (damageState === 'elite' || damageState === 'nightmare') {
+        eliteAlertLight.intensity = damageState === 'nightmare' ? 3.5 + Math.sin(elapsed * 9.5) * 2.5 : 5 + Math.sin(elapsed * 6.2) * 3.5;
+      } else {
+        eliteAlertLight.intensity = 0;
+      }
+      if (damageState === 'nightmare') {
+        nightmareAlertLight.intensity = 9 + Math.sin(elapsed * 7.8) * 7.5;
+        const eArr = emberGeo.attributes.position.array as Float32Array;
+        for (let i = 0; i < emberCount; i++) {
+          eArr[i * 3 + 1] += dt * (0.45 + (i % 3) * 0.2);
+          eArr[i * 3] += Math.sin(elapsed * 0.9 + i) * dt * 0.22;
+          if (eArr[i * 3 + 1] > 8.4) {
+            eArr[i * 3 + 1] = 0.35;
+          }
+        }
+        emberGeo.attributes.position.needsUpdate = true;
+
+        for (let i = 0; i < injuredActors.length; i++) {
+          const ia = injuredActors[i];
+          ia.head.rotation.y = Math.sin(elapsed * 0.65 + i * 2.1) * 0.14;
+          ia.head.rotation.x = 0.26 + Math.sin(elapsed * 1.4 + i) * 0.04;
+        }
+
+        for (let i = 0; i < lobbyDroneCount; i++) {
+          const angle = elapsed * (0.35 + (i % 4) * 0.12) + (i / lobbyDroneCount) * Math.PI * 2;
+          const dist = 33 + Math.sin(elapsed * 1.4 + i) * 5.5;
+          const px = Math.cos(angle) * dist;
+          const pz = Math.sin(angle) * (dist * 0.85);
+          const py = 5.2 + Math.sin(elapsed * 2.2 + i * 1.7) * 2.2 + (i % 3) * 2.1;
+          _dummy.position.set(px, py, pz);
+          _dummy.rotation.set(0.18, -angle + Math.PI / 2, Math.cos(elapsed * 2.2 + i) * 0.28);
+          _dummy.scale.setScalar(0.95 + (i % 3) * 0.18);
+          _dummy.updateMatrix();
+          lobbyDroneBodies.setMatrixAt(i, _dummy.matrix);
+
+          _dummy.position.set(px - Math.cos(angle) * 0.6, py - 0.08, pz - Math.sin(angle) * 0.6);
+          _dummy.scale.setScalar(0.9 + Math.sin(elapsed * 14 + i) * 0.2);
+          _dummy.updateMatrix();
+          lobbyDroneEyes.setMatrixAt(i, _dummy.matrix);
+        }
+        lobbyDroneBodies.instanceMatrix.needsUpdate = true;
+        lobbyDroneEyes.instanceMatrix.needsUpdate = true;
+      } else {
+        nightmareAlertLight.intensity = 0;
+      }
 
       // Animate NPCs
       for (const npc of npcs) {

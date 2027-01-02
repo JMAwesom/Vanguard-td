@@ -63,7 +63,7 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
   const frontsCleared = getCountFrontsCleared(activeOp, completedCampaignNodes);
   const opComplete = isOperationComplete(activeOp, completedCampaignNodes);
   const allCleared = isAllFrontsCleared(activeOp, completedCampaignNodes);
-  const usesPaperMap = !sandboxMode && (activeOp === 'elite' || activeOp === 'expert');
+  const usesPaperMap = !sandboxMode && (activeOp === 'elite' || activeOp === 'expert' || activeOp === 'nightmare');
 
   const selectedNode = useMemo(() => {
     const found = op.nodes.find((n) => n.key === selectedKey);
@@ -220,7 +220,11 @@ export const GlobalCampaignModal: React.FC<GlobalCampaignModalProps> = ({
                 </span>
               </div>
               <span className="text-[10px] uppercase tracking-[0.1em] opacity-85">
-                {usesPaperMap ? 'Physical Folded Field Map in Convoy' : 'Digital Dot-Matrix Tactical Map in Convoy'}
+                {!sandboxMode && activeOp === 'nightmare'
+                  ? 'Drone Ambush · Burning Escort Truck · Paper Map'
+                  : usesPaperMap
+                  ? 'Physical Folded Field Map in Convoy'
+                  : 'iDroid 3D Hologram Map in Convoy'}
               </span>
             </div>
 

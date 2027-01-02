@@ -171,6 +171,7 @@ import {
   computeResistanceMultiplier,
   getTowerBaseAccuracy,
   getTowerDamageType,
+  isFireOrThermalEnemy,
   STANCE_MODIFIERS,
   TacticalDamageType,
   TacticalStance,
@@ -192,6 +193,27 @@ import type { WeaponKind } from './weaponKit';
 export { selectSpawnerLane };
 import { buildThroneRoomScene, ThroneRoomScene } from './throneScene';
 import { buildCommandLobbyScene, CommandLobbyScene, LobbyActivePrompt, LobbyStationId } from './commandLobbyScene';
+import {
+  GUNSHIP_RUNWAY_UPGRADES,
+  HELICOPTER_BASE_UPGRADES,
+  JET_AIR_BASE_UPGRADES,
+  isAviationTowerType,
+  type AirNation,
+  type AviationTowerType,
+} from './aviationData';
+import { buildAviationBaseModel, buildRunwayCorridorGhost } from './aviationModels';
+import {
+  buildAviationPatrolBeacon,
+  checkRunwayBlocked,
+  createAviationRuntime,
+  disposeAviationRuntime,
+  setAviationPatrolPoint,
+  stepAviationTower,
+  syncAviationSlots,
+  toAviationSnapshot,
+  type AviationEnemyTarget,
+  type AviationTowerRuntime,
+} from './aviationRuntime';
 import {
   CAMPAIGN_OPERATIONS,
   CampaignMapNode,
@@ -399,6 +421,7 @@ interface TowerEntity {
   cobaltRig?: Cobalt9Rig;
   cobaltMode?: 'minigun' | 'railgun';
   starbreakerRig?: StarbreakerRig;
+  starbreakerDropPlayed?: boolean;
   activeModId?: TowerModId;
   headhunterRig?: HeadhunterRig;
   trophyStacks?: number;
@@ -406,11 +429,14 @@ interface TowerEntity {
   slashSwingDir?: number;
   headhunterCritCount?: number;
   leviathanRig?: LeviathanRig;
-  leviathanMode?: 'water' | 'fire' | 'metal';
-  leviathanSecondaryMode?: 'water' | 'fire' | 'metal';
+  leviathanMode?: 'pressure_shards' | 'freezing_beam' | 'thermal_rupture';
+  leviathanSecondaryMode?: 'pressure_shards' | 'freezing_beam' | 'thermal_rupture';
   leviathanSplitTarget?: boolean;
+  tidalJudgementTimer?: number;
+  tidalJudgementCooldown?: number;
   leviathanBeam1?: { group: THREE.Group; glowMat: THREE.MeshBasicMaterial; coreMat: THREE.MeshBasicMaterial; tipMat: THREE.MeshBasicMaterial; tip: THREE.Mesh };
   leviathanBeam2?: { group: THREE.Group; glowMat: THREE.MeshBasicMaterial; coreMat: THREE.MeshBasicMaterial; tipMat: THREE.MeshBasicMaterial; tip: THREE.Mesh };
+  leviathanBeam3?: { group: THREE.Group; glowMat: THREE.MeshBasicMaterial; coreMat: THREE.MeshBasicMaterial; tipMat: THREE.MeshBasicMaterial; tip: THREE.Mesh };
   scrapyardRig?: ScrapyardRig;
   strikeTeamRig?: StrikeTeamRig;
   truckTimer?: number;
@@ -418,6 +444,7 @@ interface TowerEntity {
   voidMinerRig?: VoidMinerRig;
   voidEssence?: number;
   voidBaseHpAdded?: number;
+  killImmuneBufferTimer?: number;
   arbalistRig?: ArbalistRig;
   meltdownRig?: MeltdownRig;
   meltdownNapalmCooldown?: number;
@@ -472,6 +499,7 @@ interface TowerEntity {
   supplyDeckMesh?: THREE.Group;
   gunboatRig?: GunboatRig;
   pmcBaseRig?: PMCBaseRig;
+  aviation?: AviationTowerRuntime;
   droidStationGroup?: THREE.Group;
   droidStationTimers?: Record<string, number>;
   supplyLineGroup?: THREE.Group;
@@ -1303,6 +1331,10 @@ export class VanguardEngine {
   private ac130Weapon: Ac130WeaponId = 'gatling_25';
   private droneTaskingTowerId: number | null = null;
   private jtacTaskingTowerId: number | null = null;
+  private patrolTargetingTowerId: number | null = null;
+  private placementYaw = 0;
+  private runwayWarning: string | null = null;
+  private runwayGhost: { group: THREE.Group; setBlocked: (blocked: boolean) => void } | null = null;
   private tabletWaypointRing: THREE.Mesh | null = null;
   private supplyDrops: {
     plane: THREE.Group;
@@ -1362,6 +1394,7 @@ export class VanguardEngine {
   private cashFraction = 0;
   private baseHp = 200;
   private maxBaseHp = 200;
+  private baseOverheal = 0;
   private speed: 1 | 2 = 1;
   private paused = false;
   private selectedBuild: TowerType | null = null;
@@ -1797,6 +1830,26 @@ export class VanguardEngine {
     this.audio.playHeadSlap();
   }
 
+  public playIdroidBoot() {
+    this.audio.playIdroidBoot();
+  }
+
+  public playPaperUnfold() {
+    this.audio.playPaperUnfold();
+  }
+
+  public syncLobbyDamageState(preferredDiff?: DifficultyId) {
+    if (!this.commandLobby) return;
+    const diff = preferredDiff ?? this.difficulty;
+    if (diff === 'nightmare') {
+      this.commandLobby.setDamageState('nightmare');
+    } else if (diff === 'elite' || diff === 'expert' || (this.profile?.stats?.eliteVictories ?? 0) > 0) {
+      this.commandLobby.setDamageState('elite');
+    } else {
+      this.commandLobby.setDamageState('normal');
+    }
+  }
+
   private enterBackgroundLoop() {
     if (this.isBgMode) return;
     this.isBgMode = true;
@@ -1937,6 +1990,14 @@ export class VanguardEngine {
       return;
     }
 
+    if (e.code === 'KeyF' && this.selectedTowerId !== null) {
+      const sel = this.towers.find((tw) => tw.id === this.selectedTowerId);
+      if (sel && sel.type === 'leviathan' && getLeviathanStats(sel.topTier, sel.bottomTier).tidalJudgementUnlocked) {
+        this.triggerLeviathanTidalJudgement(sel.id);
+        return;
+      }
+    }
+
     // Detour on-foot Commander controls: [1] Combat Rifle, [2] Tactical Field Radio, [E] Fire Dropship Cannon when ready
     if (this.isDetour && this.phase === 'playing' && !this.detourCutsceneActive) {
       if (e.code === 'Digit1' && !this.selectedTowerId && !this.selectedBuild) {
@@ -1970,6 +2031,7 @@ export class VanguardEngine {
         this.airstrikePreviewGroup.visible = false;
         this.droneTaskingTowerId = null;
         this.jtacTaskingTowerId = null;
+        this.patrolTargetingTowerId = null;
         this.setSelectedBuild(this.selectedBuild === towerType ? null : towerType);
         return;
       }
@@ -1982,11 +2044,29 @@ export class VanguardEngine {
     if (e.code === 'KeyQ' || e.code === 'Escape') {
       this.droneTaskingTowerId = null;
       this.jtacTaskingTowerId = null;
+      this.patrolTargetingTowerId = null;
       this.airstrikeTargeting = false;
       this.airstrikePreviewGroup.visible = false;
       this.setSelectedBuild(null);
       if (this.tabletWaypointRing) this.tabletWaypointRing.visible = false;
       return;
+    }
+
+    if (e.code === 'KeyR' && this.selectedBuild && isAviationTowerType(this.selectedBuild)) {
+      e.preventDefault();
+      this.placementYaw = (this.placementYaw + Math.PI / 4) % (Math.PI * 2);
+      this.updateGhost();
+      this.emitSnapshot(true);
+      return;
+    }
+
+    if (e.code === 'KeyG' && this.selectedTowerId !== null) {
+      const sel = this.towers.find((tw) => tw.id === this.selectedTowerId);
+      if (sel && isAviationTowerType(sel.type)) {
+        e.preventDefault();
+        this.startPatrolTargeting(sel.id);
+        return;
+      }
     }
 
     if (e.code === 'Tab' && this.selectedTowerId !== null) {
@@ -2289,6 +2369,20 @@ export class VanguardEngine {
     }
 
     if (!this.paused) {
+      if (this.patrolTargetingTowerId !== null) {
+        const hit = this.raycaster.ray.intersectPlane(_groundPlane, this.hoverWorld);
+        if (hit) {
+          const tw = this.towers.find((x) => x.id === this.patrolTargetingTowerId && x.aviation);
+          if (tw && tw.aviation) {
+            setAviationPatrolPoint(tw.aviation, this.hoverWorld.x, this.hoverWorld.z);
+            this.addFloatingText(this.hoverWorld.x, 1.4, this.hoverWorld.z, 'PATROL ZONE SET', '#38bdf8', 0.95);
+            this.audio.playRadioSquelch();
+          }
+          this.patrolTargetingTowerId = null;
+          this.emitSnapshot(true);
+        }
+        return;
+      }
       if (this.droneTaskingTowerId !== null) {
         const hit = this.raycaster.ray.intersectPlane(_groundPlane, this.hoverWorld);
         if (hit) {
@@ -2924,19 +3018,43 @@ export class VanguardEngine {
     }
   }
 
-  public setLeviathanMode(towerId: number, mode: 'water' | 'fire' | 'metal') {
+  public setLeviathanMode(towerId: number, mode: 'pressure_shards' | 'freezing_beam' | 'thermal_rupture') {
     const t = this.towers.find((tw) => tw.id === towerId);
     if (!t || t.type !== 'leviathan') return;
+    const st = getLeviathanStats(t.topTier, t.bottomTier);
+    if ((mode === 'pressure_shards' || mode === 'freezing_beam') && !st.shardsUnlocked) return;
+    if (mode === 'thermal_rupture' && !st.thermalUnlocked) return;
     t.leviathanMode = mode;
     if (t.leviathanRig) {
-      const hex = mode === 'fire' ? 0xf97316 : mode === 'metal' ? 0xe2e8f0 : 0x38bdf8;
+      const hex =
+        mode === 'thermal_rupture'
+          ? 0xf97316
+          : mode === 'freezing_beam'
+          ? 0x67e8f9
+          : 0x0ea5e9;
       t.leviathanRig.glowMat.color.setHex(hex);
       t.leviathanRig.glowMat.emissive.setHex(hex);
     }
     this.emitSnapshot(true);
   }
 
-  public setLeviathanSecondaryMode(towerId: number, mode: 'water' | 'fire' | 'metal') {
+  public triggerLeviathanTidalJudgement(towerId: number) {
+    const t = this.towers.find((tw) => tw.id === towerId);
+    if (!t || t.type !== 'leviathan') return;
+    const st = getLeviathanStats(t.topTier, t.bottomTier);
+    if (!st.tidalJudgementUnlocked) return;
+    if ((t.tidalJudgementTimer ?? 0) > 0 || (t.tidalJudgementCooldown ?? 0) > 0) return;
+    t.tidalJudgementTimer = st.tidalDuration;
+    t.tidalJudgementCooldown = st.tidalCooldown + st.tidalDuration;
+    this.spawnEmpWave(t.x, 0.35, t.z, 8.5, 0x38bdf8, true);
+    this.spawnEmpWave(t.x, 0.55, t.z, 6.2, 0xf97316, false);
+    this.spawnBurstParticles(t.x, t.y + 2.2, t.z, 0x67e8f9, 16, 6.0);
+    this.camShake = Math.max(this.camShake, 0.32);
+    this.addFloatingText(t.x, t.y + 4.4, t.z, 'TIDAL JUDGEMENT!', '#38bdf8', 1.35);
+    this.emitSnapshot(true);
+  }
+
+  public setLeviathanSecondaryMode(towerId: number, mode: 'pressure_shards' | 'freezing_beam' | 'thermal_rupture') {
     const t = this.towers.find((tw) => tw.id === towerId);
     if (!t || t.type !== 'leviathan') return;
     t.leviathanSecondaryMode = mode;
@@ -3025,6 +3143,7 @@ export class VanguardEngine {
     this.cash = 1150;
     this.baseHp = 260;
     this.maxBaseHp = 260;
+    this.baseOverheal = 0;
     this.phase = 'playing';
     this.profile.stats.gamesPlayed += 1;
     this.persistProfile();
@@ -3063,6 +3182,7 @@ export class VanguardEngine {
     this.cash = 1750;
     this.baseHp = 280;
     this.maxBaseHp = 280;
+    this.baseOverheal = 0;
     this.detourOxygen = 100;
     this.detourHeat = 38;
     this.detourRepairStage = 0;
@@ -3124,6 +3244,7 @@ export class VanguardEngine {
     this.cash = 1600;
     this.baseHp = 240;
     this.maxBaseHp = 240;
+    this.baseOverheal = 0;
     this.phase = 'playing';
     this.profile.stats.gamesPlayed += 1;
     this.persistProfile();
@@ -4707,6 +4828,7 @@ export class VanguardEngine {
     this.cash = 2200;
     this.baseHp = 280;
     this.maxBaseHp = 280;
+    this.baseOverheal = 0;
     this.phase = 'playing';
     this.profile.stats.gamesPlayed += 1;
     this.persistProfile();
@@ -4885,6 +5007,7 @@ export class VanguardEngine {
       this.scene.background = new THREE.Color(0x9fb8cc);
       this.scene.fog = new THREE.FogExp2(0xa9bfd0, 0.0075);
       this.syncCommandLobbyProfile();
+      this.syncLobbyDamageState();
     } else {
       if (this.throneRoom) this.throneRoom.group.visible = false;
       if (this.commandLobby) this.commandLobby.group.visible = false;
@@ -5030,6 +5153,18 @@ export class VanguardEngine {
 
   public resetLobbyCommander() {
     this.commandLobby?.resetCommander();
+  }
+
+  public triggerLobbyDeployDriveOff(onDone: () => void) {
+    if (this.commandLobby?.triggerDeployDriveOff) {
+      this.lobbyInputPaused = true;
+      this.keysPressed.clear();
+      this.commandLobby.triggerDeployDriveOff(() => {
+        onDone();
+      });
+    } else {
+      onDone();
+    }
   }
 
   /** Push level / loadout / blueprint progress into the 3D lobby (locks, turntables, forge pedestal). */
@@ -5289,6 +5424,7 @@ export class VanguardEngine {
     this.cash = ch.startCash;
     this.baseHp = ch.baseHp;
     this.maxBaseHp = ch.baseHp;
+    this.baseOverheal = 0;
     this.phase = 'playing';
     this.profile.stats.gamesPlayed += 1;
     this.persistProfile();
@@ -5304,6 +5440,7 @@ export class VanguardEngine {
     // Locked out during active gameplay
     if (this.phase === 'playing') return;
     this.difficulty = difficulty;
+    this.syncLobbyDamageState(difficulty);
     this.emitSnapshot(true);
   }
 
@@ -5562,6 +5699,8 @@ export class VanguardEngine {
 
   private isTowerSubmerged(t: TowerEntity): boolean {
     if (!this.isSubmerged) return false;
+    // Aviation bases keep operating during flood hazards unless deeply submerged
+    if (isAviationTowerType(t.type)) return this.floodCurrentY > t.y + 0.5;
     // Spawner towers are always unusable once land is submerged
     if (this.isSpawnerTowerType(t.type)) return true;
     // Supply Truck becomes floating amphibious land during submersion; First Responders float on water & land
@@ -5708,6 +5847,7 @@ export class VanguardEngine {
     this.cashFraction = 0;
     this.baseHp = startHp;
     this.maxBaseHp = startHp;
+    this.baseOverheal = 0;
     this.selectedBuild = null;
     this.selectedTowerId = null;
     this.totalKills = 0;
@@ -5753,7 +5893,9 @@ export class VanguardEngine {
     if (type) {
       this.airstrikeTargeting = false;
       this.airstrikePreviewGroup.visible = false;
+      this.patrolTargetingTowerId = null;
       this.selectedTowerId = null;
+      this.runwayWarning = null;
       this.updateSelectedRing();
       this.rebuildGhost(type);
       this.updateGhost();
@@ -5762,6 +5904,12 @@ export class VanguardEngine {
       this.ghostRangeRing.visible = false;
       this.ghostContactShadow.visible = false;
       this.ghostType = null;
+      this.runwayWarning = null;
+      if (this.runwayGhost) {
+        this.scene.remove(this.runwayGhost.group);
+        disposeObject3D(this.runwayGhost.group);
+        this.runwayGhost = null;
+      }
     }
     this.emitSnapshot(true);
   }
@@ -6054,7 +6202,7 @@ export class VanguardEngine {
     const mods = this.getEffectiveModifiers();
     if (mods?.extraHidden && nextWaveNum >= 2) {
       const hiddenType: keyof typeof ENEMY_STATS =
-        this.difficulty === 'expert'
+        this.difficulty === 'expert' || this.difficulty === 'nightmare'
           ? 'globex_stalker'
           : this.difficulty === 'elite'
           ? 'syn_assassin'
@@ -6072,7 +6220,7 @@ export class VanguardEngine {
     }
     if (mods?.extraFlying && nextWaveNum >= 2) {
       const airType: keyof typeof ENEMY_STATS =
-        this.difficulty === 'expert'
+        this.difficulty === 'expert' || this.difficulty === 'nightmare'
           ? 'globex_gunship'
           : this.difficulty === 'elite'
           ? 'vulture_gunship'
@@ -6165,6 +6313,10 @@ export class VanguardEngine {
         : getMaxTowerLevel(t.type);
       if (t.topTier >= effMax) return 0;
       if (!isOnePathTower(t.type) && t.bottomTier > 2 && t.topTier >= 2) return 0;
+      if (isAviationTowerType(t.type) && t.aviation) {
+        if (t.topTier === 0 && t.aviation.slot2Nation === null) return 0;
+        if (t.topTier === 5 && t.aviation.slot3Nation === null) return 0;
+      }
       const list = useModTrack
         ? getModDef(t.type as ModBayTowerType, t.activeModId ?? 'default').upgrades
         : this.getUpgradeList(t.type, 'top');
@@ -6808,6 +6960,7 @@ export class VanguardEngine {
     this.cash += refund;
     this.addFloatingText(t.x, t.y + 3.0, t.z, `+$${refund}`, '#4ade80', 1.1);
     this.disposeLeviathanBeams(t);
+    disposeAviationRuntime(t.aviation, this.scene);
     this.deployFx.startSellExtraction(this.scene, t.group, t.type, t.x, t.y, t.z, this.effectsQuality, () => {
       this.scene.remove(t.group);
       disposeObject3D(t.group);
@@ -6827,6 +6980,9 @@ export class VanguardEngine {
       this.mechPilotFiring = false;
     }
     this.towers.splice(idx, 1);
+    if (this.patrolTargetingTowerId === towerId) {
+      this.patrolTargetingTowerId = null;
+    }
     if (this.droneTaskingTowerId === towerId) {
       this.droneTaskingTowerId = null;
       if (this.tabletWaypointRing) this.tabletWaypointRing.visible = false;
@@ -6884,6 +7040,9 @@ export class VanguardEngine {
     if (type === 'gunboat') return path === 'top' ? GUNBOAT_TOP_UPGRADES : GUNBOAT_BOTTOM_UPGRADES;
     if (type === 'droid_station') return path === 'top' ? DROID_STATION_TOP_UPGRADES : DROID_STATION_BOTTOM_UPGRADES;
     if (type === 'supply_line') return path === 'top' ? SUPPLY_LINE_TOP_UPGRADES : SUPPLY_LINE_BOTTOM_UPGRADES;
+    if (type === 'helicopter_base') return HELICOPTER_BASE_UPGRADES;
+    if (type === 'gunship_runway') return GUNSHIP_RUNWAY_UPGRADES;
+    if (type === 'jet_air_base') return JET_AIR_BASE_UPGRADES;
     return path === 'top' ? HIDEOUT_TOP_UPGRADES : HIDEOUT_BOTTOM_UPGRADES;
   }
 
@@ -6954,6 +7113,8 @@ export class VanguardEngine {
         ? createDroidStationModel(0)
         : type === 'supply_line'
         ? createSupplyLineModel(0)
+        : isAviationTowerType(type)
+        ? buildAviationBaseModel(type).group
         : createHideoutModel(0).rootPivot
     );
   }
@@ -6978,6 +7139,15 @@ export class VanguardEngine {
       }
     });
     this.ghostGroup.add(mesh);
+    if (this.runwayGhost) {
+      this.scene.remove(this.runwayGhost.group);
+      disposeObject3D(this.runwayGhost.group);
+      this.runwayGhost = null;
+    }
+    if (isAviationTowerType(type)) {
+      this.runwayGhost = buildRunwayCorridorGhost(type);
+      this.scene.add(this.runwayGhost.group);
+    }
     this.ghostRangeRing.scale.setScalar(cfg.range);
     this.ghostRangeRing.visible = true;
     const shScale = Math.max(1.2, cfg.footprint * 1.45);
@@ -7103,11 +7273,35 @@ export class VanguardEngine {
       ? this.hoverWorld.y
       : 0;
     this.ghostGroup.position.set(x, displayY, z);
+    this.ghostGroup.rotation.y = isAviationTowerType(this.selectedBuild) ? this.placementYaw : 0;
     this.ghostRangeRing.position.set(x, displayY + 0.08, z);
     this.ghostContactShadow.position.set(x, displayY + 0.03, z);
     this.ghostGroup.visible = true;
     this.ghostRangeRing.visible = true;
     this.ghostContactShadow.visible = true;
+    if (isAviationTowerType(this.selectedBuild) && this.runwayGhost) {
+      this.runwayGhost.group.position.set(x, displayY + 0.02, z);
+      this.runwayGhost.group.rotation.y = this.placementYaw;
+      this.runwayGhost.group.visible = true;
+      const obstacles = this.towers.map((tw) => ({
+        x: tw.x,
+        z: tw.z,
+        radius: TOWER_CONFIGS[tw.type].footprint,
+      }));
+      const blk = checkRunwayBlocked(
+        this.selectedBuild,
+        x,
+        z,
+        this.placementYaw,
+        { minX: -32, maxX: 32, minZ: -22, maxZ: 22 },
+        obstacles
+      );
+      this.runwayGhost.setBlocked(blk.blocked);
+      this.runwayWarning = blk.reason;
+    } else {
+      this.runwayWarning = null;
+      if (this.runwayGhost) this.runwayGhost.group.visible = false;
+    }
     const col = this.ghostValid ? 0x22c55e : 0xef4444;
     this.ghostMaterial.color.setHex(col);
     (this.ghostRangeRing.material as THREE.MeshBasicMaterial).color.setHex(col);
@@ -7339,9 +7533,11 @@ export class VanguardEngine {
       const rig = createLeviathanModel(0, 0);
       group.add(rig.rootPivot);
       entity.leviathanRig = rig;
-      entity.leviathanMode = 'water';
-      entity.leviathanSecondaryMode = 'fire';
-      entity.leviathanSplitTarget = true;
+      entity.leviathanMode = 'pressure_shards';
+      entity.leviathanSecondaryMode = 'freezing_beam';
+      entity.leviathanSplitTarget = false;
+      entity.tidalJudgementTimer = 0;
+      entity.tidalJudgementCooldown = 0;
     } else if (type === 'scrapyard') {
       const rig = createScrapyardModel(0, 0);
       group.add(rig.rootPivot);
@@ -7439,6 +7635,43 @@ export class VanguardEngine {
       group.add(sg);
       entity.supplyLineGroup = sg;
       entity.supplyLineBuffTimer = 0;
+    } else if (isAviationTowerType(type)) {
+      const base = buildAviationBaseModel(type);
+      group.add(base.group);
+      group.rotation.y = this.placementYaw;
+      const obstacles = this.towers.map((tw) => ({
+        x: tw.x,
+        z: tw.z,
+        radius: TOWER_CONFIGS[tw.type].footprint,
+      }));
+      const blk = checkRunwayBlocked(
+        type,
+        x,
+        placeY === 0 ? z : z,
+        this.placementYaw,
+        { minX: -32, maxX: 32, minZ: -22, maxZ: 22 },
+        obstacles
+      );
+      const nearest = this.findNearestRoadPoint(x, z);
+      const rt = createAviationRuntime(
+        type,
+        x,
+        placeY,
+        z,
+        this.placementYaw,
+        blk.blocked,
+        nearest.x,
+        nearest.z,
+        base.radarDish
+      );
+      const beacon = buildAviationPatrolBeacon(rt.patrolRadius);
+      beacon.position.set(rt.patrolX, 0.05, rt.patrolZ);
+      beacon.visible = true;
+      this.scene.add(beacon);
+      rt.patrolRing = beacon;
+      syncAviationSlots(rt, 0, this.scene);
+      entity.aviation = rt;
+      entity.angleY = this.placementYaw;
     } else {
       const rig = createHideoutModel(0);
       group.add(rig.rootPivot);
@@ -7690,6 +7923,18 @@ export class VanguardEngine {
       t.ammo = 0;
       t.reloading = false;
       t.reloadTimer = 0;
+      // Lv 5 orbital drop-pod heavy rail-core delivery visual FX (Default variant)
+      if ((t.activeModId ?? 'default') === 'default' && t.topTier >= 4 && !t.starbreakerDropPlayed) {
+        t.starbreakerDropPlayed = true;
+        this.spawnBeam(t.x, t.y + 42, t.z, t.x, t.y + 0.4, t.z, 0x38bdf8, 1.35);
+        this.spawnBeam(t.x, t.y + 42, t.z, t.x, t.y + 0.4, t.z, 0xfbbf24, 0.52);
+        this.spawnEmpWave(t.x, t.y + 0.25, t.z, 9.5, 0x38bdf8, true);
+        this.spawnEmpWave(t.x, t.y + 0.45, t.z, 6.0, 0xfbbf24, false);
+        this.spawnBurstParticles(t.x, t.y + 1.4, t.z, 0x38bdf8, 22, 8.2);
+        this.spawnBurstParticles(t.x, t.y + 1.8, t.z, 0xfbbf24, 14, 6.5);
+        this.camShake = Math.max(this.camShake, 0.62);
+        this.addFloatingText(t.x, t.y + 4.8, t.z, 'ORBITAL RAIL-CORE DELIVERED!', '#38bdf8', 1.4);
+      }
     } else if (t.type === 'headhunter') {
       if (t.headhunterRig) {
         t.group.remove(t.headhunterRig.rootPivot);
@@ -7709,8 +7954,13 @@ export class VanguardEngine {
       }
       const rig = createLeviathanModel(vTop, vBot);
       rig.torsoPivot.rotation.y = t.angleY;
-      const mode = t.leviathanMode ?? 'water';
-      const hex = mode === 'fire' ? 0xf97316 : mode === 'metal' ? 0xe2e8f0 : 0x38bdf8;
+      const mode = t.leviathanMode ?? 'pressure_shards';
+      const hex =
+        mode === 'thermal_rupture'
+          ? 0xf97316
+          : mode === 'freezing_beam'
+          ? 0x67e8f9
+          : 0x0ea5e9;
       rig.glowMat.color.setHex(hex);
       rig.glowMat.emissive.setHex(hex);
       t.group.add(rig.rootPivot);
@@ -7920,6 +8170,11 @@ export class VanguardEngine {
       const sg = createSupplyLineModel(t.topTier);
       t.group.add(sg);
       t.supplyLineGroup = sg;
+    } else if (isAviationTowerType(t.type) && t.aviation) {
+      syncAviationSlots(t.aviation, t.topTier, this.scene, (fx, fy, fz, label, col) => {
+        this.addFloatingText(fx, fy, fz, label, col, 1.05);
+        this.spawnBurstParticles(fx, fy - 0.8, fz, 0xfacc15, 14, 5.2);
+      });
     } else if (t.type === 'gunboat') {
       if (t.gunboatRig) {
         t.group.remove(t.gunboatRig.rootPivot);
@@ -7990,6 +8245,11 @@ export class VanguardEngine {
   }
 
   private updateSelectedRing() {
+    for (const tw of this.towers) {
+      if (tw.aviation?.patrolRing) {
+        tw.aviation.patrolRing.visible = tw.id === this.selectedTowerId;
+      }
+    }
     if (this.selectedTowerId === null) {
       this.selectedRangeRing.visible = false;
       this.radarAuraRing.visible = false;
@@ -8130,7 +8390,7 @@ export class VanguardEngine {
       const plateMat = new THREE.MeshStandardMaterial({
         color: bossVariant.tintHex,
         emissive: bossVariant.tintHex,
-        emissiveIntensity: this.difficulty === 'expert' ? 0.9 : 0.45,
+        emissiveIntensity: this.difficulty === 'expert' || this.difficulty === 'nightmare' ? 0.9 : 0.45,
         metalness: 0.72,
         roughness: 0.25,
       });
@@ -8555,8 +8815,16 @@ export class VanguardEngine {
     if (activeMarkBonus > 0) {
       effective *= 1 + activeMarkBonus;
     }
-    // Siege Titan burst / airstrike resistance (removed by Headhunter Sundering Cleave+!)
-    if (effType !== 'nuclear' && st.burstResist && !allResistsStripped) {
+    // Derive Ignore Max Damage passive for Void Syphoner (all levels) and Starbreaker Default (Lv 5)
+    const ignoreMaxDamage =
+      !!owner &&
+      (owner.type === 'void_miner'
+        ? getVoidMinerStats(owner.topTier, 0).ignoreMaxDamage
+        : owner.type === 'starbreaker'
+        ? !!getModLevelRow('starbreaker', owner.activeModId ?? 'default', owner.topTier).ignoreMaxDamage
+        : false);
+    // Siege Titan burst / per-hit damage cap (bypassed by Ignore Max Damage, Nuclear, or purged resists)
+    if (effType !== 'nuclear' && !ignoreMaxDamage && st.burstResist && !allResistsStripped) {
       if (kind === 'airstrike') effective *= THREE.MathUtils.lerp(0.55, 1.0, shredAmt);
       else if (effective > 900) {
         const capMult = THREE.MathUtils.lerp(0.4, 1.0, shredAmt);
@@ -8682,8 +8950,10 @@ export class VanguardEngine {
           this.addFloatingText(e.x, e.y + 6.6, e.z, 'STEALTH PHASE ENGAGED', bv.badgeHex, 1.2);
         }
         if (bv.escortSummon) {
-          const escortType: keyof typeof ENEMY_STATS = this.difficulty === 'expert' ? 'syn_flanker' : 'iron_shielder';
-          for (let i = 0; i < (this.difficulty === 'expert' ? 3 : 2); i++) {
+          const escortType: keyof typeof ENEMY_STATS =
+            this.difficulty === 'expert' || this.difficulty === 'nightmare' ? 'syn_flanker' : 'iron_shielder';
+          const escortCount = this.difficulty === 'nightmare' ? 4 : this.difficulty === 'expert' ? 3 : 2;
+          for (let i = 0; i < escortCount; i++) {
             this.spawnEnemy(escortType, 1.0, (i - 1) * 1.4);
           }
           this.addFloatingText(e.x, e.y + 7.2, e.z, 'ESCORT REINFORCEMENTS!', '#fb923c', 1.15);
@@ -8692,7 +8962,7 @@ export class VanguardEngine {
           this.triggerFloodWarning('BOSS FLOOD SURGE INBOUND!');
         }
       }
-      if (ratio <= 0.25 && !e.bossOverdriveFlags.p25 && this.difficulty === 'expert') {
+      if (ratio <= 0.25 && !e.bossOverdriveFlags.p25 && (this.difficulty === 'expert' || this.difficulty === 'nightmare')) {
         e.bossOverdriveFlags.p25 = true;
         e.speed *= 1.18;
         this.spawnBurstParticles(e.x, e.y + 2.4, e.z, 0xf43f5e, 18, 7.5);
@@ -8756,7 +9026,7 @@ export class VanguardEngine {
             grantMat('mutagen_core', 1);
           } else {
             grantMat('recon_chip', 1);
-            if (this.difficulty === 'elite' || this.difficulty === 'expert') {
+            if (this.difficulty === 'elite' || this.difficulty === 'expert' || this.difficulty === 'nightmare') {
               grantMat('arc_capacitor', 1);
               grantMat('warhead_casing', 1);
             } else {
@@ -8786,7 +9056,7 @@ export class VanguardEngine {
             maxEndlessOrEliteWave: 0, eliteNoEco15Waves: 0, lowHp10WavesWin: 0, bossKillsNoMarksmanNuke: 0,
             mireEliteNoLeak: 0, hardEliteWinStreak: 0, currentHardEliteStreak: 0,
           });
-          if (e.type === 'mire_leviathan' && (this.difficulty === 'elite' || this.difficulty === 'expert')) {
+          if (e.type === 'mire_leviathan' && (this.difficulty === 'elite' || this.difficulty === 'expert' || this.difficulty === 'nightmare')) {
             cStats.bioLeviathanHardKills += 1;
           }
           if (!this.towers.some((tw) => tw.type === 'marksman' && tw.tier6)) {
@@ -8952,7 +9222,12 @@ export class VanguardEngine {
 
   private isTowerDeathEnabled(): boolean {
     if (this.isSandbox) return false;
-    return this.difficulty === 'elite' || this.difficulty === 'expert' || !!this.getEffectiveModifiers()?.aggressiveTowers;
+    return (
+      this.difficulty === 'elite' ||
+      this.difficulty === 'expert' ||
+      this.difficulty === 'nightmare' ||
+      !!this.getEffectiveModifiers()?.aggressiveTowers
+    );
   }
 
   private getSupplyTruckAura(x: number, z: number): {
@@ -8981,16 +9256,32 @@ export class VanguardEngine {
     return { reloadBonus, fireRateBonus, moraleReduction, hpBonus, dmgReduction };
   }
 
+  private isTowerKillImmune(t: TowerEntity): boolean {
+    if (t.type === 'headhunter') return getHeadhunterStats(t.topTier, 0).killImmune;
+    if (t.type === 'void_miner') return getVoidMinerStats(t.topTier, 0).killImmune;
+    if (t.type === 'starbreaker') {
+      return !!getModLevelRow('starbreaker', t.activeModId ?? 'default', t.topTier).killImmune;
+    }
+    return false;
+  }
+
   private damageTower(t: TowerEntity, dmg: number) {
     if (!this.isTowerDeathEnabled() || t.hp <= 0) return;
-    if (t.type === 'headhunter' && getHeadhunterStats(t.topTier, 0).killImmune) {
-      this.addFloatingText(t.x, t.y + 3.4, t.z, 'IMMUNE', '#fbbf24', 0.85);
+    if ((t.killImmuneBufferTimer ?? 0) > 0) {
+      this.addFloatingText(t.x, t.y + 3.4, t.z, 'INVULN', '#38bdf8', 0.85);
       return;
     }
     const aura = this.getSupplyTruckAura(t.x, t.z);
     const tesla = this.getEngineerTeslaDomeAura(t.x, t.z);
     const combinedDr = Math.min(0.75, Math.max(aura.dmgReduction, tesla.dmgReduction));
     const actual = Math.max(1, Math.round(dmg * (1 - combinedDr)));
+    if (t.hp - actual <= 0 && this.isTowerKillImmune(t)) {
+      t.hp = 1;
+      t.killImmuneBufferTimer = 4.0;
+      this.spawnBurstParticles(t.x, t.y + 1.6, t.z, 0x38bdf8, 12, 4.5);
+      this.addFloatingText(t.x, t.y + 3.7, t.z, 'KILL IMMUNE · 4s!', '#fbbf24', 1.1);
+      return;
+    }
     t.hp -= actual;
     this.addFloatingText(t.x, t.y + 3.4, t.z, tesla.active ? `SHIELD -${actual}` : `-${actual}`, tesla.active ? '#38bdf8' : '#fb7185', 0.85);
     this.spawnBurstParticles(t.x, t.y + 1.5, t.z, 0xf43f5e, 3, 2.8);
@@ -9000,7 +9291,12 @@ export class VanguardEngine {
   }
 
   private destroyTower(t: TowerEntity) {
-    if (t.type === 'headhunter' && getHeadhunterStats(t.topTier, 0).killImmune) return;
+    if (this.isTowerKillImmune(t)) {
+      t.hp = Math.max(1, t.hp);
+      t.killImmuneBufferTimer = Math.max(t.killImmuneBufferTimer ?? 0, 4.0);
+      this.addFloatingText(t.x, t.y + 3.7, t.z, 'KILL IMMUNE · 4s!', '#fbbf24', 1.1);
+      return;
+    }
     // Phoenix Protocol: Max bottom-path First Responders revives a fallen tower ONCE!
     const saviorFr = this.towers.find(
       (tw) =>
@@ -9030,6 +9326,7 @@ export class VanguardEngine {
     this.camShake = Math.max(this.camShake, 0.55);
     this.addFloatingText(t.x, t.y + 4.0, t.z, `${cfg.name.toUpperCase()} DESTROYED!`, '#f43f5e', 1.2);
     this.disposeLeviathanBeams(t);
+    disposeAviationRuntime(t.aviation, this.scene);
     this.scene.remove(t.group);
     disposeObject3D(t.group);
     const pIdx = this.towerHitProxies.indexOf(t.hitProxy);
@@ -9734,10 +10031,26 @@ export class VanguardEngine {
     // Rebalanced Tower Shop Economy: Easy ~210 CR, Intermediate ~436 CR, Elite ~850 CR, Expert ~1,420 CR
     const modMult = this.getModifierRewardMult();
     const waveCreds = Math.round(
-      (this.difficulty === 'expert' ? 22 : this.difficulty === 'elite' ? 15 : this.difficulty === 'intermediate' ? 9 : 5) * modMult
+      (this.difficulty === 'nightmare'
+        ? 32
+        : this.difficulty === 'expert'
+        ? 22
+        : this.difficulty === 'elite'
+        ? 15
+        : this.difficulty === 'intermediate'
+        ? 9
+        : 5) * modMult
     );
     const waveXp = Math.round(
-      (this.difficulty === 'expert' ? 95 : this.difficulty === 'elite' ? 70 : this.difficulty === 'intermediate' ? 50 : 30) * modMult
+      (this.difficulty === 'nightmare'
+        ? 130
+        : this.difficulty === 'expert'
+        ? 95
+        : this.difficulty === 'elite'
+        ? 70
+        : this.difficulty === 'intermediate'
+        ? 50
+        : 30) * modMult
     );
     this.profile.credits += waveCreds;
     this.profile.xp += waveXp;
@@ -9747,21 +10060,42 @@ export class VanguardEngine {
     this.matchXpEarned += waveXp;
     if (isVictory) {
       const vicCreds = Math.round(
-        (this.difficulty === 'expert' ? 650 : this.difficulty === 'elite' ? 400 : this.difficulty === 'intermediate' ? 220 : 120) * modMult
+        (this.difficulty === 'nightmare'
+          ? 1100
+          : this.difficulty === 'expert'
+          ? 650
+          : this.difficulty === 'elite'
+          ? 400
+          : this.difficulty === 'intermediate'
+          ? 220
+          : 120) * modMult
       );
       const vicXp = Math.round(
-        (this.difficulty === 'expert' ? 900 : this.difficulty === 'elite' ? 600 : this.difficulty === 'intermediate' ? 360 : 200) * modMult
+        (this.difficulty === 'nightmare'
+          ? 1400
+          : this.difficulty === 'expert'
+          ? 900
+          : this.difficulty === 'elite'
+          ? 600
+          : this.difficulty === 'intermediate'
+          ? 360
+          : 200) * modMult
       );
       this.profile.credits += vicCreds;
       this.profile.xp += vicXp;
       this.profile.stats.victories += 1;
       this.recordDailyMission('victories', 1);
-      if (this.difficulty === 'intermediate' || this.difficulty === 'elite' || this.difficulty === 'expert') {
+      if (
+        this.difficulty === 'intermediate' ||
+        this.difficulty === 'elite' ||
+        this.difficulty === 'expert' ||
+        this.difficulty === 'nightmare'
+      ) {
         this.profile.stats.intermediateVictories += 1;
       }
       if (this.difficulty === 'elite') {
         this.profile.stats.eliteVictories += 1;
-      } else if (this.difficulty === 'expert') {
+      } else if (this.difficulty === 'expert' || this.difficulty === 'nightmare') {
         this.profile.stats.expertVictories += 1;
       }
       this.matchCreditsEarned += vicCreds;
@@ -9832,42 +10166,26 @@ export class VanguardEngine {
         this.spawnSupplyLineDrop(tw, sl);
       }
 
-      // Voidminer end-of-round heal, overheal -> permanent maxBaseHp, and Void Essence cash!
+      // Void Syphoner end-of-wave Cash Gain & Base Overheal (active from Wave 1!)
       for (const tw of this.towers) {
         if (tw.type !== 'void_miner' || tw.hp <= 0) continue;
         const vs = getVoidMinerStats(tw.topTier, 0);
-        const ess = tw.voidEssence ?? 0;
         const vmIncomeMult = getMasteryIncomeMult(this.profile, 'void_miner');
-        const roundCash = Math.round((vs.cashPerRound + ess * vs.cashPerEssence) * vmIncomeMult);
-        const totalHeal = Math.round(vs.healPerRound + ess * vs.healPerEssence);
+        const roundCash = Math.round(vs.cashPerRound * vmIncomeMult);
+        const overhealAmt = vs.healPerRound;
         tw.voidEssence = 0;
 
         this.cash += roundCash;
-        const missing = Math.max(0, this.maxBaseHp - this.baseHp);
-        const overheal = Math.max(0, totalHeal - missing);
-        if (overheal > 0) {
-          this.maxBaseHp += overheal;
-          this.baseHp = this.maxBaseHp;
-          tw.voidBaseHpAdded = (tw.voidBaseHpAdded ?? 0) + overheal;
-          this.addFloatingText(
-            tw.x,
-            tw.y + 4.3,
-            tw.z,
-            `VOID +${totalHeal} HP (+${overheal} MAX) · +$${roundCash}`,
-            '#e879f9',
-            1.15
-          );
-        } else {
-          this.baseHp = Math.min(this.maxBaseHp, this.baseHp + totalHeal);
-          this.addFloatingText(
-            tw.x,
-            tw.y + 4.1,
-            tw.z,
-            `VOID +${totalHeal} HP · +$${roundCash}`,
-            '#d946ef',
-            1.05
-          );
-        }
+        this.baseOverheal += overhealAmt;
+        tw.voidBaseHpAdded = (tw.voidBaseHpAdded ?? 0) + overhealAmt;
+        this.addFloatingText(
+          tw.x,
+          tw.y + 4.3,
+          tw.z,
+          `SYPHON +$${roundCash.toLocaleString()} · +${overhealAmt} OVERHEAL`,
+          '#e879f9',
+          1.15
+        );
       }
 
       // Bonus cash earned for holding unused Commander Airstrike charges
@@ -10058,7 +10376,7 @@ export class VanguardEngine {
       this.addFloatingText(0, 9.6, 0, 'LEVIATHAN UNLOCKED! +1200 CR', '#38bdf8', 1.35);
     } else if (
       this.mapId === 'scrapyard_yard' &&
-      (this.difficulty === 'elite' || this.difficulty === 'expert') &&
+      (this.difficulty === 'elite' || this.difficulty === 'expert' || this.difficulty === 'nightmare') &&
       !this.isSandbox
     ) {
       if (!this.profile.unlockedTowers.includes('scrapyard')) {
@@ -10281,6 +10599,10 @@ export class VanguardEngine {
         if (t.type !== 'hideout' && t.type !== 'vanguard_assault_squad' && t.type !== 'assassin' && t.type !== 'strike_team' && t.type !== 'droid_station' && t.type !== 'scrapyard') continue;
       }
 
+      if ((t.killImmuneBufferTimer ?? 0) > 0) {
+        t.killImmuneBufferTimer = Math.max(0, (t.killImmuneBufferTimer ?? 0) - dt);
+      }
+
       // Apply Supply Truck Fire Rate Aura (Mobile Fortress / Tier 6) universally
       if (t.type !== 'supply_truck' && t.cooldown > 0) {
         const sAura = this.getSupplyTruckAura(t.x, t.z);
@@ -10372,6 +10694,40 @@ export class VanguardEngine {
         if ((t.supplyLineBuffTimer ?? 0) > 0) {
           t.supplyLineBuffTimer = Math.max(0, (t.supplyLineBuffTimer ?? 0) - dt);
         }
+      } else if (isAviationTowerType(t.type) && t.aviation) {
+        const avTargets: AviationEnemyTarget[] = this.enemies.map((e) => ({
+          id: e.id,
+          x: e.x,
+          y: e.y,
+          z: e.z,
+          hp: e.hp,
+          flying: !!ENEMY_STATS[e.type].flying,
+          hidden: !!ENEMY_STATS[e.type].hidden && (e.revealedTimer ?? 0) <= 0,
+          progress: e.progress,
+        }));
+        stepAviationTower(t.aviation, t.topTier, dt, this.elapsedTime, avTargets, {
+          onFire: (sx, sy, sz, targetId, dmg, splash, nationCol, _hd, cat) => {
+            const target = this.enemies.find((en) => en.id === targetId && en.hp > 0);
+            if (!target) return;
+            this.spawnBeam(sx, sy, sz, target.x, target.y + 0.9, target.z, nationCol, cat === 'gunship' ? 0.14 : 0.09);
+            const tacType: TacticalDamageType = cat === 'jet' ? 'blast' : cat === 'gunship' ? 'heavy' : 'bullet';
+            if (splash > 1.2) {
+              this.spawnBurstParticles(target.x, target.y + 0.6, target.z, nationCol, cat === 'jet' ? 10 : 6, 4.5);
+              for (const en of this.enemies) {
+                if (en.hp <= 0) continue;
+                const d = Math.hypot(en.x - target.x, en.z - target.z);
+                if (d <= splash) {
+                  this.damageEnemy(en, en.id === target.id ? dmg : Math.round(dmg * 0.55), t.id, '#e0f2fe', false, cat === 'jet' ? 'rocket' : 'bullet', cat === 'gunship', tacType);
+                }
+              }
+            } else {
+              this.damageEnemy(target, dmg, t.id, '#e0f2fe', false, 'bullet', cat === 'gunship', tacType);
+            }
+          },
+          onPromoteFlash: (fx, fy, fz, label, col) => {
+            this.addFloatingText(fx, fy, fz, label, col, 1.0);
+          },
+        });
       }
     }
     this.updateSupplyLineDrops(dt);
@@ -11370,6 +11726,17 @@ export class VanguardEngine {
       rig.torsoPivot.rotation.x = THREE.MathUtils.lerp(rig.torsoPivot.rotation.x, 0, rec);
     }
 
+    // LV 5 Apex Passive: Continuous 25% Slow Aura across Range 7 affecting ALL enemies INCLUDING Major Bosses
+    if (st.slowAuraAffectsBoss && st.slowFraction > 0) {
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        if (Math.hypot(e.x - t.x, e.z - t.z) <= effRange) {
+          e.slowTimer = Math.max(e.slowTimer, st.slowDuration);
+          e.slowMult = Math.min(e.slowMult, 1 - st.slowFraction);
+        }
+      }
+    }
+
     const target = this.findTarget(t.x, t.z, effRange, t.priority, effHidden, st.flyingDetection);
     if (!target) return;
 
@@ -11383,7 +11750,7 @@ export class VanguardEngine {
     if (t.cooldown > 0) return;
 
     const isHhM3 = getMasteryTier(this.profile, 'headhunter') >= 3;
-    t.cooldown = 1 / Math.max(0.2, st.fireRate * stanceInfo.fireRateMult * (isHhM3 ? 1.3 : 1.0));
+    t.cooldown = Math.max(0.18, st.cooldown / Math.max(0.2, stanceInfo.fireRateMult * (isHhM3 ? 1.2 : 1.0)));
     t.slashAnimTimer = swingDur;
     t.slashSwingDir = -(t.slashSwingDir ?? 1);
     const swingCount = (t.headhunterCritCount ?? 0) + 1;
@@ -11402,8 +11769,8 @@ export class VanguardEngine {
       4.4
     );
 
-    // Wide frontal cleave arc centered on Headhunter — hits ALL enemies inside the arc (uncapped)
-    const cleaveHalfAngle = Math.PI * 0.58; // ~209 deg sweeping cleave arc
+    // Wide sweeping cleave arc centered on Headhunter — hits ALL enemies inside Range 7
+    const cleaveHalfAngle = Math.PI * 0.62;
     const targets: EnemyEntity[] = [target];
     for (const e of this.enemies) {
       if (e.id === target.id || e.hp <= 0) continue;
@@ -11420,48 +11787,38 @@ export class VanguardEngine {
 
     for (const enemy of targets) {
       const est = ENEMY_STATS[enemy.type];
-      const hasDefense =
-        est.armor > 0 || !!est.lightFireResist || !!est.radioactiveResist || !!est.burstResist;
-      const alreadyStripped = (enemy.shredTimer ?? 0) > 0;
-      const prevAll = !!enemy.shredAllResists && alreadyStripped;
-      enemy.shredTimer = Math.max(enemy.shredTimer ?? 0, st.shredDuration);
-      enemy.shredAmount = Math.max(enemy.shredAmount ?? 0, st.shredFraction);
-      if (st.stripAllResists) {
-        enemy.shredAllResists = true;
-      }
-      // Heavy cleave slow (35%–50% across L0–L5, boosted further by Headhunter Mastery III)
-      const slowFrac = isHhM3 ? Math.max(0.55, st.slowFraction) : st.slowFraction;
-      enemy.slowTimer = Math.max(enemy.slowTimer, st.slowDuration);
-      enemy.slowMult = Math.min(enemy.slowMult, 1 - slowFrac);
+      const archetypes = classifyEnemyArchetypes(enemy.type, est);
+      const hasArmoredOrShielded =
+        archetypes.includes('armored') ||
+        archetypes.includes('shielded') ||
+        archetypes.includes('bio') ||
+        est.armor > 0 ||
+        !!est.lightFireResist ||
+        !!est.radioactiveResist ||
+        !!est.burstResist;
 
       if (isCrit && enemy.id === target.id) {
         this.addFloatingText(enemy.x, enemy.y + 4.5, enemy.z, 'CRIT!', '#f43f5e', 1.2);
-      } else if (!prevAll && st.stripAllResists && hasDefense) {
-        this.addFloatingText(enemy.x, enemy.y + 4.0, enemy.z, 'PURGED!', '#22d3ee', 1.1);
       }
 
-      let strikeDmg = st.damage * stackMult;
-      if (hasDefense) {
-        strikeDmg *= st.defenseBonusMult; // x2 damage to enemies with defense/resistance
+      let strikeDmg = st.damage;
+      if (hasArmoredOrShielded) {
+        strikeDmg *= st.defenseBonusMult; // 2.0x vs Armored, Shielded & Bio-Juggernaut
       }
       if (isCrit) {
-        strikeDmg *= st.critMult;
-      }
-      if (st.executeBonus > 0 && enemy.hp / Math.max(1, enemy.maxHp) < 0.35) {
-        strikeDmg *= 1 + st.executeBonus;
-      }
-      if (alreadyStripped && st.strippedBonusMult > 1) {
-        strikeDmg *= st.strippedBonusMult;
+        strikeDmg *= st.critMult; // Stacks to 4.0x vs Armored/Defense (1,600 DMG at LV 5)
       }
 
+      // Use collision damage type while bypassing ground collision penalty vs armored/bio for Headhunter's 2x execution rule
       this.damageEnemy(
         enemy,
         Math.round(strikeDmg),
         t.id,
-        isCrit ? '#f43f5e' : hasDefense ? '#22d3ee' : '#7dd3fc',
+        isCrit ? '#f43f5e' : hasArmoredOrShielded ? '#22d3ee' : '#7dd3fc',
         false,
         'bullet',
-        st.stripAllResists || st.shredFraction >= 0.8
+        true,
+        'collision'
       );
       this.spawnBurstParticles(
         enemy.x,
@@ -11545,18 +11902,16 @@ export class VanguardEngine {
   }
 
   private hideLeviathanBeams(t: TowerEntity) {
-    if (t.leviathanBeam1) {
-      t.leviathanBeam1.group.visible = false;
-      t.leviathanBeam1.tip.visible = false;
-    }
-    if (t.leviathanBeam2) {
-      t.leviathanBeam2.group.visible = false;
-      t.leviathanBeam2.tip.visible = false;
+    for (const b of [t.leviathanBeam1, t.leviathanBeam2, t.leviathanBeam3]) {
+      if (b) {
+        b.group.visible = false;
+        b.tip.visible = false;
+      }
     }
   }
 
   private disposeLeviathanBeams(t: TowerEntity) {
-    for (const b of [t.leviathanBeam1, t.leviathanBeam2]) {
+    for (const b of [t.leviathanBeam1, t.leviathanBeam2, t.leviathanBeam3]) {
       if (!b) continue;
       this.scene.remove(b.group);
       this.scene.remove(b.tip);
@@ -11566,6 +11921,7 @@ export class VanguardEngine {
     }
     t.leviathanBeam1 = undefined;
     t.leviathanBeam2 = undefined;
+    t.leviathanBeam3 = undefined;
   }
 
   private updateLeviathanTower(t: TowerEntity, rig: LeviathanRig, dt: number) {
@@ -11573,21 +11929,32 @@ export class VanguardEngine {
     const aura = this.getRadarAura(t.x, t.z, t.type);
     const effRange = st.range * aura.rangeMult;
     const effHidden = st.hiddenDetection || aura.hidden;
-    const mode = t.leviathanMode ?? 'water';
-    const isSplitM3 = this.isSandbox || getMasteryTier(this.profile, 'leviathan') >= 3;
-    const secondaryMode: 'water' | 'fire' | 'metal' =
-      t.leviathanSecondaryMode ?? (mode === 'fire' ? 'water' : 'fire');
-    const splitTargets = t.leviathanSplitTarget !== false;
+    const rawMode = t.leviathanMode ?? 'pressure_shards';
+    const mode: 'pressure_shards' | 'freezing_beam' | 'thermal_rupture' =
+      rawMode === 'thermal_rupture' && !st.thermalUnlocked
+        ? 'pressure_shards'
+        : rawMode === 'freezing_beam' && !st.freezingUnlocked
+        ? 'pressure_shards'
+        : rawMode;
 
-    const elColor = (el: 'water' | 'fire' | 'metal') =>
-      el === 'fire' ? 0xf97316 : el === 'metal' ? 0xe2e8f0 : 0x38bdf8;
-    const elCore = (el: 'water' | 'fire' | 'metal') =>
-      el === 'fire' ? 0xfef08a : el === 'metal' ? 0xffffff : 0xe0f2fe;
+    if ((t.tidalJudgementTimer ?? 0) > 0) {
+      t.tidalJudgementTimer = Math.max(0, (t.tidalJudgementTimer ?? 0) - dt);
+    }
+    if ((t.tidalJudgementCooldown ?? 0) > 0) {
+      t.tidalJudgementCooldown = Math.max(0, (t.tidalJudgementCooldown ?? 0) - dt);
+    }
+    const tidalActive = (t.tidalJudgementTimer ?? 0) > 0;
 
-    const beamColor = elColor(mode);
-    rig.glowMat.color.setHex(beamColor);
-    rig.glowMat.emissive.setHex(beamColor);
-    rig.rotaryBarrel.rotation.z += dt * (mode === 'metal' ? 14 : 7.5);
+    const modeColor = (m: 'pressure_shards' | 'freezing_beam' | 'thermal_rupture') =>
+      m === 'thermal_rupture' ? 0xf97316 : m === 'freezing_beam' ? 0x67e8f9 : 0x0ea5e9;
+    const modeCore = (m: 'pressure_shards' | 'freezing_beam' | 'thermal_rupture') =>
+      m === 'thermal_rupture' ? 0xfef08a : m === 'freezing_beam' ? 0xffffff : 0xbae6fd;
+
+    const glowHex = tidalActive ? 0x38bdf8 : modeColor(mode);
+    rig.glowMat.color.setHex(glowHex);
+    rig.glowMat.emissive.setHex(glowHex);
+    rig.glowMat.emissiveIntensity = tidalActive ? 3.8 : 2.3;
+    rig.rotaryBarrel.rotation.z += dt * (tidalActive ? 24 : mode === 'pressure_shards' ? 14 : 9.5);
     t.cooldown = Math.max(0, t.cooldown - dt);
 
     const target = this.findTarget(t.x, t.z, effRange, t.priority, effHidden, st.flyingDetection);
@@ -11601,130 +11968,133 @@ export class VanguardEngine {
     t.angleY = lerpAngle(t.angleY, desiredAngle, 1 - Math.exp(-12 * dt));
     rig.torsoPivot.rotation.y = t.angleY;
 
-    // Pick second target for Split Laser when active & set to split across 2 enemies
-    const secondTarget =
-      isSplitM3 && splitTargets
-        ? this.enemies
-            .filter(
-              (e) =>
-                e.id !== target.id &&
-                e.hp > 0 &&
-                (!e.hidden || effHidden) &&
-                (!e.flying || st.flyingDetection) &&
-                Math.hypot(e.x - t.x, e.z - t.z) <= effRange
-            )
-            .sort((a, b) => b.dist - a.dist)[0] ?? null
-        : null;
-
-    // Update continuous volumetric 3D laser beams every frame!
+    // Continuous pressurized hydro-lance beam shifting color by mode (wide tricolor vortex during Tidal Judgement!)
     rig.muzzlePoint.getWorldPosition(_vecA);
     if (!t.leviathanBeam1) t.leviathanBeam1 = this.createLeviathanBeamObj();
-    const pulse1 = 0.85 + Math.sin(this.simTime * 28 + t.id) * 0.2;
-    const pulse2 = 0.85 + Math.cos(this.simTime * 31 + t.id * 1.7) * 0.2;
-    const sideOffset = isSplitM3 && !secondTarget ? 0.2 : 0;
-    const rightX = Math.cos(t.angleY) * sideOffset;
-    const rightZ = -Math.sin(t.angleY) * sideOffset;
-
+    const pulse = 0.88 + Math.sin(this.simTime * 30 + t.id) * 0.22;
     rig.muzzleFlash.visible = true;
-    this.positionLeviathanBeam(
-      t.leviathanBeam1,
-      _vecA.x + rightX,
-      _vecA.y,
-      _vecA.z + rightZ,
-      target.x + rightX * 0.5,
-      target.y + 1.4,
-      target.z + rightZ * 0.5,
-      elColor(mode),
-      elCore(mode),
-      mode === 'metal' ? pulse1 * 0.78 : pulse1 * 1.08
-    );
 
-    if (isSplitM3) {
+    if (tidalActive) {
+      const spin = this.simTime * 11 + t.id;
+      const spread = 0.26;
+      this.positionLeviathanBeam(
+        t.leviathanBeam1,
+        _vecA.x + Math.cos(spin) * spread,
+        _vecA.y + Math.sin(spin) * spread,
+        _vecA.z,
+        target.x,
+        target.y + 1.4,
+        target.z,
+        0x0ea5e9,
+        0xe0f2fe,
+        pulse * 1.45
+      );
       if (!t.leviathanBeam2) t.leviathanBeam2 = this.createLeviathanBeamObj();
-      const b2Tgt = secondTarget ?? target;
-      const b2OffX = secondTarget ? 0 : -rightX;
-      const b2OffZ = secondTarget ? 0 : -rightZ;
       this.positionLeviathanBeam(
         t.leviathanBeam2,
-        _vecA.x + b2OffX,
-        _vecA.y,
-        _vecA.z + b2OffZ,
-        b2Tgt.x + b2OffX * 0.5,
-        b2Tgt.y + 1.4,
-        b2Tgt.z + b2OffZ * 0.5,
-        elColor(secondaryMode),
-        elCore(secondaryMode),
-        secondaryMode === 'metal' ? pulse2 * 0.78 : pulse2 * 1.08
+        _vecA.x + Math.cos(spin + 2.094) * spread,
+        _vecA.y + Math.sin(spin + 2.094) * spread,
+        _vecA.z,
+        target.x,
+        target.y + 1.4,
+        target.z,
+        0x67e8f9,
+        0xffffff,
+        pulse * 1.25
       );
-    } else if (t.leviathanBeam2) {
-      t.leviathanBeam2.group.visible = false;
-      t.leviathanBeam2.tip.visible = false;
+      if (!t.leviathanBeam3) t.leviathanBeam3 = this.createLeviathanBeamObj();
+      this.positionLeviathanBeam(
+        t.leviathanBeam3,
+        _vecA.x + Math.cos(spin + 4.188) * spread,
+        _vecA.y + Math.sin(spin + 4.188) * spread,
+        _vecA.z,
+        target.x,
+        target.y + 1.4,
+        target.z,
+        0xf97316,
+        0xfef08a,
+        pulse * 1.32
+      );
+    } else {
+      this.positionLeviathanBeam(
+        t.leviathanBeam1,
+        _vecA.x,
+        _vecA.y,
+        _vecA.z,
+        target.x,
+        target.y + 1.4,
+        target.z,
+        modeColor(mode),
+        modeCore(mode),
+        mode === 'thermal_rupture' ? pulse * 1.15 : mode === 'freezing_beam' ? pulse * 1.05 : pulse * 0.96
+      );
+      if (t.leviathanBeam2) {
+        t.leviathanBeam2.group.visible = false;
+        t.leviathanBeam2.tip.visible = false;
+      }
+      if (t.leviathanBeam3) {
+        t.leviathanBeam3.group.visible = false;
+        t.leviathanBeam3.tip.visible = false;
+      }
     }
 
     if (t.cooldown > 0) return;
+    t.cooldown = st.cooldown;
 
-    const effFireRate = mode === 'metal' ? st.fireRate * st.metalFireRateMult : st.fireRate;
-    t.cooldown = 1 / Math.max(0.25, effFireRate);
-    this.audio.playGunshot(true);
+    const est = ENEMY_STATS[target.type];
+    const isThermalFoe = isFireOrThermalEnemy(target.type, est, target.burnTimer);
+    const useShards = tidalActive || (st.shardsUnlocked && mode === 'pressure_shards');
+    const useFreeze = tidalActive || (st.freezingUnlocked && mode === 'freezing_beam');
+    const useThermal = tidalActive || (st.thermalUnlocked && mode === 'thermal_rupture');
 
-    const applyElement = (el: 'water' | 'fire' | 'metal', tgt: EnemyEntity) => {
-      if (el === 'water') {
-        const hitTargets = [tgt];
-        if (st.waterSplashRadius > 0) {
-          for (const e of this.enemies) {
-            if (e.id === tgt.id || e.hp <= 0) continue;
-            if (Math.hypot(e.x - tgt.x, e.z - tgt.z) <= st.waterSplashRadius) {
-              hitTargets.push(e);
-            }
-          }
+    let dmg = useShards ? st.shardsDamage : st.damage;
+    // Water damage type: +25% bonus dmg & extra 20% cooling slow vs burning/thermal Fire enemies
+    if (isThermalFoe) {
+      dmg = Math.round(dmg * st.fireBonusMult);
+    }
+
+    if (useFreeze) {
+      const slowPct = Math.min(0.75, st.freezeSlowFraction + (isThermalFoe ? st.fireExtraSlow : 0));
+      target.slowTimer = Math.max(target.slowTimer, 2.2);
+      target.slowMult = Math.min(target.slowMult, 1 - slowPct);
+      if (!est.isBoss) {
+        target.freezeProgress = (target.freezeProgress ?? 0) + 1 / st.freezeStacksToSolid;
+        if (target.freezeProgress >= 1.0) {
+          target.freezeProgress = 0;
+          target.freezeTimer = Math.max(target.freezeTimer ?? 0, st.freezeDuration);
+          this.addFloatingText(target.x, target.y + 3.8, target.z, 'FROZEN!', '#67e8f9', 0.95);
         }
-        for (const e of hitTargets) {
-          const isFireEnemy = e.burnTimer > 0 || !!ENEMY_STATS[e.type].lightFireResist;
-          const wasFrozen = (e.freezeTimer ?? 0) > 0;
-          let dmg = st.damage;
-          if (isFireEnemy) dmg *= st.fireEnemyMult;
-          if (wasFrozen) dmg *= st.frozenBonusMult;
-          e.slowTimer = Math.max(e.slowTimer, 2.5);
-          e.slowMult = Math.min(e.slowMult, 1 - st.waterSlowFraction);
-          const est = ENEMY_STATS[e.type];
-          if (!est.isBoss) {
-            e.freezeProgress = (e.freezeProgress ?? 0) + st.freezeGainPerHit;
-            if (e.freezeProgress >= 1.0) {
-              e.freezeProgress = 0;
-              e.freezeTimer = Math.max(e.freezeTimer ?? 0, st.freezeDuration);
-              this.addFloatingText(e.x, e.y + 3.8, e.z, 'FROZEN!', '#67e8f9', 0.95);
-            }
-          }
-          this.damageEnemy(e, Math.round(dmg), t.id, '#38bdf8', false, 'bullet', false);
-        }
-        this.spawnBurstParticles(tgt.x, tgt.y + 1.3, tgt.z, 0x7dd3fc, 4, 3.4);
-      } else if (el === 'fire') {
-        const hitTargets = [tgt];
-        for (const e of this.enemies) {
-          if (e.id === tgt.id || e.hp <= 0) continue;
-          if (Math.hypot(e.x - tgt.x, e.z - tgt.z) <= st.fireSplashRadius) {
-            hitTargets.push(e);
-          }
-        }
-        for (const e of hitTargets) {
-          e.burnTimer = Math.max(e.burnTimer, st.fireBurnDuration);
-          e.burnDps = Math.max(e.burnDps, st.fireBurnDps);
-          e.shredTimer = Math.max(e.shredTimer ?? 0, 5.5);
-          e.shredAmount = Math.max(e.shredAmount ?? 0, st.fireShredFraction);
-          if (st.fireStripAll) e.shredAllResists = true;
-          this.damageEnemy(e, Math.round(st.damage * 1.1), t.id, '#fb923c', false, 'burn', st.fireStripAll);
-        }
-        this.spawnBurstParticles(tgt.x, tgt.y + 1.3, tgt.z, 0xf97316, 5, 3.8);
-      } else {
-        const metalDmg = Math.round(st.damage * st.metalDamageMult);
-        this.damageEnemy(tgt, metalDmg, t.id, '#f8fafc', false, 'bullet', st.metalArmorPierce);
-        this.spawnBurstParticles(tgt.x, tgt.y + 1.3, tgt.z, 0xe2e8f0, 4, 4.2);
       }
-    };
+    } else if (isThermalFoe) {
+      target.slowTimer = Math.max(target.slowTimer, 1.8);
+      target.slowMult = Math.min(target.slowMult, 1 - st.fireExtraSlow);
+    }
 
-    applyElement(mode, target);
-    if (isSplitM3) {
-      applyElement(secondaryMode, secondTarget ?? target);
+    if (useThermal) {
+      target.shredTimer = Math.max(target.shredTimer ?? 0, 4.0);
+      target.shredAmount = Math.max(target.shredAmount ?? 0, st.thermalDefShred);
+      target.burnTimer = Math.max(target.burnTimer, 2.2);
+      target.burnDps = Math.max(target.burnDps, Math.round(st.damage * 0.45));
+    }
+
+    const hitColor = tidalActive
+      ? '#38bdf8'
+      : mode === 'thermal_rupture'
+      ? '#fb923c'
+      : mode === 'freezing_beam'
+      ? '#67e8f9'
+      : '#38bdf8';
+
+    this.damageEnemy(target, Math.round(dmg), t.id, hitColor, false, 'bullet', false, 'water');
+    if (Math.random() < 0.65 || tidalActive) {
+      this.spawnBurstParticles(
+        target.x,
+        target.y + 1.3,
+        target.z,
+        tidalActive ? 0x67e8f9 : modeColor(mode),
+        tidalActive ? 6 : 3,
+        tidalActive ? 4.4 : 3.2
+      );
     }
   }
 
@@ -11794,11 +12164,7 @@ export class VanguardEngine {
   }
 
   private updateVoidMinerTower(t: TowerEntity, rig: VoidMinerRig, dt: number) {
-    // Concealed underground until Wave 11
-    if (this.wave < 11) {
-      rig.rootPivot.visible = false;
-      return;
-    }
+    // Active immediately from Wave 1 (old Wave 11 restriction removed)
     rig.rootPivot.visible = true;
     const st = getVoidMinerStats(t.topTier, 0);
     const aura = this.getRadarAura(t.x, t.z, t.type);
@@ -11807,7 +12173,7 @@ export class VanguardEngine {
 
     // Subtle idle spin, blazing fast spin while drilling an enemy!
     const target = this.findTarget(t.x, t.z, effRange, t.priority, effHidden, st.flyingDetection);
-    rig.drillCone.rotation.z += dt * (target ? 28.0 : 4.2);
+    rig.drillCone.rotation.z += dt * (target ? 30.0 : 4.5);
     t.cooldown = Math.max(0, t.cooldown - dt);
 
     if (!target) {
@@ -11821,11 +12187,11 @@ export class VanguardEngine {
     rig.upperBody.rotation.y = t.angleY;
 
     if (t.cooldown > 0) return;
-    t.cooldown = 1 / st.fireRate;
+    t.cooldown = st.cooldown;
     t.voidEssence = (t.voidEssence ?? 0) + st.essencePerHit;
 
-    // Melee void drill hit — bypasses light armor & extracts Void Essence
-    this.damageEnemy(target, st.damage, t.id, '#e879f9', false, 'bullet', true);
+    // Rapid melee void drill hit — Ignore Max Damage enforced inside damageEnemy
+    this.damageEnemy(target, st.damage, t.id, '#e879f9', false, 'bullet', true, 'collision');
     if (Math.random() < 0.45) {
       this.spawnBurstParticles(target.x, target.y + 1.0, target.z, 0xd946ef, 3, 3.2);
     }
@@ -12405,7 +12771,14 @@ export class VanguardEngine {
       t.recoil = modId === 'default' ? 1.0 : 0.55;
       t.flashTimer = modId === 'default' ? 0.1 : 0.06;
       rig.muzzlePoint.getWorldPosition(_vecA);
-      const beamHex = modId === 'disruptor' ? 0x818cf8 : 0x38bdf8;
+      const beamHex =
+        modId === 'disruptor'
+          ? 0x818cf8
+          : row.damageType === 'heavy_railshot'
+          ? 0xfbbf24
+          : 0x22d3ee;
+      const beamWidth =
+        row.damageType === 'heavy_railshot' ? 0.62 : modId === 'default' ? 0.34 : 0.16;
       this.audio.playCobaltRailgun();
       this.spawnBeam(
         _vecA.x,
@@ -12415,9 +12788,29 @@ export class VanguardEngine {
         target.y + (target.flying ? 0 : 1.15),
         target.z,
         beamHex,
-        modId === 'default' ? 0.34 : 0.16
+        beamWidth
       );
-      this.spawnBurstParticles(target.x, target.y + 1.15, target.z, beamHex, modId === 'default' ? 14 : 6, 5.2);
+      if (row.damageType === 'heavy_railshot') {
+        this.spawnBeam(
+          _vecA.x,
+          _vecA.y,
+          _vecA.z,
+          target.x,
+          target.y + (target.flying ? 0 : 1.15),
+          target.z,
+          0x38bdf8,
+          0.26
+        );
+        this.camShake = Math.max(this.camShake, 0.28);
+      }
+      this.spawnBurstParticles(
+        target.x,
+        target.y + 1.15,
+        target.z,
+        beamHex,
+        row.damageType === 'heavy_railshot' ? 20 : modId === 'default' ? 14 : 6,
+        row.damageType === 'heavy_railshot' ? 7.2 : 5.2
+      );
 
       // Disruptor Mod: stuns Armored/Robotic enemies & strips shield resistance
       if (modId === 'disruptor') {
@@ -12430,9 +12823,26 @@ export class VanguardEngine {
         target.shredAmount = Math.max(target.shredAmount ?? 0, t.topTier >= 3 ? 0.6 : t.topTier >= 2 ? 0.45 : t.topTier >= 1 ? 0.3 : 0.2);
       }
 
-      this.damageEnemy(target, row.damage, t.id, modId === 'disruptor' ? '#a5b4fc' : '#38bdf8', false, 'rail', true, 'laser');
+      const dmgColor =
+        modId === 'disruptor'
+          ? '#a5b4fc'
+          : row.damageType === 'heavy_railshot'
+          ? '#fbbf24'
+          : '#22d3ee';
+      const isHeavyRail = row.damageType === 'heavy_railshot';
+      // Default Starbreaker is strictly single-target (pierce: 1, 0 splash). Compact/Disruptor preserve pierce if > 1.
+      this.damageEnemy(
+        target,
+        row.damage,
+        t.id,
+        dmgColor,
+        false,
+        'rail',
+        isHeavyRail,
+        row.damageType
+      );
 
-      if (row.pierce > 1) {
+      if (modId !== 'default' && row.pierce > 1) {
         let hit = 1;
         for (const e of this.enemies) {
           if (hit >= row.pierce || e.hp <= 0 || e.id === target.id) continue;
@@ -17349,6 +17759,44 @@ export class VanguardEngine {
     this.emitSnapshot(true);
   }
 
+  public setAviationNationPick(towerId: number, slot: 2 | 3, nation: AirNation) {
+    const t = this.towers.find((x) => x.id === towerId && isAviationTowerType(x.type) && x.aviation);
+    if (!t || !t.aviation) return;
+    if (slot === 2 && t.topTier !== 0) return;
+    if (slot === 3 && t.topTier !== 5) return;
+    const list = this.getUpgradeList(t.type, 'top');
+    const info = list[t.topTier];
+    if (!info) return;
+    const effCost = Math.round(info.cost * this.getTowerCostMult());
+    if (this.cash < effCost) return;
+    if (slot === 2) t.aviation.slot2Nation = nation;
+    else t.aviation.slot3Nation = nation;
+    this.cash -= effCost;
+    t.totalInvested += effCost;
+    this.matchInvestedByType[t.type] = (this.matchInvestedByType[t.type] ?? 0) + effCost;
+    t.topTier += 1;
+    this.finalizeTowerUpgrade(t, 1, 'top', effCost, t.topTier - 1, t.bottomTier);
+    this.audio.playUpgrade();
+    this.emitSnapshot(true);
+  }
+
+  public startPatrolTargeting(towerId: number) {
+    const t = this.towers.find((x) => x.id === towerId && isAviationTowerType(x.type) && x.aviation);
+    if (!t) return;
+    this.patrolTargetingTowerId = this.patrolTargetingTowerId === towerId ? null : towerId;
+    if (this.patrolTargetingTowerId !== null) {
+      this.droneTaskingTowerId = null;
+      this.jtacTaskingTowerId = null;
+      this.setSelectedBuild(null);
+      this.audio.playRadioSquelch();
+    }
+    this.emitSnapshot(true);
+  }
+
+  public playRadioChirp() {
+    this.audio.playRadioChirp();
+  }
+
   public setDroneTabletMode(towerId: number, mode: 'recon' | 'fpv' | 'reaper') {
     const tw = this.towers.find((x) => x.id === towerId && x.type === 'drone_operator');
     if (!tw) return;
@@ -18032,7 +18480,18 @@ export class VanguardEngine {
                 Math.hypot(e.x - u.x, e.z - u.z) <= 13
               );
             });
-            const baseChance = this.difficulty === 'expert' ? (nearEliteMerc ? 0.22 : 0.16) : nearEliteMerc ? 0.16 : 0.12;
+            const baseChance =
+              this.difficulty === 'nightmare'
+                ? nearEliteMerc
+                  ? 0.28
+                  : 0.2
+                : this.difficulty === 'expert'
+                ? nearEliteMerc
+                  ? 0.22
+                  : 0.16
+                : nearEliteMerc
+                ? 0.16
+                : 0.12;
             const chance = baseChance * (1 - moraleAura.moraleReduction);
             if (Math.random() < chance) {
               this.betrayUnit(u);
@@ -18756,7 +19215,10 @@ export class VanguardEngine {
       const speedMult = e.stunTimer > 0 || (e.freezeTimer ?? 0) > 0 ? 0 : e.slowMult;
       e.dist += e.speed * speedMult * dt;
       if (e.dist >= laneLen) {
-        this.baseHp = Math.max(0, this.baseHp - e.baseDamage);
+        const absorb = Math.min(this.baseOverheal, e.baseDamage);
+        this.baseOverheal -= absorb;
+        const hpDmg = e.baseDamage - absorb;
+        this.baseHp = Math.max(0, this.baseHp - hpDmg);
         if (!this.lowHpCommsPlayed && this.baseHp > 0 && this.baseHp / this.maxBaseHp < 0.35) {
           this.lowHpCommsPlayed = true;
           this.emitComms('low_hp', STRIKE_CALLOUTS.low_hp, 'critical');
@@ -18871,7 +19333,9 @@ export class VanguardEngine {
           e.shootRecoil = 1.0;
           const resist = Math.min(0.75, this.baseDefenseLevel * 0.25);
           const actualDmg = Math.max(1, Math.round(st.baseShootDamage * (1 - resist)));
-          this.baseHp = Math.max(0, this.baseHp - actualDmg);
+          const absorb = Math.min(this.baseOverheal, actualDmg);
+          this.baseOverheal -= absorb;
+          this.baseHp = Math.max(0, this.baseHp - (actualDmg - absorb));
           if (!this.lowHpCommsPlayed && this.baseHp > 0 && this.baseHp / this.maxBaseHp < 0.35) {
             this.lowHpCommsPlayed = true;
             this.emitComms('low_hp', STRIKE_CALLOUTS.low_hp, 'critical');
@@ -18890,7 +19354,10 @@ export class VanguardEngine {
       }
 
       // Enemies shooting back at spawned units AND (in Elite/Expert/Aggressive mode) placed towers
-      const isExpertAggro = this.difficulty === 'expert' || !!this.getEffectiveModifiers()?.aggressiveTowers;
+      const isExpertAggro =
+        this.difficulty === 'expert' ||
+        this.difficulty === 'nightmare' ||
+        !!this.getEffectiveModifiers()?.aggressiveTowers;
       const canShootTowersNow = this.isTowerDeathEnabled() && (!!st.canShootTowers || isExpertAggro);
       if (st.canShootUnits || canShootTowersNow) {
         e.shootCooldown -= dt;
@@ -18920,8 +19387,8 @@ export class VanguardEngine {
               ) {
                 continue;
               }
-              // Max-level Headhunter (Executioner Prime) has Kill Immunity!
-              if (tw.type === 'headhunter' && getHeadhunterStats(tw.topTier, 0).killImmune) {
+              // Kill Immunity towers survive enemy execution/instant-kill targeting
+              if (this.isTowerKillImmune(tw)) {
                 continue;
               }
               const d = Math.hypot(tw.x - e.x, tw.z - e.z);
@@ -19265,11 +19732,13 @@ export class VanguardEngine {
     this.particlePool.clear();
     for (const t of this.towers) {
       this.disposeLeviathanBeams(t);
+      disposeAviationRuntime(t.aviation, this.scene);
       this.scene.remove(t.group);
       disposeObject3D(t.group);
     }
     this.towers = [];
     this.towerHitProxies = [];
+    this.patrolTargetingTowerId = null;
 
     for (const s of this.sentries) {
       this.scene.remove(s.rig.rootPivot);
@@ -20942,6 +21411,9 @@ export class VanguardEngine {
         branchLabel: modDef.name,
         activeModId: modId,
         modLabel: modDef.shortLabel,
+        damageType: row.damageType,
+        killImmune: !!row.killImmune,
+        ignoreMaxDamage: !!row.ignoreMaxDamage,
         topLocked,
         bottomLocked,
         nextTop,
@@ -21240,6 +21712,7 @@ export class VanguardEngine {
         killImmune: st.killImmune,
         headhunterCritCount: t.headhunterCritCount ?? 0,
         headhunterSlowPercent: Math.round(st.slowFraction * 100),
+        headhunterSlowAura: st.slowAuraAffectsBoss,
         kills: t.kills,
         damageDealt: t.damageDealt,
         branchLabel: st.branchLabel,
@@ -21259,14 +21732,18 @@ export class VanguardEngine {
     if (t.type === 'leviathan') {
       const st = getLeviathanStats(t.topTier, t.bottomTier);
       const aura = this.getRadarAura(t.x, t.z, t.type);
-      const mode = t.leviathanMode ?? 'water';
+      const rawMode = t.leviathanMode ?? 'pressure_shards';
+      const mode: 'pressure_shards' | 'freezing_beam' | 'thermal_rupture' =
+        rawMode === 'thermal_rupture' && !st.thermalUnlocked
+          ? 'pressure_shards'
+          : rawMode === 'freezing_beam' && !st.freezingUnlocked
+          ? 'pressure_shards'
+          : rawMode;
+      const tidalActive = (t.tidalJudgementTimer ?? 0) > 0;
       const dispDmg =
-        mode === 'metal'
-          ? Math.round(st.damage * st.metalDamageMult)
-          : mode === 'fire'
-          ? Math.round(st.damage * 1.1)
+        tidalActive || (st.shardsUnlocked && mode === 'pressure_shards')
+          ? st.shardsDamage
           : st.damage;
-      const dispRate = mode === 'metal' ? st.fireRate * st.metalFireRateMult : st.fireRate;
       return {
         ...apexFields,
         id: t.id,
@@ -21278,7 +21755,8 @@ export class VanguardEngine {
         sellValue: Math.floor(t.totalInvested * 0.5),
         range: st.range * aura.rangeMult,
         damage: dispDmg,
-        fireRate: dispRate,
+        fireRate: st.fireRate,
+        damageType: 'water',
         priority: t.priority,
         hiddenDetection: st.hiddenDetection || aura.hidden,
         flyingDetection: st.flyingDetection,
@@ -21297,9 +21775,16 @@ export class VanguardEngine {
         aliveSpecial: 0,
         submerged: this.isTowerSubmerged(t),
         leviathanMode: mode,
-        leviathanSecondaryMode: t.leviathanSecondaryMode ?? (mode === 'fire' ? 'water' : 'fire'),
+        leviathanSecondaryMode: t.leviathanSecondaryMode ?? 'freezing_beam',
         leviathanSplitTarget: t.leviathanSplitTarget !== false,
-        leviathanFreezePct: Math.round(st.waterSlowFraction * 100),
+        leviathanFreezePct: Math.round(st.freezeSlowFraction * 100),
+        leviathanShardsUnlocked: st.shardsUnlocked,
+        leviathanThermalUnlocked: st.thermalUnlocked,
+        tidalJudgementUnlocked: st.tidalJudgementUnlocked,
+        tidalJudgementActive: tidalActive,
+        tidalJudgementTimer: Math.max(0, t.tidalJudgementTimer ?? 0),
+        tidalJudgementCooldown: Math.max(0, t.tidalJudgementCooldown ?? 0),
+        tidalJudgementReady: st.tidalJudgementUnlocked && !tidalActive && (t.tidalJudgementCooldown ?? 0) <= 0,
         kills: t.kills,
         damageDealt: t.damageDealt,
         branchLabel: st.branchLabel,
@@ -21463,10 +21948,15 @@ export class VanguardEngine {
         aliveSpecial: 0,
         submerged: this.isTowerSubmerged(t),
         voidEssence: ess,
-        voidRoundHeal: Math.round(st.healPerRound + ess * st.healPerEssence),
-        voidRoundCash: Math.round((st.cashPerRound + ess * st.cashPerEssence) * getMasteryIncomeMult(this.profile, 'void_miner')),
+        voidRoundHeal: st.healPerRound,
+        voidRoundCash: Math.round(st.cashPerRound * getMasteryIncomeMult(this.profile, 'void_miner')),
+        voidOverhealPerWave: st.healPerRound,
         voidBaseHpAdded: t.voidBaseHpAdded ?? 0,
-        voidMinerDormant: this.wave < 11,
+        voidMinerDormant: false,
+        ignoreMaxDamage: st.ignoreMaxDamage,
+        killImmune: st.killImmune,
+        damageType: 'collision',
+        isMelee: true,
         kills: t.kills,
         damageDealt: t.damageDealt,
         branchLabel: st.branchLabel,
@@ -21575,6 +22065,47 @@ export class VanguardEngine {
         nextTop,
         nextBottom,
         spawnerSlots: this.buildSpawnerSlots(t),
+        ...apexFields,
+      };
+    }
+
+    if (isAviationTowerType(t.type) && t.aviation) {
+      const av = toAviationSnapshot(t.aviation, t.topTier);
+      return {
+        id: t.id,
+        type: t.type,
+        name: cfg.name,
+        topTier: t.topTier,
+        bottomTier: t.bottomTier,
+        totalInvested: t.totalInvested,
+        sellValue: Math.floor(t.totalInvested * 0.5),
+        range: av.patrolRadius,
+        damage: 0,
+        fireRate: av.slots.filter((s) => s.active).length,
+        priority: t.priority,
+        hiddenDetection: av.slots.some((s) => s.active && s.hidden),
+        flyingDetection: av.slots.some((s) => s.active && s.fighter),
+        ammo: 0,
+        maxAmmo: 0,
+        reloading: false,
+        reloadProgress: 1,
+        spawnTimer: 0,
+        spawnInterval: 0,
+        railTimer: 0,
+        shieldTimer: 0,
+        aliveSquad: av.slots.filter((s) => s.phase === 'patrol' || s.phase === 'takeoff').length,
+        maxSquad: av.slots.filter((s) => s.active).length,
+        aliveRail: 0,
+        maxRail: 0,
+        aliveSpecial: 0,
+        kills: t.kills,
+        damageDealt: t.damageDealt,
+        branchLabel: `L${t.topTier} · ${av.slots.filter((s) => s.active).map((s) => s.short).join(' / ')}`,
+        topLocked: topLocked || av.awaitingNationSlot !== null,
+        bottomLocked: true,
+        nextTop,
+        nextBottom: null,
+        aviation: av,
         ...apexFields,
       };
     }
@@ -21910,7 +22441,7 @@ export class VanguardEngine {
         : this.activeChallenge
         ? [...this.activeChallenge.allowedTowers]
         : this.isSandbox
-        ? ['ranger', 'gunboat', 'hideout', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'vanguard_assault_squad', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'sonic_soldier', 'first_responders', 'marksman', 'droid_station', 'supply_line']
+        ? ['ranger', 'gunboat', 'hideout', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'vanguard_assault_squad', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'sonic_soldier', 'first_responders', 'marksman', 'droid_station', 'supply_line', 'helicopter_base', 'gunship_runway', 'jet_air_base']
         : [...this.profile.unlockedTowers],
       wave: this.wave,
       maxWaves: waves.length,
@@ -21926,6 +22457,7 @@ export class VanguardEngine {
       cash: this.cash,
       baseHp: this.baseHp,
       maxBaseHp: this.maxBaseHp,
+      baseOverheal: this.baseOverheal,
       speed: this.speed,
       paused: this.paused,
       muted: this.audio.muted,
@@ -21970,6 +22502,9 @@ export class VanguardEngine {
         vanguard_mech: this.towers.filter((t) => t.type === 'vanguard_mech').length,
         droid_station: this.towers.filter((t) => t.type === 'droid_station').length,
         supply_line: this.towers.filter((t) => t.type === 'supply_line').length,
+        helicopter_base: this.towers.filter((t) => t.type === 'helicopter_base').length,
+        gunship_runway: this.towers.filter((t) => t.type === 'gunship_runway').length,
+        jet_air_base: this.towers.filter((t) => t.type === 'jet_air_base').length,
       },
       selectedBuild: this.selectedBuild,
       selectedTower: sel ? (() => {
@@ -22024,6 +22559,8 @@ export class VanguardEngine {
         z: Math.round(this.dronePos.z * 10) / 10,
         yawDeg: Math.round((((this.camYaw * 180) / Math.PI) % 360 + 360) % 360),
       },
+      patrolTargetingTowerId: this.patrolTargetingTowerId,
+      runwayWarning: this.runwayWarning,
     });
   }
 

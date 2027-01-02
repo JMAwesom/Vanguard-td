@@ -8056,132 +8056,214 @@ export interface LeviathanRig extends R6Rig {
 export function createLeviathanModel(topTier = 0, bottomTier = 0): LeviathanRig {
   const tier = Math.max(topTier, bottomTier);
   const rootPivot = new THREE.Group();
-  rootPivot.scale.setScalar(tier >= 5 ? 1.18 : tier >= 3 ? 1.1 : 1.04);
+  rootPivot.scale.setScalar(tier >= 4 ? 1.18 : tier >= 2 ? 1.1 : 1.02);
 
-  const torsoPivot = new THREE.Group();
-  torsoPivot.position.y = 2.08;
-  rootPivot.add(torsoPivot);
-
-  const headPivot = new THREE.Group();
-  headPivot.position.y = 0.62;
-  torsoPivot.add(headPivot);
-
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x171c22, roughness: 0.38, metalness: 0.72 });
-  const plateMetal = new THREE.MeshStandardMaterial({ color: 0x38414c, roughness: 0.34, metalness: 0.68 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc2b88f, roughness: 0.62, metalness: 0.06 });
+  // Heavy navy-slate PBR materials (varied roughness/metalness)
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x162130, roughness: 0.46, metalness: 0.68 });
+  const armorMat = new THREE.MeshStandardMaterial({ color: 0x2a3f57, roughness: 0.36, metalness: 0.62 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x4b637c, roughness: 0.32, metalness: 0.72 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.24, metalness: 0.86 });
+  const padMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.82, metalness: 0.18 });
+  const valveMat = new THREE.MeshStandardMaterial({ color: 0xc29248, roughness: 0.35, metalness: 0.78 });
   const glowMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
     emissive: 0x0ea5e9,
-    emissiveIntensity: 2.2,
-    roughness: 0.18,
-    metalness: 0.35,
+    emissiveIntensity: tier >= 4 ? 2.8 : 2.1,
+    roughness: 0.14,
+    metalness: 0.28,
   });
 
-  // Heavy exo-suit legs with shin armor & glowing core slits
-  const makeLeg = (xOff: number) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(xOff, 1.4, 0);
-    const leg = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.4, 0.58), darkMetal));
-    leg.position.y = -0.7;
-    pivot.add(leg);
-    const armor = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.88, 0.64), plateMetal));
-    armor.position.set(0, -0.94, 0.02);
-    pivot.add(armor);
-    const kneeGlow = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.1), glowMat);
-    kneeGlow.position.set(0, -0.68, 0.34);
-    pivot.add(kneeGlow);
-    return pivot;
+  // Grounded octagonal hydro-siege chassis base (Y = 0)
+  const plinth = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.24, 0.36, 8), padMat));
+  plinth.position.y = 0.18;
+  rootPivot.add(plinth);
+  const lowerHull = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.96, 1.08, 0.56, 8), hullMat));
+  lowerHull.position.y = 0.62;
+  rootPivot.add(lowerHull);
+  const turretRing = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.9, 0.18, 12), trimMat));
+  turretRing.position.y = 0.98;
+  rootPivot.add(turretRing);
+
+  // Four splayed hydraulic stabilizers grounded flush at Y = 0
+  const makeStabilizer = (ang: number) => {
+    const g = new THREE.Group();
+    g.rotation.y = ang;
+    const arm = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.92), armorMat));
+    arm.position.set(0, 0.5, 0.96);
+    arm.rotation.x = 0.48;
+    g.add(arm);
+    const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.72, 6), steelMat);
+    piston.position.set(0, 0.36, 1.08);
+    piston.rotation.x = 0.24;
+    g.add(piston);
+    const footPad = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.58), padMat));
+    footPad.position.set(0, 0.08, 1.38);
+    g.add(footPad);
+    const clampGlow = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.08), glowMat);
+    clampGlow.position.set(0, 0.19, 1.48);
+    g.add(clampGlow);
+    return g;
   };
-  const leftLegPivot = makeLeg(-0.32);
-  const rightLegPivot = makeLeg(0.32);
+  for (let i = 0; i < 4; i++) {
+    rootPivot.add(makeStabilizer(Math.PI * 0.25 + i * (Math.PI * 0.5)));
+  }
+
+  // Dummy leg pivots kept for LeviathanRig compatibility
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.4, 0.5, 0);
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.4, 0.5, 0);
   rootPivot.add(leftLegPivot, rightLegPivot);
 
-  // Bulky exo-suit chest harness with glowing twin energy vents
-  const torso = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.32, 0.72), darkMetal));
-  torsoPivot.add(torso);
-  const chestArmor = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.94, 0.82), plateMetal));
-  chestArmor.position.set(0, 0.12, 0.04);
-  torsoPivot.add(chestArmor);
-  const coreRing = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.14, 8), glowMat);
-  coreRing.rotation.x = Math.PI / 2;
-  coreRing.position.set(0, 0.18, 0.44);
-  torsoPivot.add(coreRing);
-  for (const sx of [-0.36, 0.36]) {
-    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.1), glowMat);
-    vent.position.set(sx, 0.34, 0.44);
-    torsoPivot.add(vent);
+  // Rotating heavy hydro-siege turret carapace
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.y = 1.12;
+  rootPivot.add(torsoPivot);
+
+  const chassis = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.88, 1.56), hullMat));
+  chassis.position.set(0, 0.44, -0.06);
+  torsoPivot.add(chassis);
+  const frontGlacis = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.72, 0.46), armorMat));
+  frontGlacis.position.set(0, 0.46, 0.7);
+  frontGlacis.rotation.x = 0.28;
+  torsoPivot.add(frontGlacis);
+  const topDeck = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.2, 1.24), trimMat));
+  topDeck.position.set(0, 0.96, -0.1);
+  torsoPivot.add(topDeck);
+
+  // Dorsal pressurized twin water tanks + retention bands + feed pipes
+  for (const sx of [-0.46, 0.46]) {
+    const tank = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.38, 10), armorMat));
+    tank.rotation.x = Math.PI / 2;
+    tank.position.set(sx, 1.18, -0.46);
+    torsoPivot.add(tank);
+
+    const tankGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.82, 8), glowMat);
+    tankGlass.rotation.x = Math.PI / 2;
+    tankGlass.position.set(sx, 1.18, -0.46);
+    torsoPivot.add(tankGlass);
+
+    for (const rz of [-0.88, -0.46, -0.04]) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.295, 0.045, 6, 10), steelMat);
+      band.position.set(sx, 1.18, rz);
+      torsoPivot.add(band);
+    }
+    const rearCap = addShadow(new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), hullMat));
+    rearCap.scale.set(1, 1, 0.55);
+    rearCap.position.set(sx, 1.18, -1.14);
+    torsoPivot.add(rearCap);
+
+    const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.14, 6), valveMat);
+    valve.position.set(sx, 1.48, -0.46);
+    torsoPivot.add(valve);
+
+    const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.72, 6), steelMat);
+    conduit.rotation.x = Math.PI / 2;
+    conduit.position.set(sx, 0.94, 0.22);
+    torsoPivot.add(conduit);
   }
-  const powerPack = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.05, 0.48), darkMetal));
-  powerPack.position.set(0, 0.12, -0.54);
-  torsoPivot.add(powerPack);
 
-  // Tan bald head with high tactical collar
-  const head = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.64, 0.64), skinMat));
-  head.position.y = 0.32;
-  headPivot.add(head);
-  const collar = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.18, 0.82), darkMetal));
-  collar.position.set(0, 0.05, 0);
-  headPivot.add(collar);
+  // LV 3+ Dorsal reserve hydro-pressure drum
+  if (tier >= 2) {
+    const reserve = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.18, 10), steelMat));
+    reserve.rotation.z = Math.PI / 2;
+    reserve.position.set(0, 1.54, -0.58);
+    torsoPivot.add(reserve);
+    const rGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.52, 8), glowMat);
+    rGlow.rotation.z = Math.PI / 2;
+    rGlow.position.set(0, 1.54, -0.58);
+    torsoPivot.add(rGlow);
+  }
 
-  // Heavy armored arms
-  const makeArm = (xOff: number) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(xOff, 0.36, 0);
-    const arm = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.02, 0.56), darkMetal));
-    arm.position.y = -0.34;
-    pivot.add(arm);
-    const shield = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.62, 0.66), plateMetal));
-    shield.position.set(0, -0.52, 0.06);
-    pivot.add(shield);
-    const forearmGlow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.12), glowMat);
-    forearmGlow.position.set(xOff < 0 ? -0.32 : 0.32, -0.44, 0.18);
-    pivot.add(forearmGlow);
-    return pivot;
-  };
-  const leftArmPivot = makeArm(-0.88);
-  const rightArmPivot = makeArm(0.88);
+  // LV 4+ Thermal Rupture lateral steam radiator fins
+  if (tier >= 3) {
+    for (const sx of [-0.94, 0.94]) {
+      const fin = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 0.92), trimMat));
+      fin.position.set(sx, 0.56, -0.2);
+      torsoPivot.add(fin);
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.36, 0.62), glowMat);
+      slit.position.set(sx + (sx < 0 ? -0.06 : 0.06), 0.56, -0.2);
+      torsoPivot.add(slit);
+    }
+  }
+
+  // Armored sensor head / hydro-optic turret pod
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 1.08, 0.26);
+  torsoPivot.add(headPivot);
+  const sensorPod = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 0.54), armorMat));
+  sensorPod.position.y = 0.2;
+  headPivot.add(sensorPod);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.08), glowMat);
+  visor.position.set(0, 0.22, 0.28);
+  headPivot.add(visor);
+
+  // Side armored sponson mounts (preserve leftArmPivot / rightArmPivot)
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.92, 0.52, 0.24);
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.92, 0.52, 0.24);
   torsoPivot.add(leftArmPivot, rightArmPivot);
 
-  // Massive perforated rotary water/fire/metal beam cannon
+  const lSponson = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.86), armorMat));
+  leftArmPivot.add(lSponson);
+  const rSponson = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.86), armorMat));
+  rightArmPivot.add(rSponson);
+  const lAuxNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.56, 8), steelMat);
+  lAuxNozzle.rotation.x = Math.PI / 2;
+  lAuxNozzle.position.set(0, 0, 0.56);
+  leftArmPivot.add(lAuxNozzle);
+
+  // Central / Forward Multi-Nozzle Hydro-Lance Cannon
   const weaponPivot = new THREE.Group();
-  weaponPivot.position.set(0, -0.56, 0.3);
-  rightArmPivot.add(weaponPivot);
+  weaponPivot.position.set(0, 0.54, 0.72);
+  torsoPivot.add(weaponPivot);
 
-  const housing = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.92), darkMetal));
-  housing.position.set(0, 0, 0.38);
-  weaponPivot.add(housing);
+  const breech = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.68, 0.86), hullMat));
+  breech.position.set(0, 0, 0.28);
+  weaponPivot.add(breech);
+  const jacket = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.88, 8), armorMat));
+  jacket.rotation.x = Math.PI / 2;
+  jacket.position.set(0, 0, 0.92);
+  weaponPivot.add(jacket);
 
+  // Rotating 3-nozzle hydro-lance emitter cluster
   const rotaryBarrel = new THREE.Group();
-  rotaryBarrel.position.set(0, 0, 1.38);
+  rotaryBarrel.position.set(0, 0, 1.56);
   weaponPivot.add(rotaryBarrel);
 
-  const shroud = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 1.35, 8), darkMetal));
-  shroud.rotation.x = Math.PI / 2;
-  rotaryBarrel.add(shroud);
-
-  // Glowing inner energy slots around the perforated barrel shroud
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.9), glowMat);
-    slot.position.set(Math.cos(a) * 0.34, Math.sin(a) * 0.34, 0.04);
-    rotaryBarrel.add(slot);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + Math.PI * 0.5;
+    const rx = Math.cos(a) * 0.19;
+    const ry = Math.sin(a) * 0.19;
+    const lance = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.115, 1.38, 8), steelMat));
+    lance.rotation.x = Math.PI / 2;
+    lance.position.set(rx, ry, 0.22);
+    rotaryBarrel.add(lance);
+    const tipCore = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.22, 6), glowMat);
+    tipCore.rotation.x = Math.PI / 2;
+    tipCore.position.set(rx, ry, 0.92);
+    rotaryBarrel.add(tipCore);
   }
-  const muzzleRim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 6, 8), plateMetal);
-  muzzleRim.position.z = 0.68;
-  rotaryBarrel.add(muzzleRim);
+  const coreTube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 1.24, 8), glowMat);
+  coreTube.rotation.x = Math.PI / 2;
+  coreTube.position.set(0, 0, 0.14);
+  rotaryBarrel.add(coreTube);
+  for (const rz of [-0.15, 0.34, 0.72]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.055, 6, 10), trimMat);
+    ring.position.z = rz;
+    rotaryBarrel.add(ring);
+  }
 
   const muzzlePoint = new THREE.Object3D();
-  muzzlePoint.position.set(0, 0, 2.15);
+  muzzlePoint.position.set(0, 0, 2.52);
   weaponPivot.add(muzzlePoint);
   const muzzleFlash = new THREE.Mesh(
-    new THREE.SphereGeometry(0.28, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 })
+    new THREE.SphereGeometry(0.32, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 })
   );
   muzzleFlash.visible = false;
   muzzlePoint.add(muzzleFlash);
-
-  rightArmPivot.rotation.set(-Math.PI * 0.42, -0.1, -0.05);
-  leftArmPivot.rotation.set(-Math.PI * 0.38, 0.36, 0.18);
 
   applyTowerCelOutlines(rootPivot, torsoPivot);
   return {

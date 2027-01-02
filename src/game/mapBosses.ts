@@ -221,6 +221,23 @@ export const BOSS_DIFFICULTY_VARIANTS: Record<DifficultyId, BossDifficultyVarian
     badgeHex: '#fb7185',
     abilityNote: 'Full Apex Overdrive (75/50/25% phases) + bonus Forge drops',
   },
+  nightmare: {
+    difficulty: 'nightmare',
+    titlePrefix: 'NIGHTMARE OMEGA',
+    tierLabel: 'NIGHTMARE / ASHEN SWARM',
+    hpMult: 2.35,
+    armorAdd: 90,
+    speedMult: 1.24,
+    extraPlates: true,
+    stealthPhase: true,
+    shieldPlating: true,
+    escortSummon: true,
+    cooldownMult: 0.45,
+    extraMaterialDrop: 3,
+    tintHex: 0xdc2626,
+    badgeHex: '#ef4444',
+    abilityNote: 'Relentless Nightmare Overdrive + drone escorts + max Forge drops',
+  },
 };
 
 export function resolveBossVariant(difficulty: DifficultyId): BossDifficultyVariant {

@@ -53,11 +53,14 @@ export type TowerType =
   | 'droid_station'
   | 'supply_line'
   | 'starbreaker'
-  | 'shotgunner';
+  | 'shotgunner'
+  | 'helicopter_base'
+  | 'gunship_runway'
+  | 'jet_air_base';
 
 export type TargetPriority = 'first' | 'strongest' | 'closest';
 
-export type DifficultyId = 'easy' | 'intermediate' | 'elite' | 'expert';
+export type DifficultyId = 'easy' | 'intermediate' | 'elite' | 'expert' | 'nightmare';
 
 export type EnemyType =
   | 'infantry'
@@ -153,6 +156,16 @@ export const DIFFICULTY_DEFINITIONS: Record<DifficultyId, DifficultyDefinition> 
     startCash: 950,
     baseHp: 260,
     lore: 'All surviving factions—Insurgents, Rogue PMCs, and the Mercenary Syndicates—have been absorbed into Globex, a ruthless megacorporate war machine. Globex forces are hyper-aggressive, targeting your towers and squads without mercy. Without a Supply Truck, your defenses will crumble.',
+    accent: 'crimson',
+  },
+  nightmare: {
+    id: 'nightmare',
+    name: 'Nightmare',
+    faction: 'Ashen Swarm Protocol',
+    maxWaves: 40,
+    startCash: 1100,
+    baseHp: 240,
+    lore: 'Hostile drone swarms darken the sky over HQ and supply lines are burning. Fuel runs dry fast, morale is fractured, and every convoy run is an active ambush. Hold the perimeter at all costs.',
     accent: 'crimson',
   },
 };
@@ -353,6 +366,7 @@ export interface TowerSnapshot {
   maxAssSniper?: number;
   aliveAssBlade?: number;
   maxAssBlade?: number;
+  aviation?: import('./aviationData').AviationTowerSnapshot;
   fireRateAuraBonus?: number;
   moraleBetrayalReduction?: number;
   hpAuraBonus?: number;
@@ -373,14 +387,24 @@ export interface TowerSnapshot {
   killImmune?: boolean;
   headhunterCritCount?: number;
   headhunterSlowPercent?: number;
-  leviathanMode?: 'water' | 'fire' | 'metal';
-  leviathanSecondaryMode?: 'water' | 'fire' | 'metal';
+  headhunterSlowAura?: boolean;
+  ignoreMaxDamage?: boolean;
+  leviathanMode?: 'pressure_shards' | 'freezing_beam' | 'thermal_rupture';
+  leviathanSecondaryMode?: 'pressure_shards' | 'freezing_beam' | 'thermal_rupture';
   leviathanSplitTarget?: boolean;
   leviathanFreezePct?: number;
+  leviathanShardsUnlocked?: boolean;
+  leviathanThermalUnlocked?: boolean;
+  tidalJudgementUnlocked?: boolean;
+  tidalJudgementReady?: boolean;
+  tidalJudgementActive?: boolean;
+  tidalJudgementTimer?: number;
+  tidalJudgementCooldown?: number;
   voidEssence?: number;
   voidRoundHeal?: number;
   voidRoundCash?: number;
   voidBaseHpAdded?: number;
+  voidOverhealPerWave?: number;
   arbalistEmbeddedCount?: number;
   arbalistBoltDamage?: number;
   spawnerSlots?: SpawnerSlotSnapshot[];
@@ -573,6 +597,9 @@ export const ONE_PATH_TOWERS: ReadonlySet<TowerType> = new Set<TowerType>([
   'supply_line',
   'starbreaker',
   'shotgunner',
+  'helicopter_base',
+  'gunship_runway',
+  'jet_air_base',
 ]);
 
 /** Linear through level 2, then the player picks path A (topTier 3-5) or path B (bottomTier 3-5). */
@@ -595,6 +622,12 @@ export function getMaxTowerLevel(type: TowerType): number {
   if (type === 'vanguard_assault_squad') return 7; // Base L1 + 7 upgrades (Lv.1/8 → Lv.8/8)
   if (type === 'marksman') return 6;
   if (type === 'droid_station' || type === 'supply_line') return 4; // Base L1 + 4 upgrades (Lv.1/5 → Lv.5/5)
+  if (type === 'void_miner' || type === 'headhunter' || type === 'leviathan' || type === 'starbreaker') {
+    return 4; // Base L1 + 4 upgrades (Lv.1/5 → Lv.5/5)
+  }
+  if (type === 'helicopter_base' || type === 'gunship_runway' || type === 'jet_air_base') {
+    return 10; // Base Lv.0 + 10 upgrades (Slot 2 pick 0->1, Slot 3 pick 5->6)
+  }
   return 5;
 }
 
@@ -655,6 +688,9 @@ export function getTowerMaxHp(type: TowerType, topTier: number, bottomTier: numb
     supply_line: 680,
     starbreaker: 1350,
     shotgunner: 540,
+    helicopter_base: 1450,
+    gunship_runway: 1850,
+    jet_air_base: 2250,
   };
   const tierSum = topTier + bottomTier;
   const armorBonus = type === 'supply_truck' && (tier6 || topTier >= 5) ? 1.55 : 1.0;
@@ -702,6 +738,9 @@ export const DEFAULT_KEYBINDS: KeybindConfig = {
     supply_line: '',
     starbreaker: '',
     shotgunner: '',
+    helicopter_base: '',
+    gunship_runway: '',
+    jet_air_base: '',
   },
   airstrike: '',
 };
@@ -947,6 +986,9 @@ export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
     challengeId: '',
     enabled: false,
   },
+  helicopter_base: { name: 'Level 6 Disabled', cost: 99999, summary: 'Use the 10-level cumulative Air Wing track.', challengeId: '', enabled: false },
+  gunship_runway: { name: 'Level 6 Disabled', cost: 99999, summary: 'Use the 10-level cumulative Air Wing track.', challengeId: '', enabled: false },
+  jet_air_base: { name: 'Level 6 Disabled', cost: 99999, summary: 'Use the 10-level cumulative Air Wing track.', challengeId: '', enabled: false },
 };
 
 export interface GameSnapshot {
@@ -969,6 +1011,7 @@ export interface GameSnapshot {
   cash: number;
   baseHp: number;
   maxBaseHp: number;
+  baseOverheal?: number;
   speed: 1 | 2;
   paused: boolean;
   muted: boolean;
@@ -984,6 +1027,8 @@ export interface GameSnapshot {
   counts: Record<TowerType, number>;
   selectedBuild: TowerType | null;
   selectedTower: TowerSnapshot | null;
+  patrolTargetingTowerId?: number | null;
+  runwayWarning?: string | null;
   totalKills: number;
   elapsedTime: number;
   waveNote: string;
@@ -1672,23 +1717,23 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   headhunter: {
     type: 'headhunter',
     name: 'Headhunter',
-    cost: 700,
+    cost: 925,
     limit: 20,
     placement: 'land',
     range: 7.0,
     footprint: 1.25,
-    summary: 'Close-quarters executioner wielding a cryo-kinetic cleaver that carves through entire enemy formations while slowing survivors.',
+    summary: 'Cloaked close-quarters executioner wielding a cryo-void cleaver. Sweeps all foes in range, deals 2× vs armored/shielded/bio targets, crits every 5th swing, and radiates a boss-affecting 25% slow aura at LV 5.',
     hotkey: '\\',
   },
   leviathan: {
     type: 'leviathan',
     name: 'Leviathan',
-    cost: 6500,
+    cost: 2000,
     limit: 8,
     placement: 'land',
-    range: 30.0,
+    range: 25.0,
     footprint: 1.5,
-    summary: 'Super-heavy naval-grade siege juggernaut braced by hydraulic stabilizers, unleashing sustained dual-barrel autocannon barrages.',
+    summary: 'Heavy hydro-siege juggernaut projecting a pressurized water lance with switchable Pressure Shards, Freezing Beam, and Thermal Rupture modes plus Tidal Judgement [F] at LV 5.',
     hotkey: ';',
   },
   scrapyard: {
@@ -1715,13 +1760,13 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   },
   void_miner: {
     type: 'void_miner',
-    name: 'Voidminer',
-    cost: 1800,
+    name: 'Void Syphoner',
+    cost: 685,
     limit: 4,
     placement: 'land',
     range: 6.0,
     footprint: 1.3,
-    summary: 'Subterranean crystal excavator armed with a seismic plasma drill—tapping deep-core energy veins from Wave 11 onward for massive credits.',
+    summary: 'Close-quarters seismic void-drill harvester active from Wave 1. Ignores enemy max damage caps, reveals Hidden targets at LV 1+, harvests wave cash, and grants Base Overheal.',
     hotkey: ',',
   },
   arbalist: {
@@ -1842,7 +1887,7 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     placement: 'land',
     range: 40.0,
     footprint: 1.48,
-    summary: 'Fabricated orbital rail-cannon specialist delivering devastating long-range laser strikes, customizable via the Armory Mod Bay.',
+    summary: 'Single-target orbital rail-cannon specialist firing electromagnetic Railshots (+AIR). Upgrades to a drop-pod Heavy Railshot core at LV 5 that ignores shields and per-hit damage caps; customizable in the Armory Mod Bay.',
     hotkey: '',
   },
   shotgunner: {
@@ -1854,6 +1899,39 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
     range: 15.0,
     footprint: 1.05,
     summary: 'Close-quarters breacher armed with a heavy-gauge tactical shotgun. Fires armor-piercing buckshot that ignites targets at max tier.',
+    hotkey: '',
+  },
+  helicopter_base: {
+    type: 'helicopter_base',
+    name: 'Helicopter Base',
+    cost: 2200,
+    limit: 2,
+    placement: 'land',
+    range: 14.0,
+    footprint: 2.8,
+    summary: '3-Slot cumulative rotary-wing helipad (Lv. 0–10). Launches UH-1 Huey plus mix-and-match USA, Russia, China & Europe gunships that hover-circle your Patrol Beacon.',
+    hotkey: '',
+  },
+  gunship_runway: {
+    type: 'gunship_runway',
+    name: 'Gunship Runway',
+    cost: 3400,
+    limit: 2,
+    placement: 'land',
+    range: 20.0,
+    footprint: 3.1,
+    summary: '3-Slot cumulative heavy airstrip (Lv. 0–10). Launches AC-47 Spooky plus mix-and-match AC-130, An-12, Tu-95, Y-9 & A400M gunships orbiting your Patrol Beacon.',
+    hotkey: '',
+  },
+  jet_air_base: {
+    type: 'jet_air_base',
+    name: 'Jet Air Base',
+    cost: 4800,
+    limit: 2,
+    placement: 'land',
+    range: 22.0,
+    footprint: 3.3,
+    summary: '3-Slot cumulative supersonic air base (Lv. 0–10). Launches F-4 Phantom plus mix-and-match A-10, F-16, F-22, B-2, MiG-29, Su-57, J-20 & Typhoon CAP sweeps.',
     hotkey: '',
   },
 };
@@ -2665,11 +2743,10 @@ export function getCobalt9Stats(tier: number, _bottomTier = 0): Cobalt9Stats {
 }
 
 export const HEADHUNTER_UPGRADES: UpgradeInfo[] = [
-  { name: 'Void Edge', cost: 550, summary: 'Uncapped cleave · 38% slow · Deliberate heavy swings · 2× vs Defense' },
-  { name: 'Serrated Cleaver', cost: 1250, summary: 'Uncapped cleave · 41% slow · 40% resist shred' },
-  { name: 'Phantom Severance', cost: 2800, summary: 'Hidden & Flying · Uncapped cleave · 44% slow · Purges ALL resistances', grantsHidden: true },
-  { name: 'Abyssal Executioner', cost: 6200, summary: '2.6× 5th Crit · Uncapped cleave · 47% slow · 85% shred' },
-  { name: 'Void Sovereign', cost: 13500, summary: '3× 5th Crit · Uncapped cleave · 50% slow · 100% Purge & Kill Immune' },
+  { name: 'Void Edge', cost: 1200, summary: 'DMG 15 (30 Armor / 60 Crit) · 0.80s CD · 2× vs Armor/Shield/Bio', deltas: '15 DMG · 0.80s CD · 2× ARMOR' },
+  { name: 'Phantom Severance', cost: 5000, summary: 'DMG 40 (80 Armor / 160 Crit) · +HIDDEN detection · 0.80s CD', grantsHidden: true, deltas: '40 DMG · +HIDDEN · 0.80s CD' },
+  { name: 'Abyssal Executioner', cost: 6000, summary: 'DMG 75 (150 Armor / 300 Crit) · 0.70s CD · +HIDDEN', grantsHidden: true, deltas: '75 DMG · 0.70s CD · +HIDDEN' },
+  { name: 'Void Sovereign', cost: 39000, summary: 'DMG 400 (800 Armor / 1,600 Crit) · 0.65s CD · 25% Boss Slow Aura · Mild Kill Immunity', grantsHidden: true, deltas: '400 DMG · 0.65s CD · 25% BOSS SLOW · KILL IMMUNE' },
 ];
 
 export const HEADHUNTER_TOP_UPGRADES: UpgradeInfo[] = HEADHUNTER_UPGRADES;
@@ -2678,6 +2755,7 @@ export const HEADHUNTER_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 export interface HeadhunterStats {
   damage: number;
   fireRate: number;
+  cooldown: number;
   range: number;
   splashRadius: number;
   cleaveCount: number;
@@ -2686,6 +2764,7 @@ export interface HeadhunterStats {
   critMult: number;
   slowFraction: number;
   slowDuration: number;
+  slowAuraAffectsBoss: boolean;
   shredFraction: number;
   shredDuration: number;
   stripAllResists: boolean;
@@ -2699,282 +2778,114 @@ export interface HeadhunterStats {
   branchLabel: string;
 }
 
-export function getHeadhunterStats(tier: number, _bottomTier = 0): HeadhunterStats {
-  let damage = 26;
-  let fireRate = 0.56; // Deliberate heavy melee swing speed balanced by uncapped cleave + heavy slow
-  let range = 7.0; // ~2.8 tiles close-range melee radius (2.5 world units / tile)
-  let splashRadius = 7.0;
-  let cleaveCount = 999; // Uncapped targets inside the frontal cleave arc
-  const defenseBonusMult = 2.0; // x2 damage to enemies with defense/resistance
-  const critEvery = 5;
-  let critMult = 2.2;
-  let slowFraction = 0.35; // 35% heavy slow at base
-  let slowDuration = 2.6;
-  let shredFraction = 0.15;
-  let shredDuration = 3.5;
-  let stripAllResists = false;
-  let executeBonus = 0;
-  let strippedBonusMult = 1.0;
-  let maxTrophyStacks = 12;
-  let stackDamageBonus = 0.02;
-  const hiddenDetection = tier >= 3; // Hidden Detection LVL 3
-  const flyingDetection = tier >= 3;
-  let branchLabel = 'Void Duelist';
-
-  if (tier >= 1) {
-    damage = 38;
-    fireRate = 0.64;
-    range = 7.3;
-    splashRadius = 7.3;
-    cleaveCount = 999;
-    slowFraction = 0.38;
-    slowDuration = 2.8;
-    shredFraction = 0.25;
-    maxTrophyStacks = 20;
-    branchLabel = 'Void Edge';
-  }
-  if (tier >= 2) {
-    damage = 64;
-    fireRate = 0.72;
-    range = 7.7;
-    splashRadius = 7.7;
-    cleaveCount = 999;
-    slowFraction = 0.41;
-    slowDuration = 3.1;
-    shredFraction = 0.4;
-    executeBonus = 0.15;
-    maxTrophyStacks = 30;
-    branchLabel = 'Serrated Cleaver';
-  }
-  if (tier >= 3) {
-    damage = 115;
-    fireRate = 0.8;
-    range = 8.1;
-    splashRadius = 8.1;
-    cleaveCount = 999;
-    slowFraction = 0.44;
-    slowDuration = 3.4;
-    shredFraction = 0.65;
-    shredDuration = 6.0;
-    stripAllResists = true;
-    maxTrophyStacks = 45;
-    branchLabel = 'Phantom Severance';
-  }
-  if (tier >= 4) {
-    damage = 215;
-    fireRate = 0.88;
-    range = 8.4;
-    splashRadius = 8.4;
-    cleaveCount = 999;
-    critMult = 2.6;
-    slowFraction = 0.47;
-    slowDuration = 3.8;
-    shredFraction = 0.85;
-    shredDuration = 8.0;
-    strippedBonusMult = 1.25;
-    maxTrophyStacks = 65;
-    stackDamageBonus = 0.025;
-    branchLabel = 'Abyssal Executioner';
-  }
-  if (tier >= 5) {
-    damage = 385;
-    fireRate = 0.96;
-    range = 8.8; // ~3.5 tiles close-range melee radius at max tier
-    splashRadius = 8.8;
-    cleaveCount = 999;
-    critMult = 3.0;
-    slowFraction = 0.5; // 50% heavy slow at max tier
-    slowDuration = 4.2;
-    shredFraction = 1.0;
-    shredDuration = 10.0;
-    strippedBonusMult = 1.4;
-    maxTrophyStacks = 90;
-    stackDamageBonus = 0.03;
-    branchLabel = 'Void Sovereign';
-  }
+export function getHeadhunterStats(topTier: number, _bottomTier = 0): HeadhunterStats {
+  const tier = Math.min(4, Math.max(0, topTier));
+  const damages = [10, 15, 40, 75, 400];
+  const cooldowns = [0.8, 0.8, 0.8, 0.7, 0.65];
+  const labels = ['Cryo-Void Duelist', 'Void Edge', 'Phantom Severance', 'Abyssal Executioner', 'Void Sovereign'];
+  const cd = cooldowns[tier];
+  const isApex = tier >= 4;
 
   return {
-    damage,
-    fireRate,
-    range,
-    splashRadius,
-    cleaveCount,
-    defenseBonusMult,
-    critEvery,
-    critMult,
-    slowFraction,
-    slowDuration,
-    shredFraction,
-    shredDuration,
-    stripAllResists,
-    executeBonus,
-    strippedBonusMult,
-    maxTrophyStacks,
-    stackDamageBonus,
-    hiddenDetection,
-    flyingDetection,
-    killImmune: tier >= 5,
-    branchLabel,
+    damage: damages[tier],
+    fireRate: Number((1 / cd).toFixed(3)),
+    cooldown: cd,
+    range: 7.0,
+    splashRadius: 7.0,
+    cleaveCount: 999,
+    defenseBonusMult: 2.0,
+    critEvery: 5,
+    critMult: 2.0, // Stacks with 2× vs Armor/Shield/Bio -> 4× total (1,600 DMG at LV 5)
+    slowFraction: isApex ? 0.25 : 0,
+    slowDuration: isApex ? 0.5 : 0,
+    slowAuraAffectsBoss: isApex,
+    shredFraction: tier >= 4 ? 0.45 : tier >= 2 ? 0.25 : 0.1,
+    shredDuration: 3.5,
+    stripAllResists: false,
+    executeBonus: 0,
+    strippedBonusMult: 1.0,
+    maxTrophyStacks: 0,
+    stackDamageBonus: 0,
+    hiddenDetection: tier >= 2, // +HIDDEN at LV 3+
+    flyingDetection: false, // Ground-only melee cleaver
+    killImmune: isApex, // Mild Kill Immunity at LV 5
+    branchLabel: labels[tier],
   };
 }
 
-// ---------- LEVIATHAN (One-Path Challenge Tower · Water/Fire/Metal Mode Switch) ----------
+// ---------- LEVIATHAN (One-Path Hydro-Siege Juggernaut · Pressure Shards / Freezing Beam / Thermal Rupture / Tidal Judgement) ----------
 export const LEVIATHAN_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Cryo Manifold', cost: 5000, summary: 'Water: 35% slow & faster freeze · Fire: +Burn DoT · Metal: +25% DPS' },
-  { name: 'Sub-Zero Barrel', cost: 11500, summary: 'Hidden Detection · Water: 1.8s freeze · Fire: 30% def melt · +ROF', grantsHidden: true },
-  { name: 'Permafrost Core', cost: 22000, summary: 'Water: splash chill (2.6s freeze, +25% brittle) · Fire: 55% melt · Metal: +75% DPS' },
-  { name: 'Glacial Rail-Forge', cost: 36000, summary: 'Water: 60% slow (3.4s freeze) · Fire: PURGE resists · Metal: Armor Pierce' },
-  { name: 'Absolute Zero Reactor', cost: 52000, summary: 'Total $133,000 cumulative · 4.2s AoE freeze · 100% melt · Max Metal DPS beam' },
+  { name: 'Optic Hydro-Lance', cost: 6200, summary: 'LV 2 · DMG 15 · Rng 27 · 0.20s CD · +HIDDEN detection', grantsHidden: true, deltas: '15 DMG · 27 RNG · +HIDDEN' },
+  { name: 'Dual-Core Manifold', cost: 11000, summary: 'LV 3 · DMG 20 (30 Shards) · Rng 27 · 0.14s CD · Unlocks Pressure Shards & Freezing Beam', grantsHidden: true, deltas: '20/30 DMG · 0.14s CD · SHARDS · FREEZE' },
+  { name: 'Thermal Rupture Valve', cost: 27000, summary: 'LV 4 · DMG 46 (69 Shards) · Rng 33 · 0.14s CD · Unlocks Thermal Rupture (-25% Def)', grantsHidden: true, deltas: '46/69 DMG · 33 RNG · THERMAL -25% DEF' },
+  { name: 'Tidal Judgement Core', cost: 86800, summary: 'LV 5 · Total $133,000 · DMG 95 (143 Shards) · Rng 44 · 0.07s CD · Active Tidal Judgement [F]', grantsHidden: true, deltas: '95/143 DMG · 44 RNG · 0.07s CD · TIDAL [F]' },
 ];
 
 export const LEVIATHAN_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
+export type LeviathanModeId = 'pressure_shards' | 'freezing_beam' | 'thermal_rupture';
+
 export interface LeviathanStats {
   damage: number;
+  shardsDamage: number;
+  cooldown: number;
   fireRate: number;
   range: number;
   hiddenDetection: boolean;
   flyingDetection: boolean;
-  // Water mode (freeze & slow)
-  waterSlowFraction: number;
-  freezeGainPerHit: number; // 0..1 progress added per hit
+  shardsUnlocked: boolean;
+  freezingUnlocked: boolean;
+  thermalUnlocked: boolean;
+  tidalJudgementUnlocked: boolean;
+  shardsMult: number;
+  freezeSlowFraction: number;
   freezeDuration: number;
-  frozenBonusMult: number;
-  waterSplashRadius: number;
-  fireEnemyMult: number;
-  // Fire mode (burn & defense melt)
-  fireBurnDps: number;
-  fireBurnDuration: number;
-  fireShredFraction: number;
-  fireStripAll: boolean;
-  fireSplashRadius: number;
-  // Metal mode (pure DPS)
-  metalDamageMult: number;
-  metalFireRateMult: number;
-  metalArmorPierce: boolean;
+  freezeStacksToSolid: number;
+  thermalDefShred: number;
+  tidalDuration: number;
+  tidalCooldown: number;
+  fireBonusMult: number;
+  fireExtraSlow: number;
   branchLabel: string;
 }
 
 export function getLeviathanStats(topTier: number, _bottomTier = 0): LeviathanStats {
-  const tier = Math.min(5, Math.max(0, topTier));
-  let damage = 32;
-  let fireRate = 2.0; // 0.5s cooldown (matches photo)
-  let range = 30.0;
-  const hiddenDetection = tier >= 2;
-  const flyingDetection = true;
-
-  let waterSlowFraction = 0.25;
-  let freezeGainPerHit = 0.22;
-  let freezeDuration = 1.2;
-  let frozenBonusMult = 1.0;
-  let waterSplashRadius = 0;
-  let fireEnemyMult = 2.0;
-
-  let fireBurnDps = 18;
-  let fireBurnDuration = 3.5;
-  let fireShredFraction = 0.18;
-  let fireStripAll = false;
-  let fireSplashRadius = 1.8;
-
-  let metalDamageMult = 1.45;
-  let metalFireRateMult = 1.25;
-  let metalArmorPierce = false;
-  let branchLabel = 'Hydro-Beam Unit';
-
-  if (tier >= 1) {
-    waterSlowFraction = 0.35;
-    freezeGainPerHit = 0.32;
-    fireBurnDps = 34;
-    metalDamageMult = 1.7;
-    range = 32.0;
-    damage = 50;
-    branchLabel = 'Cryo Manifold';
-  }
-  if (tier >= 2) {
-    waterSlowFraction = 0.45;
-    freezeGainPerHit = 0.44;
-    freezeDuration = 1.8;
-    fireShredFraction = 0.3;
-    fireBurnDps = 56;
-    range = 34.0;
-    damage = 80;
-    fireRate = 2.35;
-    branchLabel = 'Sub-Zero Barrel';
-  }
-  if (tier >= 3) {
-    waterSlowFraction = 0.52;
-    freezeGainPerHit = 0.6;
-    freezeDuration = 2.6;
-    frozenBonusMult = 1.25;
-    waterSplashRadius = 3.2;
-    metalDamageMult = 2.2;
-    metalFireRateMult = 1.45;
-    fireShredFraction = 0.55;
-    fireBurnDps = 95;
-    fireBurnDuration = 5.0;
-    fireSplashRadius = 2.8;
-    damage = 142;
-    fireRate = 2.7;
-    branchLabel = 'Permafrost Core';
-  }
-  if (tier >= 4) {
-    waterSlowFraction = 0.6;
-    freezeGainPerHit = 0.8;
-    freezeDuration = 3.4;
-    frozenBonusMult = 1.4;
-    waterSplashRadius = 4.2;
-    metalDamageMult = 2.7;
-    metalFireRateMult = 1.6;
-    metalArmorPierce = true;
-    fireShredFraction = 0.8;
-    fireStripAll = true;
-    fireBurnDps = 165;
-    fireSplashRadius = 3.6;
-    damage = 262;
-    fireRate = 3.2;
-    branchLabel = 'Glacial Rail-Forge';
-  }
-  if (tier >= 5) {
-    waterSlowFraction = 0.68;
-    freezeGainPerHit = 1.0;
-    freezeDuration = 4.2;
-    frozenBonusMult = 1.6;
-    waterSplashRadius = 5.4;
-    fireEnemyMult = 3.0;
-    metalDamageMult = 3.35;
-    metalFireRateMult = 1.85;
-    metalArmorPierce = true;
-    fireShredFraction = 1.0;
-    fireStripAll = true;
-    fireBurnDps = 280;
-    fireBurnDuration = 6.5;
-    fireSplashRadius = 4.8;
-    damage = 487;
-    fireRate = 3.9;
-    branchLabel = 'Absolute Zero Reactor';
-  }
+  const tier = Math.min(4, Math.max(0, topTier));
+  const damages = [5, 15, 20, 46, 95];
+  const shardsDamages = [5, 15, 30, 69, 143];
+  const cooldowns = [0.2, 0.2, 0.14, 0.14, 0.07];
+  const ranges = [25, 27, 27, 33, 44];
+  const labels = [
+    'Hydro-Lance MK-I',
+    'Optic Hydro-Lance',
+    'Dual-Core Manifold',
+    'Thermal Rupture Valve',
+    'Tidal Judgement Core',
+  ];
+  const cd = cooldowns[tier];
 
   return {
-    damage,
-    fireRate,
-    range,
-    hiddenDetection,
-    flyingDetection,
-    waterSlowFraction,
-    freezeGainPerHit,
-    freezeDuration,
-    frozenBonusMult,
-    waterSplashRadius,
-    fireEnemyMult,
-    fireBurnDps,
-    fireBurnDuration,
-    fireShredFraction,
-    fireStripAll,
-    fireSplashRadius,
-    metalDamageMult,
-    metalFireRateMult,
-    metalArmorPierce,
-    branchLabel,
+    damage: damages[tier],
+    shardsDamage: shardsDamages[tier],
+    cooldown: cd,
+    fireRate: Number((1 / cd).toFixed(2)),
+    range: ranges[tier],
+    hiddenDetection: tier >= 1, // +HIDDEN at LV 2+
+    flyingDetection: true,
+    shardsUnlocked: tier >= 2, // LV 3+
+    freezingUnlocked: tier >= 2, // LV 3+
+    thermalUnlocked: tier >= 3, // LV 4+
+    tidalJudgementUnlocked: tier >= 4, // LV 5
+    shardsMult: 1.5,
+    freezeSlowFraction: 0.3,
+    freezeDuration: 1.2,
+    freezeStacksToSolid: 4,
+    thermalDefShred: 0.25,
+    tidalDuration: 5.0,
+    tidalCooldown: 8.0,
+    fireBonusMult: 1.25,
+    fireExtraSlow: 0.2,
+    branchLabel: labels[tier],
   };
 }
 
@@ -3166,19 +3077,19 @@ export function getStrikeTeamStats(topTier: number, _bottomTier = 0): StrikeTeam
   };
 }
 
-// ---------- VOIDMINER (One-Path Melee/Void Drill · Essence Heal, Overheal Max HP & Cash) ----------
+// ---------- VOID SYPHONER (One-Path Seismic Void-Drill · Economy, Base Overheal, Ignore Max DMG & Kill Immunity) ----------
 export const VOID_MINER_TOP_UPGRADES: UpgradeInfo[] = [
-  { name: 'Phase Optics', cost: 1400, summary: 'Innate Hidden boosted · +Essence yield & +18 base heal/round' },
-  { name: 'Twin Auger Pods', cost: 3200, summary: 'Faster drill damage (8) · +45 base heal/round & +$120/round' },
-  { name: 'Siphon Turbine', cost: 7500, summary: 'Heavy Void extraction · +95 base heal/round & +$280/round' },
-  { name: 'Rift Borehead', cost: 16500, summary: 'High melee DPS · +175 base heal/round & +$540/round' },
-  { name: 'Abyssal Overcore', cost: 36000, summary: 'Massive drill extraction · +320 base heal/round & +$1,050/round' },
+  { name: 'Phase Auger Array', cost: 465, summary: 'LV 2 · DMG 4 · +$400/wave · +50 Overheal · +HIDDEN', grantsHidden: true, deltas: '4 DMG · +$400/w · +50 OVERHEAL · +HIDDEN' },
+  { name: 'Siphon Turbine', cost: 2535, summary: 'LV 3 · DMG 11 · +$750/wave · +120 Overheal · Kill Immunity', grantsHidden: true, deltas: '11 DMG · +$750/w · +120 OVERHEAL · KILL IMMUNE' },
+  { name: 'Rift Borehead', cost: 7007, summary: 'LV 4 · DMG 37 · +$3,000/wave · +200 Overheal · Kill Immunity', grantsHidden: true, deltas: '37 DMG · +$3,000/w · +200 OVERHEAL · KILL IMMUNE' },
+  { name: 'Abyssal Overcore', cost: 33750, summary: 'LV 5 · Total $44,442 · DMG 165 · 0.07s CD · Rng 7 · +$7,500/wave · +300 Overheal · Kill Immune', grantsHidden: true, deltas: '165 DMG · 0.07s CD · +$7,500/w · +300 OVERHEAL' },
 ];
 
 export const VOID_MINER_BOTTOM_UPGRADES: UpgradeInfo[] = [];
 
 export interface VoidMinerStats {
   damage: number;
+  cooldown: number;
   fireRate: number;
   range: number;
   essencePerHit: number;
@@ -3189,33 +3100,37 @@ export interface VoidMinerStats {
   cashPerEssence: number;
   hiddenDetection: boolean;
   flyingDetection: boolean;
+  ignoreMaxDamage: boolean;
+  killImmune: boolean;
   branchLabel: string;
 }
 
 export function getVoidMinerStats(topTier: number, _bottomTier = 0): VoidMinerStats {
-  const tier = Math.min(5, Math.max(0, topTier));
-  const damages = [3, 5, 8, 14, 24, 42];
-  const ranges = [6.0, 6.3, 6.6, 6.9, 7.2, 7.6];
-  const fireRates = [9.09, 9.5, 10.0, 10.5, 11.2, 12.0]; // 0.11s cd base (matches photo!)
-  const essenceHit = [1, 1.4, 2.0, 2.8, 3.8, 5.5];
-  const essenceKill = [2, 3, 5, 7, 10, 15];
-  const healRound = [15, 33, 60, 110, 190, 335];
-  const healPerEss = [0.6, 0.8, 1.0, 1.25, 1.55, 2.0];
-  const cashRound = [45, 95, 165, 325, 585, 1095];
-  const cashPerEss = [1.2, 1.6, 2.0, 2.5, 3.2, 4.2];
-  const labels = ['Void Drill', 'Hidden Visor', 'Twin Auger Pods', 'Siphon Turbine', 'Rift Borehead', 'Abyssal Overcore'];
+  const tier = Math.min(4, Math.max(0, topTier));
+  const damages = [3, 4, 11, 37, 165];
+  const ranges = [6.0, 6.0, 6.0, 6.0, 7.0];
+  const cooldowns = [0.11, 0.11, 0.11, 0.11, 0.07];
+  const cashRound = [135, 400, 750, 3000, 7500];
+  const overheal = [20, 50, 120, 200, 300];
+  const essenceHit = [1, 1.5, 2.2, 3.2, 5.0];
+  const essenceKill = [2, 3, 5, 8, 14];
+  const labels = ['Void Drill', 'Phase Auger Array', 'Siphon Turbine', 'Rift Borehead', 'Abyssal Overcore'];
+  const cd = cooldowns[tier];
   return {
     damage: damages[tier],
-    fireRate: fireRates[tier],
+    cooldown: cd,
+    fireRate: Number((1 / cd).toFixed(2)),
     range: ranges[tier],
     essencePerHit: essenceHit[tier],
     essencePerKill: essenceKill[tier],
-    healPerRound: healRound[tier],
-    healPerEssence: healPerEss[tier],
+    healPerRound: overheal[tier],
+    healPerEssence: 0,
     cashPerRound: cashRound[tier],
-    cashPerEssence: cashPerEss[tier],
-    hiddenDetection: true, // Innate Hidden Detection from base level
-    flyingDetection: false, // Melee ground drill
+    cashPerEssence: 0,
+    hiddenDetection: true, // Innate +HIDDEN from LV 1+
+    flyingDetection: false, // Close-quarters ground drill
+    ignoreMaxDamage: true, // Bypasses per-hit damage caps at ALL levels
+    killImmune: tier >= 2, // Kill Immunity LV 3-5
     branchLabel: labels[tier],
   };
 }
@@ -8005,7 +7920,73 @@ export const STORM_SURGE_WAVES: WaveDefinition[] = [
   { wave: 12, bonus: 4200, note: 'BOSS: TYPHOON DREADNOUGHT!', groups: [{ type: 'harbor_leviathan', count: 1, interval: 1.0, hpMult: 1.0, delay: 1.2 }, { type: 'pmc_gunship', count: 8, interval: 1.5, delay: 4.0 }] },
 ];
 
+export const NIGHTMARE_WAVES: WaveDefinition[] = [
+  ...EXPERT_WAVES.map((w) => ({
+    ...w,
+    bonus: Math.round(w.bonus * 1.18),
+    groups: w.groups.map((g) => ({
+      ...g,
+      count: Math.max(1, Math.round(g.count * 1.15)),
+      hpMult: (g.hpMult ?? 1) * 1.25,
+    })),
+  })),
+  {
+    wave: 36,
+    bonus: 20500,
+    note: 'NIGHTMARE: Drone Storm Escalation!',
+    groups: [
+      { type: 'globex_gunship', count: 24, interval: 0.36, hpMult: 2.35 },
+      { type: 'emp_drone', count: 8, interval: 2.2, hpMult: 2.2, delay: 1.0 },
+      { type: 'globex_tank', count: 8, interval: 2.2, hpMult: 2.15, delay: 2.0 },
+    ],
+  },
+  {
+    wave: 37,
+    bonus: 22500,
+    note: 'NIGHTMARE: Stalker Blackout Wave!',
+    groups: [
+      { type: 'globex_stalker', count: 28, interval: 0.28, hpMult: 2.45 },
+      { type: 'syn_assassin', count: 26, interval: 0.3, hpMult: 2.4, delay: 1.0 },
+      { type: 'iron_mech', count: 8, interval: 2.3, hpMult: 2.25, delay: 2.0 },
+    ],
+  },
+  {
+    wave: 38,
+    bonus: 25000,
+    note: 'NIGHTMARE: Twin Warlord Vanguard!',
+    groups: [
+      { type: 'elite_warlord', count: 2, interval: 7.5, hpMult: 1.3 },
+      { type: 'vulture_commander', count: 14, interval: 1.2, hpMult: 2.35, delay: 1.5 },
+      { type: 'globex_tank', count: 9, interval: 2.1, hpMult: 2.3, delay: 3.0 },
+    ],
+  },
+  {
+    wave: 39,
+    bonus: 28500,
+    note: 'NIGHTMARE: Final Perimeter Collapse!',
+    groups: [
+      { type: 'globex_shock', count: 36, interval: 0.22, hpMult: 2.6 },
+      { type: 'globex_gunship', count: 26, interval: 0.34, hpMult: 2.55, delay: 1.0 },
+      { type: 'pmc_warlord', count: 2, interval: 6.5, hpMult: 1.5, delay: 2.5 },
+      { type: 'emp_drone', count: 9, interval: 2.0, hpMult: 2.5, delay: 3.5 },
+    ],
+  },
+  {
+    wave: 40,
+    bonus: 36000,
+    note: 'NIGHTMARE FINALE: ASHEN OVERLORD ARMADA',
+    groups: [
+      { type: 'globex_overlord', count: 1, interval: 1.0, hpMult: 1.45 },
+      { type: 'elite_warlord', count: 1, interval: 1.0, hpMult: 1.35, delay: 5.0 },
+      { type: 'globex_gunship', count: 22, interval: 0.45, hpMult: 2.6, delay: 2.5 },
+      { type: 'globex_tank', count: 6, interval: 3.5, hpMult: 2.5, delay: 7.0 },
+      { type: 'emp_drone', count: 6, interval: 2.8, hpMult: 2.5, delay: 9.0 },
+    ],
+  },
+];
+
 export function getWavesForDifficulty(diff: DifficultyId): WaveDefinition[] {
+  if (diff === 'nightmare') return NIGHTMARE_WAVES;
   if (diff === 'expert') return EXPERT_WAVES;
   if (diff === 'elite') return ELITE_WAVES;
   return diff === 'intermediate' ? PMC_WAVES : WAVES;

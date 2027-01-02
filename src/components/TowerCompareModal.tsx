@@ -417,17 +417,17 @@ function resolveStats(type: TowerType, key: TierKey, modId?: string): ResolvedTo
     flying = st.flyingDetection;
     note = isT6
       ? 'Apex Fabrication — Coming Soon'
-      : `Splash ${st.splashRadius.toFixed(1)} · 2× vs Def · Every 5th Crit · ${Math.round(st.slowFraction * 100)}% Slow${st.killImmune ? ' · Kill Immune' : ''}`;
+      : `Cleave Rng ${st.splashRadius.toFixed(0)} · 2× Armor/Shield/Bio · 5th Crit (4×)${st.slowAuraAffectsBoss ? ' · 25% Boss Slow Aura' : ''}${st.killImmune ? ' · Kill Immune' : ''}`;
   } else if (type === 'leviathan') {
     const st = getLeviathanStats(topTier, bottomTier);
-    damage = st.damage;
+    damage = st.shardsUnlocked ? st.shardsDamage : st.damage;
     range = st.range;
     fireRate = st.fireRate;
     hidden = st.hiddenDetection;
     flying = st.flyingDetection;
     note = isT6
       ? 'Tier 6 — Coming Soon'
-      : `Water (${Math.round(st.waterSlowFraction * 100)}% slow · 2× vs Fire) / Fire (${st.fireBurnDps} DPS burn) / Metal (${st.metalDamageMult.toFixed(1)}× DPS)`;
+      : `Water (+25% vs Fire) · Shards (${st.shardsDamage} dmg) / Freeze (30% slow, 1.2s) / Thermal (-25% Def)${st.tidalJudgementUnlocked ? ' · Tidal Judgement [F]' : ''}`;
   } else if (type === 'scrapyard') {
     const st = getScrapyardStats(topTier, bottomTier);
     const ust = UNIT_STATS[st.unitType];
@@ -461,7 +461,7 @@ function resolveStats(type: TowerType, key: TierKey, modId?: string): ResolvedTo
     flying = st.flyingDetection;
     note = isT6
       ? 'Tier 6 — Coming Soon'
-      : `Melee Drill · +${st.healPerRound} HP/round (overheals Max HP) · +$${st.cashPerRound}/round`;
+      : `Wave 1 Active · Ignore Max DMG · +$${st.cashPerRound.toLocaleString()}/wave · +${st.healPerRound} Overheal${st.killImmune ? ' · Kill Immune' : ''}`;
   } else if (type === 'arbalist') {
     const st = getArbalistStats(topTier, 0);
     damage = st.damage;

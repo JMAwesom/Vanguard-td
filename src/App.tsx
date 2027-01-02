@@ -161,7 +161,7 @@ const PROJECT_MIRE_ENEMIES: EnemyType[] = [
 ];
 
 const MAP_LIST: MapId[] = ['river_crossing', 'desert_outpost', 'military_base', 'desert_insurgent_base', 'harbor', 'scrapyard_yard'];
-const DIFFICULTY_LIST: DifficultyId[] = ['easy', 'intermediate', 'elite', 'expert'];
+const DIFFICULTY_LIST: DifficultyId[] = ['easy', 'intermediate', 'elite', 'expert', 'nightmare'];
 const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'shotgunner', 'gunboat', 'hideout', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'vanguard_assault_squad', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line'];
 const INSURGENT_ENEMIES: EnemyType[] = [
   'infantry',
@@ -649,7 +649,7 @@ export default function App() {
   const titleDiffDef = DIFFICULTY_DEFINITIONS[titleDiff];
   const codexDiffDef = DIFFICULTY_DEFINITIONS[codexTab];
   const codexEnemies =
-    codexTab === 'expert'
+    codexTab === 'expert' || codexTab === 'nightmare'
       ? GLOBEX_ENEMIES
       : codexTab === 'elite'
       ? ELITE_ENEMIES
@@ -1716,7 +1716,7 @@ export default function App() {
                               </div>
                             </div>
 
-                            {/* Void Miner 3-Step Secret Questline Tracker */}
+                            {/* Void Syphoner 3-Step Secret Questline Tracker */}
                             {activeTarget === 'void_miner' && (
                               <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border border-purple-500/50 bg-[#1a1124] font-mono text-[11px]">
                                 <div className="flex flex-wrap items-center gap-3 text-purple-200">
@@ -1922,12 +1922,14 @@ export default function App() {
                       <div className="text-xs font-semibold text-[#c9c0a8] mb-2.5">
                         Operation Mode &amp; Enemy Faction
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                         {DIFFICULTY_LIST.map((id) => {
                           const d = DIFFICULTY_DEFINITIONS[id];
                           const active = !titleSandbox && titleDiff === id;
                           const activeCls =
-                            id === 'expert'
+                            id === 'nightmare'
+                              ? 'bg-rose-950/65 border-rose-500 text-rose-50 shadow-[0_0_12px_rgba(244,63,94,0.3)]'
+                              : id === 'expert'
                               ? 'bg-red-600/22 border-red-500 text-white'
                               : id === 'elite'
                               ? 'bg-[#7c6848]/20 border-[#8a7654] text-white'
@@ -1935,7 +1937,9 @@ export default function App() {
                               ? 'bg-[#9e2a24]/16 border-[#9e2a24] text-white'
                               : 'bg-[#d99026]/16 border-[#d99026] text-white';
                           const tagCls =
-                            id === 'expert'
+                            id === 'nightmare'
+                              ? 'text-rose-300'
+                              : id === 'expert'
                               ? 'text-red-300'
                               : id === 'elite'
                               ? 'text-[#d4be94]'
@@ -2003,6 +2007,8 @@ export default function App() {
                                     ? 'PMC'
                                     : id === 'elite'
                                     ? 'Elite'
+                                    : id === 'nightmare'
+                                    ? 'Nightmare'
                                     : 'Globex'}{' '}
                                   ({d.maxWaves}w)
                                 </button>
@@ -2013,9 +2019,11 @@ export default function App() {
                       ) : (
                         <div className="mt-3 p-3 rounded-[2px] bg-[#161a15] border border-[#343b35] text-xs text-[#c9c0a8] leading-relaxed">
                           <p className="italic">&ldquo;{titleDiffDef.lore}&rdquo;</p>
-                          {(titleDiff === 'elite' || titleDiff === 'expert') && (
+                          {(titleDiff === 'elite' || titleDiff === 'expert' || titleDiff === 'nightmare') && (
                             <div className="mt-2 text-[11px] font-mono text-[#9a927d]">
-                              {titleDiff === 'elite'
+                              {titleDiff === 'nightmare'
+                                ? 'Drone ambush convoy · Burning escort truck · Injured Command Post · 1.85× fuel drain · Paper Map'
+                                : titleDiff === 'elite'
                                 ? 'Tower death enabled · Morale critical · Repair drones & Supply Trucks recommended'
                                 : 'Hyper-aggressive tower targeting · Highest Credit rewards · Supply Truck essential'}
                             </div>
@@ -2166,7 +2174,7 @@ export default function App() {
                     <div className="space-y-2.5 pt-4 border-t border-[#343b35]/80">
                       <div className="text-xs text-[#9a927d] tabular-nums">
                         {titleSandbox
-                          ? `Sandbox · ${titleDiff === 'expert' ? 'Globex' : titleDiff === 'elite' ? 'Elite' : titleDiff === 'intermediate' ? 'PMC' : 'Insurgents'} ${titleDiffDef.maxWaves}w · Equipped Loadout`
+                          ? `Sandbox · ${titleDiff === 'nightmare' ? 'Nightmare' : titleDiff === 'expert' ? 'Globex' : titleDiff === 'elite' ? 'Elite' : titleDiff === 'intermediate' ? 'PMC' : 'Insurgents'} ${titleDiffDef.maxWaves}w · Equipped Loadout`
                           : `${titleDiffDef.maxWaves} Waves · ${titleDiffDef.name} · Start $${titleDiffDef.startCash}`}
                       </div>
                       {profile.equippedTowers.length === 0 && (
@@ -2711,7 +2719,7 @@ export default function App() {
                               </div>
 
                               <button
-                                onClick={() => { setConvoyState({ difficulty: 'expert', isSandbox: false }); }}
+                                onClick={() => { setConvoyState({ difficulty: 'nightmare', isSandbox: false }); }}
                                 disabled={!isUnlocked}
                                 className={`w-full py-1.5 px-3 rounded-[2px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                                   !isUnlocked
@@ -2742,6 +2750,23 @@ export default function App() {
                 })()}
 
                 {/* Events are selected inside the Humvee convoy map only; removed from deployment tab. */}
+                <div className="rounded-[2px] border border-[#48d1e8]/40 bg-[#0b181c]/90 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#48d1e8]">
+                      Special Events · Convoy Dispatch Only
+                    </div>
+                    <p className="text-xs text-[#c8dce0]">
+                      <strong className="text-white">Detour</strong>, <strong className="text-white">Project Mire</strong>, <strong className="text-white">Harbor Leviathan</strong>, and <strong className="text-white">Storm Surge</strong> are launched from the <strong className="text-[#f0ad42]">Events</strong> tab aboard the Humvee Convoy.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setConvoyState({ difficulty: titleDiff, isSandbox: false })}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-[2px] bg-[#f0ad42] hover:bg-[#f5c064] text-[#14120c] text-xs font-bold cursor-pointer shrink-0 transition-colors"
+                  >
+                    Board Humvee Convoy
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
                 {false && (
                 <>{/* Featured Special Event: Detour: Stranded World (13 Waves · 2 Endings) */}
                 <div className="rounded-[2px] bg-gradient-to-br from-[#231032] via-[#171122] to-[#0f1014] border border-purple-500/55 p-5 md:p-6 shadow-xl space-y-5">
@@ -3065,7 +3090,7 @@ export default function App() {
                 </div>
                 </>)}
 
-                {/* Secret Challenge: The Missing Cave (Void Miner Unlock + Savior Cutscene) */}
+                {/* Secret Challenge: The Missing Cave (Void Syphoner Unlock + Savior Cutscene) */}
                 <div className="rounded-[2px] bg-[#160f1e] border border-[#8a7654]/45 p-4 md:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
@@ -3083,7 +3108,7 @@ export default function App() {
                     </div>
                     <p className="text-sm text-[#dfd8c4] leading-relaxed max-w-2xl">
                       Deploy to <strong className="text-[#e8c682]">Nightmare Chapter I</strong> (Desert Outpost) and search the north-east ridge to locate the hidden <strong className="text-[#d4be94]">Missing Cave</strong>.
-                      Interact with it to make all enemies <strong className="text-[#d96963]">3× stronger</strong> — defeat the final boss to witness the <strong className="text-[#d4be94]">Void Miner Savior Cutscene</strong> and unlock <strong className="text-[#d4be94]">VOIDMINER</strong>.
+                      Interact with it to make all enemies <strong className="text-[#d96963]">3× stronger</strong> — defeat the final boss to witness the <strong className="text-[#d4be94]">Void Syphoner Savior Cutscene</strong> and unlock <strong className="text-[#d4be94]">VOID SYPHONER</strong>.
                     </p>
                   </div>
                   <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
@@ -3994,7 +4019,9 @@ export default function App() {
                             onClick={() => setCodexTab(id)}
                             className={`px-3 py-1.5 rounded-[2px] border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                               selected
-                                ? id === 'expert'
+                                ? id === 'nightmare'
+                                  ? 'bg-rose-950/70 border-rose-500 text-rose-100'
+                                  : id === 'expert'
                                   ? 'bg-red-600/25 border-red-500 text-red-100'
                                   : id === 'elite'
                                   ? 'bg-[#7c6848]/25 border-[#8a7654] text-[#d4be94]'
@@ -4016,7 +4043,9 @@ export default function App() {
                   </div>
                   <p
                     className={`pl-3 border-l-2 text-xs text-[#c9c0a8] leading-relaxed italic ${
-                      codexTab === 'expert'
+                      codexTab === 'nightmare'
+                        ? 'border-rose-500'
+                        : codexTab === 'expert'
                         ? 'border-red-500'
                         : codexTab === 'elite'
                         ? 'border-[#8a7654]'
@@ -4176,16 +4205,27 @@ export default function App() {
 
                 <span className="h-4 w-px shrink-0 bg-[#40493e]" />
 
-                {/* Base Health — segmented bar + hit flash */}
+                {/* Base Health — segmented bar + Base Overheal + hit flash */}
                 <div className={`flex shrink-0 items-center gap-1 border border-transparent px-0.5 py-0.5 transition-colors ${hpFlash ? 'hp-hit-flash' : ''}`}>
                   <Heart className="h-3.5 w-3.5 shrink-0 text-[#c83e37]" />
                   <span className="font-mono font-bold text-[#ede7d5]">{snap.baseHp}</span>
-                  <div className="hidden items-center gap-[2px] md:flex" aria-label={`Base health ${snap.baseHp} of ${snap.maxBaseHp}`}>
+                  {(snap.baseOverheal ?? 0) > 0 && (
+                    <span
+                      className="rounded-[2px] border border-fuchsia-400/70 bg-fuchsia-950/85 px-1 py-0.5 font-mono text-[9px] font-bold text-fuchsia-200 tabular-nums"
+                      title={`Overheal Pool: +${snap.baseOverheal} HP (${snap.baseHp + (snap.baseOverheal ?? 0)} / ${snap.maxBaseHp} effective)`}
+                    >
+                      +{snap.baseOverheal} OH
+                    </span>
+                  )}
+                  <div className="hidden items-center gap-[2px] md:flex" aria-label={`Base health ${snap.baseHp} of ${snap.maxBaseHp}${(snap.baseOverheal ?? 0) > 0 ? ` plus ${snap.baseOverheal} overheal` : ''}`}>
                     {Array.from({ length: 10 }).map((_, i) => {
                       const filled = hpRatio > i / 10;
                       const color = hpRatio <= 0.3 ? 'bg-[#c83e37]' : hpRatio <= 0.6 ? 'bg-[#d99026]' : 'bg-[#8ea868]';
                       return <span key={i} className={`h-2.5 w-1.5 ${filled ? color : 'bg-[#2a2f29]'}`} />;
                     })}
+                    {(snap.baseOverheal ?? 0) > 0 && (
+                      <span className="ml-0.5 h-2.5 w-2 rounded-[1px] bg-fuchsia-400 shadow-[0_0_6px_rgba(232,121,249,0.75)]" />
+                    )}
                   </div>
                 </div>
 
@@ -4220,7 +4260,17 @@ export default function App() {
                 {snap.isSandbox ? (
                   <span className="text-[#c2ac7c]">SANDBOX</span>
                 ) : (
-                  <span className={snap.difficulty === 'expert' ? 'text-[#e0564f]' : snap.difficulty === 'elite' ? 'text-[#d99026]' : 'text-[#b6cf8a]'}>
+                  <span
+                    className={
+                      snap.difficulty === 'nightmare'
+                        ? 'text-rose-400 font-bold'
+                        : snap.difficulty === 'expert'
+                        ? 'text-[#e0564f]'
+                        : snap.difficulty === 'elite'
+                        ? 'text-[#d99026]'
+                        : 'text-[#b6cf8a]'
+                    }
+                  >
                     {currentDiff.name}
                   </span>
                 )}
@@ -4644,7 +4694,11 @@ export default function App() {
                       {sel.isOnePath || sel.branchState === 'linear'
                         ? sel.type === 'strike_team'
                           ? `LV ${Math.min(sel.topTier + 1, 6)} / 6`
-                          : sel.type === 'hideout'
+                          : sel.type === 'hideout' ||
+                            sel.type === 'void_miner' ||
+                            sel.type === 'headhunter' ||
+                            sel.type === 'leviathan' ||
+                            (sel.type === 'starbreaker' && (!sel.activeModId || sel.activeModId === 'default'))
                           ? `LV ${Math.min(sel.topTier + 1, 5)} / 5`
                           : `LV ${Math.min(sel.topTier, sel.maxTier ?? 5)} / ${sel.maxTier ?? 5}`
                         : sel.branchState
@@ -4677,6 +4731,26 @@ export default function App() {
                         className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold border ${DAMAGE_TYPE_META[sel.damageType].badgeClass}`}
                       >
                         {DAMAGE_TYPE_META[sel.damageType].label}
+                      </span>
+                    )}
+                    {sel.ignoreMaxDamage && (
+                      <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold border bg-fuchsia-950/90 border-fuchsia-400/75 text-fuchsia-200">
+                        IGNORE MAX DMG
+                      </span>
+                    )}
+                    {sel.killImmune && (
+                      <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold border bg-amber-950/90 border-amber-400/75 text-amber-200">
+                        KILL IMMUNE
+                      </span>
+                    )}
+                    {sel.type === 'starbreaker' && (!sel.activeModId || sel.activeModId === 'default') && (
+                      <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold border bg-slate-800 border-cyan-500/60 text-cyan-200">
+                        SINGLE-TARGET
+                      </span>
+                    )}
+                    {(sel.voidOverhealPerWave ?? 0) > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono font-bold border bg-emerald-950/90 border-emerald-400/70 text-emerald-200">
+                        +{sel.voidOverhealPerWave} OVERHEAL
                       </span>
                     )}
                     {sel.onCliff && (
@@ -4835,8 +4909,8 @@ export default function App() {
                 </div>
               )}
 
-              {/* Elite / Expert Structure HP Bar */}
-              {(snap.difficulty === 'elite' || snap.difficulty === 'expert') && !snap.isSandbox && sel.maxHp && sel.maxHp > 0 && (
+              {/* Elite / Expert / Nightmare Structure HP Bar */}
+              {(snap.difficulty === 'elite' || snap.difficulty === 'expert' || snap.difficulty === 'nightmare') && !snap.isSandbox && sel.maxHp && sel.maxHp > 0 && (
                 <div className="mb-3">
                   <div className="flex items-center justify-between text-[11px] mb-1 tabular-nums">
                     <span className="inline-flex items-center gap-1 text-[#9a927d]">
@@ -5518,9 +5592,22 @@ export default function App() {
                 </div>
               )}
 
-              {/* Headhunter Void Executioner Readout */}
+              {/* Headhunter Cryo-Void Executioner Readout */}
               {sel.type === 'headhunter' && (
                 <div className="mb-3 space-y-1.5 text-xs tabular-nums">
+                  <div className="flex flex-wrap gap-1 mb-1">
+                    <span className="px-1.5 py-0.5 rounded-[2px] border border-cyan-400/70 bg-cyan-950/80 text-[9.5px] font-mono font-bold text-cyan-200">
+                      2× ARMOR/SHIELD/BIO
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded-[2px] border border-rose-400/70 bg-rose-950/80 text-[9.5px] font-mono font-bold text-rose-200">
+                      5TH CRIT (4×)
+                    </span>
+                    {sel.headhunterSlowAura && (
+                      <span className="px-1.5 py-0.5 rounded-[2px] border border-sky-400/70 bg-sky-950/80 text-[9.5px] font-mono font-bold text-sky-200">
+                        25% BOSS SLOW AURA
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center justify-between">
                     <span className="text-[#9a927d]">Crit Swing (5th)</span>
                     <span className="font-mono font-semibold text-[#c2ac7c]">
@@ -5528,84 +5615,110 @@ export default function App() {
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[#9a927d]">Trophy Stacks</span>
-                    <span className="font-mono font-semibold text-[#b6c9b4]">
-                      {sel.trophyStacks ?? 0} / {sel.trophyMaxStacks ?? 12} (+{sel.trophyDamageBonusPct ?? 0}% Dmg)
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 bg-[#282f28] rounded-sm overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-cyan-500 to-blue-400 transition-all duration-150"
-                      style={{
-                        width: `${Math.min(100, ((sel.trophyStacks ?? 0) / Math.max(1, sel.trophyMaxStacks ?? 12)) * 100)}%`,
-                      }}
-                    />
+                    <span className="text-[#9a927d]">Cleave Arc</span>
+                    <span className="font-mono font-semibold text-[#9ec278]">Sweeping Collision · Rng 7</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[#9a927d]">vs Defense</span>
-                    <span className="font-mono font-semibold text-[#9ec278]">2× Damage · Uncapped Cleave</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#9a927d]">Cleave Slow</span>
+                    <span className="text-[#9a927d]">Armor / Crit Peak</span>
                     <span className="font-mono font-semibold text-[#22d3ee]">
-                      {sel.headhunterSlowPercent ?? 35}%
+                      {(sel.damage * 2).toLocaleString()} / {(sel.damage * 4).toLocaleString()} DMG
                     </span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#9a927d]">Resistance Shred</span>
-                    <span className="font-mono font-semibold text-[#f0ad42]">
-                      {sel.stripsAllResists
-                        ? `PURGE ALL (${sel.shredPercent ?? 65}%)`
-                        : `${sel.shredPercent ?? 15}% Shred`}
-                    </span>
-                  </div>
-                  {sel.killImmune && (
+                  {sel.headhunterSlowAura && (
                     <div className="flex items-center justify-between">
-                      <span className="text-[#9a927d]">Kill Immunity</span>
-                      <span className="font-mono font-semibold text-[#f0ad42]">IMMUNE</span>
+                      <span className="text-[#9a927d]">Apex Slow Aura</span>
+                      <span className="font-mono font-semibold text-sky-300">
+                        {sel.headhunterSlowPercent ?? 25}% (Incl. Bosses)
+                      </span>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Leviathan Bullet / Beam Mode Switcher */}
+              {/* Leviathan Hydro-Lance Mode Switcher & Tidal Judgement [F] */}
               {sel.type === 'leviathan' && (
                 <div className="mb-3 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-[#9a927d]">Beam Mode</span>
-                    <span className="font-mono font-semibold uppercase text-[#b6c9b4]">
-                      {sel.leviathanMode ?? 'water'}
+                    <span className="text-[#9a927d]">Hydro-Lance Mode</span>
+                    <span className="font-mono font-semibold uppercase text-sky-300">
+                      {sel.tidalJudgementActive
+                        ? 'TIDAL JUDGEMENT'
+                        : (sel.leviathanMode ?? 'pressure_shards').replace(/_/g, ' ')}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     {([
-                      { id: 'water', label: 'Water', hint: `${sel.leviathanFreezePct ?? 25}% Slow · 2× Fire`, cls: 'bg-[#5f7863]/25 border-[#6f8672] text-[#b6c9b4]' },
-                      { id: 'fire', label: 'Fire', hint: 'Burn · Melt Def', cls: 'bg-orange-500/25 border-orange-400 text-orange-200' },
-                      { id: 'metal', label: 'Metal', hint: 'Pure DPS', cls: 'bg-slate-400/25 border-slate-300 text-white' },
+                      {
+                        id: 'pressure_shards',
+                        label: 'Shards',
+                        unlocked: !!sel.leviathanShardsUnlocked,
+                        lockHint: 'LV 3',
+                        cls: 'bg-sky-500/30 border-sky-400 text-sky-100',
+                      },
+                      {
+                        id: 'freezing_beam',
+                        label: 'Freeze',
+                        unlocked: !!sel.leviathanShardsUnlocked,
+                        lockHint: 'LV 3',
+                        cls: 'bg-cyan-500/30 border-cyan-300 text-cyan-100',
+                      },
+                      {
+                        id: 'thermal_rupture',
+                        label: 'Thermal',
+                        unlocked: !!sel.leviathanThermalUnlocked,
+                        lockHint: 'LV 4',
+                        cls: 'bg-orange-500/30 border-orange-400 text-orange-100',
+                      },
                     ] as const).map((m) => {
-                      const active = (sel.leviathanMode ?? 'water') === m.id;
+                      const active = (sel.leviathanMode ?? 'pressure_shards') === m.id && m.unlocked;
                       return (
                         <button
                           key={m.id}
+                          disabled={!m.unlocked}
                           onClick={() => engineRef.current?.setLeviathanMode(sel.id, m.id)}
-                          className={`px-2 py-1.5 rounded border text-[11px] font-semibold cursor-pointer transition-colors ${
-                            active
-                              ? m.cls
-                              : 'bg-[#0b1016] border-[#343b35] text-[#9a927d] hover:text-[#ede7d5] hover:border-[#5d685f]'
+                          className={`px-1.5 py-1.5 rounded-[2px] border text-[10.5px] font-mono font-bold transition-colors ${
+                            !m.unlocked
+                              ? 'bg-[#0b1016]/70 border-[#283039] text-slate-500 cursor-not-allowed'
+                              : active
+                              ? `${m.cls} cursor-pointer`
+                              : 'bg-[#0b1016] border-[#343b35] text-[#9a927d] hover:text-[#ede7d5] hover:border-[#5d685f] cursor-pointer'
                           }`}
                         >
-                          {m.label}
+                          {m.label}{!m.unlocked ? ` (${m.lockHint})` : ''}
                         </button>
                       );
                     })}
                   </div>
                   <div className="text-[10px] text-[#9a927d] leading-snug">
-                    {(sel.leviathanMode ?? 'water') === 'water'
-                      ? `Slows (${sel.leviathanFreezePct ?? 25}%) & gradually freezes solid · 2× dmg vs fire foes.`
-                      : (sel.leviathanMode ?? 'water') === 'fire'
-                      ? 'Applies burning DoT and melts enemy defenses & resistances.'
-                      : 'Concentrated high-velocity metal beam for pure single-target DPS.'}
+                    {sel.tidalJudgementActive
+                      ? 'ALL 3 MODES MERGED: +50% Shards DMG + Frost Freeze + 25% Defense Shred!'
+                      : !sel.leviathanShardsUnlocked
+                      ? 'Base Hydro-Lance (+25% DMG & +20% cooling slow vs Fire enemies). Reach LV 3 to unlock modes.'
+                      : (sel.leviathanMode ?? 'pressure_shards') === 'pressure_shards'
+                      ? 'Pressure Shards: +50% base Hydro-Lance damage.'
+                      : (sel.leviathanMode ?? 'pressure_shards') === 'freezing_beam'
+                      ? 'Freezing Beam: 30% chill slow, stacks frost to freeze solid (1.2s).'
+                      : 'Thermal Rupture: Superheated steam beam shreds 25% defense/armor.'}
                   </div>
+                  {sel.tidalJudgementUnlocked && (
+                    <button
+                      disabled={!sel.tidalJudgementReady}
+                      onClick={() => engineRef.current?.triggerLeviathanTidalJudgement(sel.id)}
+                      className={`w-full py-1.5 rounded-[2px] border font-mono text-[11px] font-bold tracking-wider uppercase transition-colors ${
+                        sel.tidalJudgementActive
+                          ? 'bg-gradient-to-r from-sky-600/45 via-cyan-500/45 to-orange-500/45 border-cyan-300 text-white cursor-default'
+                          : sel.tidalJudgementReady
+                          ? 'bg-gradient-to-r from-sky-600/35 via-cyan-500/35 to-orange-500/35 border-sky-300 text-sky-100 hover:brightness-125 cursor-pointer'
+                          : 'bg-slate-900/80 border-slate-700 text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      {sel.tidalJudgementActive
+                        ? `TIDAL JUDGEMENT ACTIVE · ${(sel.tidalJudgementTimer ?? 0).toFixed(1)}s`
+                        : sel.tidalJudgementReady
+                        ? 'TIDAL JUDGEMENT [F] · FREE'
+                        : `TIDAL JUDGEMENT · ${(sel.tidalJudgementCooldown ?? 0).toFixed(1)}s CD`}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -5686,33 +5799,28 @@ export default function App() {
 
               {/* AC-130 moved to JTAC Tactical Tablet */}
 
-              {/* Voidminer Essence Extraction & Overheal Readout */}
+              {/* Void Syphoner Cash Gain & Base Overheal Readout */}
               {sel.type === 'void_miner' && (
                 <div className="mb-3 space-y-1.5 text-xs tabular-nums">
-                  {sel.voidMinerDormant && (
-                    <div className="px-2 py-1.5 rounded-[2px] bg-fuchsia-950/75 border border-fuchsia-400/60 text-fuchsia-200 font-mono text-[10px] font-bold tracking-wider uppercase text-center">
-                      DORMANT UNTIL WAVE 11
-                    </div>
-                  )}
                   <div className="flex justify-between">
-                    <span className="text-[#9a927d]">Wave Cash Payout</span>
+                    <span className="text-[#9a927d]">Wave Cash Gain</span>
                     <span className="font-mono font-semibold text-[#f0ad42]">
-                      +${(sel.voidRoundCash ?? 45).toLocaleString()} / wave
+                      +${(sel.voidRoundCash ?? 135).toLocaleString()} / wave
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#9a927d]">Void Essence (Round)</span>
-                    <span className="font-mono font-semibold text-[#d4be94]">{sel.voidEssence ?? 0}</span>
+                    <span className="text-[#9a927d]">Base Overheal</span>
+                    <span className="font-mono font-semibold text-fuchsia-300">
+                      +{sel.voidOverhealPerWave ?? sel.voidRoundHeal ?? 20} HP / wave
+                    </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#9a927d]">End-of-Round Heal</span>
-                    <span className="font-mono font-semibold text-[#9ec278]">
-                      +{sel.voidRoundHeal ?? 15} HP (Overheals Max)
-                    </span>
+                    <span className="text-[#9a927d]">Damage Cap</span>
+                    <span className="font-mono font-semibold text-[#9ec278]">Ignored (100% Raw)</span>
                   </div>
                   {(sel.voidBaseHpAdded ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span className="text-[#9a927d]">Base Max HP Added</span>
+                      <span className="text-[#9a927d]">Total Overheal Granted</span>
                       <span className="font-mono font-semibold text-[#d4be94]">+{sel.voidBaseHpAdded} HP</span>
                     </div>
                   )}
@@ -6049,7 +6157,16 @@ export default function App() {
                       hotkey="E"
                       tier={sel.topTier}
                       maxTier={sel.maxTier ?? 5}
-                      displayOffset={sel.type === 'strike_team' || sel.type === 'hideout' ? 1 : 0}
+                      displayOffset={
+                        sel.type === 'strike_team' ||
+                        sel.type === 'hideout' ||
+                        sel.type === 'void_miner' ||
+                        sel.type === 'headhunter' ||
+                        sel.type === 'leviathan' ||
+                        (sel.type === 'starbreaker' && (!sel.activeModId || sel.activeModId === 'default'))
+                          ? 1
+                          : 0
+                      }
                       locked={sel.topLocked}
                       disabledReason={sel.mechAirlifting ? 'AIRLIFT IN PROGRESS' : undefined}
                       upgrade={sel.nextTop}
@@ -6720,7 +6837,7 @@ export default function App() {
             );
           })()}
 
-          {/* Subtle Pulsing Purple Perimeter Glow (Wave 10+ hidden Void Miner cave signal) */}
+          {/* Subtle Pulsing Purple Perimeter Glow (Wave 10+ hidden Void Syphoner cave signal) */}
           {snap.voidCave?.signalActive && !snap.ac130?.active && (
             <div
               className="pointer-events-none fixed inset-0 z-10 animate-pulse"
@@ -6847,7 +6964,7 @@ export default function App() {
                       Missing Cave Discovered
                     </div>
                     <div className="text-[#dfd8c4] text-[11px]">
-                      Unsealing the cave makes all enemies <strong className="text-[#d96963]">3× stronger</strong>. Defeat the boss to unlock Voidminer!
+                      Unsealing the cave makes all enemies <strong className="text-[#d96963]">3× stronger</strong>. Defeat the boss to unlock Void Syphoner!
                     </div>
                   </div>
                   <button
@@ -7080,7 +7197,7 @@ export default function App() {
             );
           })()}
 
-          {/* Void Miner Savior Cutscene Cinematic Overlay */}
+          {/* Void Syphoner Savior Cutscene Cinematic Overlay */}
           {snap.saviorCutscene?.active && (() => {
             const sc = snap.saviorCutscene!;
             const pct = sc.duration > 0 ? Math.max(0, Math.min(100, (sc.elapsed / sc.duration) * 100)) : 0;
@@ -7132,7 +7249,7 @@ export default function App() {
                       className="text-3xl sm:text-5xl font-bold text-white tracking-tight"
                       style={{ fontFamily: 'var(--font-display)' }}
                     >
-                      VOIDMINER UNLOCKED
+                      VOID SYPHONER UNLOCKED
                     </div>
                     <div className="font-mono text-xs text-[#9ec278] mt-1.5">
                       +1,000 CR · Void Savior Badge Earned
@@ -7347,7 +7464,7 @@ export default function App() {
               </div>
 
               {/* Elite Mode Incident Badges */}
-              {aar && (snap.difficulty === 'elite' || snap.difficulty === 'expert' || aar.towersDestroyed > 0 || aar.traitorsTurned > 0) && (
+              {aar && (snap.difficulty === 'elite' || snap.difficulty === 'expert' || snap.difficulty === 'nightmare' || aar.towersDestroyed > 0 || aar.traitorsTurned > 0) && (
                 <div className="flex flex-wrap items-center gap-2 mb-4 text-xs font-mono tabular-nums">
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#9e2a24]/15 border border-[#9e2a24]/40 text-[#e8b0ac]">
                     <ShieldAlert className="w-3.5 h-3.5 text-[#d96963]" />
@@ -7498,7 +7615,7 @@ export default function App() {
         );
       })()}
 
-      {/* Void Miner Commander Discovery Cutscene (Step 2 of 3-Stage Unlock) */}
+      {/* Void Syphoner Commander Discovery Cutscene (Step 2 of 3-Stage Unlock) */}
       {snap?.voidMinerCutsceneActive && (
         <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/88 p-4">
           <div className="w-full max-w-2xl border border-purple-500/80 bg-[#120b1a] shadow-2xl overflow-hidden">
@@ -7594,6 +7711,8 @@ export default function App() {
           onUiClick={() => engineRef.current?.playUiClick()}
           onEngineAudio={(lvl) => engineRef.current?.setConvoyEngine(lvl)}
           onSlapSfx={() => engineRef.current?.playHeadSlap()}
+          onIdroidBootSfx={() => engineRef.current?.playIdroidBoot()}
+          onPaperUnfoldSfx={() => engineRef.current?.playPaperUnfold()}
           profile={profile}
           onDeployChallenge={(challengeId) => {
             engineRef.current?.playUiLatch();

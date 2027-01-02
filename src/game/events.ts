@@ -145,7 +145,7 @@ export const GAME_EVENTS: GameEventDef[] = [
     dates: 'Classified · Nightmare Ch. I Only',
     classification: 'Secret',
     subtitle: 'Search the north-east ridge of Desert Outpost in Nightmare Chapter I. Disturb the cave for 3× stronger hostiles and a boss showdown.',
-    rewardSummary: 'Unlocks Void Miner · +1,000 CR',
+    rewardSummary: 'Unlocks Void Syphoner · +1,000 CR',
     waveLabel: 'Ch. I Side-Op',
     trackId: 'event_void_cave',
     action: 'void_cave',

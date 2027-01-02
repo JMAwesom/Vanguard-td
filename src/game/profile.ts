@@ -725,7 +725,7 @@ export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
     t3RangeBonusPct: 13,
     t3IncomePct: 10,
     passiveName: 'Void Extraction',
-    passiveDesc: 'Grants +13% range and boosts Void Miner end-of-round income & essence cash to +10% total.',
+    passiveDesc: 'Grants +13% range and boosts Void Syphoner end-of-round income & essence cash to +10% total.',
     passiveStatus: 'live',
   },
   arbalist: {
@@ -799,6 +799,24 @@ export const TOWER_MASTERY_DEFS: Record<TowerType, TowerMasteryDef> = {
     passiveName: 'High-Brass Choke',
     passiveDesc: 'Heavy Bullet shells pierce packed armor and unlock Buck-Breaker / Viper-Choke in the Mod Bay.',
     passiveStatus: 'live',
+  },
+  helicopter_base: {
+    ...makePendingMastery('helicopter_base', 14, 26, 12, 1.35),
+    passiveName: 'Rotor Wing Doctrine',
+    passiveDesc: 'Mastery Rework — Coming Soon / Disabled for Balance.',
+    passiveStatus: 'pending',
+  },
+  gunship_runway: {
+    ...makePendingMastery('gunship_runway', 16, 28, 12, 1.4),
+    passiveName: 'Pylon Saturation',
+    passiveDesc: 'Mastery Rework — Coming Soon / Disabled for Balance.',
+    passiveStatus: 'pending',
+  },
+  jet_air_base: {
+    ...makePendingMastery('jet_air_base', 18, 30, 14, 1.45),
+    passiveName: 'Supersonic CAP',
+    passiveDesc: 'Mastery Rework — Coming Soon / Disabled for Balance.',
+    passiveStatus: 'pending',
   },
 };
 
@@ -2002,6 +2020,24 @@ export const TOWER_SHOP_ITEMS: ShopItem[] = [
     cost: 3200,
     tagline: 'Fabrication Heavy Mech · PlaneDrop deploy. Autocannons, Thermal Visor, Rocket Pod, Dual Miniguns & Rail-Laser.',
   },
+  {
+    type: 'helicopter_base',
+    cost: 9500,
+    requiredLevel: 38,
+    tagline: 'Phase 2 Air Wing · 3-Slot cumulative Helipad (10 levels). UH-1 Huey starter + mix-and-match USA / Russia / China / Europe attack choppers.',
+  },
+  {
+    type: 'gunship_runway',
+    cost: 12000,
+    requiredLevel: 46,
+    tagline: 'Phase 2 Air Wing · 3-Slot cumulative Gunship Airstrip (10 levels). AC-47 Spooky starter + AC-130, An-12, Tu-95, Y-9 & A400M pylon batteries.',
+  },
+  {
+    type: 'jet_air_base',
+    cost: 14500,
+    requiredLevel: 54,
+    tagline: 'Phase 2 Air Wing · 3-Slot cumulative Jet Air Base (10 levels). F-4 Phantom starter + A-10, F-16, F-22, B-2, MiG-29, Su-57, J-20 & Typhoon CAP.',
+  },
 ];
 
 export interface UnobtainableTowerInfo {
@@ -2111,6 +2147,7 @@ export const ALL_TOWER_TYPES: TowerType[] = [
   'cobalt_9', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner',
   'arbalist', 'meltdown', 'harvester', 'sonic_soldier',
   'first_responders', 'marksman', 'vanguard_mech', 'scout', 'droid_station', 'supply_line', 'starbreaker', 'shotgunner',
+  'helicopter_base', 'gunship_runway', 'jet_air_base',
 ];
 
 export function isAdminName(name: string): boolean {
@@ -2197,6 +2234,8 @@ export function loadProfile(): PlayerProfile {
         ? 'strike_team'
         : id === 'barracks' || id === 'contractor'
         ? 'hideout'
+        : id === 'voidminer' || id === 'void_syphoner'
+        ? 'void_miner'
         : id;
     const remapRecord = <T,>(rec: Record<string, T> | undefined): Record<string, T> => {
       if (!rec || typeof rec !== 'object') return {};

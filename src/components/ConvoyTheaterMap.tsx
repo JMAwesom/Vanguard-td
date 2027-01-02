@@ -15,6 +15,8 @@ interface ConvoyTheaterMapProps {
   accountLevel: number;
   completedCampaignNodes: readonly string[];
   onSelectNode: (nodeKey: string) => void;
+  interactive?: boolean;
+  isNightmare?: boolean;
 }
 
 const NODE_LAYOUT: Record<CampaignMapNode['slot'], { x: number; y: number; short: string; coord: string }> = {
@@ -79,6 +81,8 @@ export const ConvoyTheaterMap: React.FC<ConvoyTheaterMapProps> = ({
   accountLevel,
   completedCampaignNodes,
   onSelectNode,
+  interactive = true,
+  isNightmare = false,
 }) => {
   const dotCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -187,8 +191,9 @@ export const ConvoyTheaterMap: React.FC<ConvoyTheaterMapProps> = ({
       <div
         className="relative h-[220px] w-full shrink-0 overflow-hidden border-b-2 border-[#5b4d38] sm:h-[250px]"
         style={{
-          background:
-            'radial-gradient(circle at 38% 45%, #d9c9a3 0%, #c6b186 58%, #ab946c 100%)',
+          background: isNightmare
+            ? 'radial-gradient(circle at 38% 45%, #ceb894 0%, #b5976f 58%, #8f6f4c 100%)'
+            : 'radial-gradient(circle at 38% 45%, #d9c9a3 0%, #c6b186 58%, #ab946c 100%)',
         }}
       >
         {/* Topographic paper map SVG artwork */}
@@ -276,8 +281,14 @@ export const ConvoyTheaterMap: React.FC<ConvoyTheaterMapProps> = ({
         </div>
 
         {/* Rubber Stamp: GPS DENIED */}
-        <div className="pointer-events-none absolute right-2.5 top-2 -rotate-3 border-2 border-[#8c1d18]/85 bg-[#d9c7a0]/75 px-2 py-0.5 font-mono text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#8c1d18]">
-          GPS DENIED · EW ACTIVE
+        <div
+          className={`pointer-events-none absolute right-2.5 top-2 -rotate-3 border-2 px-2 py-0.5 font-mono text-[9px] font-extrabold uppercase tracking-[0.14em] ${
+            isNightmare
+              ? 'border-[#7f1d1d] bg-[#3b1514]/85 text-[#fca5a5]'
+              : 'border-[#8c1d18]/85 bg-[#d9c7a0]/75 text-[#8c1d18]'
+          }`}
+        >
+          {isNightmare ? 'GPS JAMMED · HOSTILE SWARM' : 'GPS DENIED · EW ACTIVE'}
         </div>
 
         {/* Interactive Pushpin Sector Markers */}
@@ -289,9 +300,12 @@ export const ConvoyTheaterMap: React.FC<ConvoyTheaterMapProps> = ({
           return (
             <button
               key={node.key}
-              onClick={() => onSelectNode(node.key)}
+              disabled={!interactive}
+              onClick={() => interactive && onSelectNode(node.key)}
               style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 border px-2 py-1 text-left transition cursor-pointer w-[84px] sm:w-[96px] shadow-[0_3px_6px_rgba(32,20,8,0.45)] ${
+              className={`absolute -translate-x-1/2 -translate-y-1/2 border px-2 py-1 text-left transition w-[84px] sm:w-[96px] shadow-[0_3px_6px_rgba(32,20,8,0.45)] ${
+                !interactive ? 'opacity-65 cursor-wait' : 'cursor-pointer'
+              } ${
                 active
                   ? 'z-20 border-[#8c1d18] bg-[#f7edd2] text-[#2a1d0f] ring-2 ring-[#8c1d18]/50 scale-105'
                   : completed
@@ -321,6 +335,14 @@ export const ConvoyTheaterMap: React.FC<ConvoyTheaterMapProps> = ({
             </button>
           );
         })}
+
+        {!interactive && (
+          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[#1e160d]/55 backdrop-blur-[1px]">
+            <div className="border-2 border-[#8c1d18] bg-[#2a2016]/95 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#f5d590] shadow-lg animate-pulse">
+              {isNightmare ? 'Unfolding Scorched Field Map...' : 'Unfolding Paper Map...'}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -385,9 +407,12 @@ export const ConvoyTheaterMap: React.FC<ConvoyTheaterMapProps> = ({
         return (
           <button
             key={node.key}
-            onClick={() => onSelectNode(node.key)}
+            disabled={!interactive}
+            onClick={() => interactive && onSelectNode(node.key)}
             style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 border px-2 py-1 text-left transition cursor-pointer w-[84px] sm:w-[96px] ${
+            className={`absolute -translate-x-1/2 -translate-y-1/2 border px-2 py-1 text-left transition w-[84px] sm:w-[96px] ${
+              !interactive ? 'opacity-65 cursor-wait' : 'cursor-pointer'
+            } ${
               active
                 ? 'z-20 border-[#f0ad42] bg-[#162730]/92 text-white shadow-[0_0_16px_rgba(240,173,66,0.55)]'
                 : completed
@@ -419,6 +444,14 @@ export const ConvoyTheaterMap: React.FC<ConvoyTheaterMapProps> = ({
           </button>
         );
       })}
+
+      {!interactive && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[#041018]/65 backdrop-blur-[1px]">
+          <div className="border border-[#48d1e8] bg-[#08202b]/95 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#8be8fa] shadow-[0_0_20px_rgba(72,209,232,0.35)] animate-pulse">
+            Booting iDroid Hologram...
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -6,12 +6,15 @@ import {
   Lock,
   Play,
   Radio,
+  RotateCcw,
   Shield,
   Sparkles,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
+import { speakConvoyBanter, stopConvoyBanter } from '../game/audio';
 import {
   CAMPAIGN_OPERATIONS,
-  CAMPAIGN_OPERATION_LIST,
   CampaignMapNode,
   SANDBOX_LEVEL_REQ,
   isCampaignNodeUnlocked,
@@ -35,6 +38,10 @@ interface HumveeConvoyScreenProps {
   onReturnToBase: () => void;
   onEngineAudio: (level: number) => void;
   onSlapSfx: () => void;
+  onIdroidBootSfx?: () => void;
+  onPaperUnfoldSfx?: () => void;
+  onRadioChirp?: () => void;
+  muted?: boolean;
   onUiClick: () => void;
   onSelectEventDeploy: (eventId: ConvoyEventId) => void;
 }
@@ -64,6 +71,10 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
   onReturnToBase,
   onEngineAudio,
   onSlapSfx,
+  onIdroidBootSfx,
+  onPaperUnfoldSfx,
+  onRadioChirp,
+  muted = false,
   onUiClick,
   onSelectEventDeploy,
 }) => {
@@ -71,24 +82,41 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
   const sceneRef = useRef<HumveeConvoyScene | null>(null);
   const slapSfxRef = useRef(onSlapSfx);
   slapSfxRef.current = onSlapSfx;
+  const idroidSfxRef = useRef(onIdroidBootSfx);
+  idroidSfxRef.current = onIdroidBootSfx;
+  const paperSfxRef = useRef(onPaperUnfoldSfx);
+  paperSfxRef.current = onPaperUnfoldSfx;
 
-  const [activeOp, setActiveOp] = useState<DifficultyId>(initialDifficulty);
-  const [sandboxMode, setSandboxMode] = useState<boolean>(initialSandbox);
+  // Difficulty is locked to what the Commander picked at the Command Post.
+  const activeOp: DifficultyId = initialDifficulty;
+  const sandboxMode: boolean = initialSandbox;
   const [selectedKey, setSelectedKey] = useState<string>(`${initialDifficulty}:map1`);
+  const [mapReady, setMapReady] = useState(false);
   const [slapBubble, setSlapBubble] = useState(false);
+  const [slapMessage, setSlapMessage] = useState(
+    'ARE YOU KIDDING ME?! Pick a map already before I turn this rig around!'
+  );
   const [slapFlash, setSlapFlash] = useState(false);
   const [tab, setTab] = useState<'sectors' | 'challenges' | 'events'>('sectors');
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [fuelPct, setFuelPct] = useState(100);
   const [idleSec, setIdleSec] = useState(0);
-  const fuelPct = Math.max(0, Math.round(100 - (idleSec * 100) / 45));
+  const voiceRef = useRef(true);
+  voiceRef.current = voiceOn && !muted;
+  const chirpRef = useRef(onRadioChirp);
+  chirpRef.current = onRadioChirp;
+  const fuelRef = useRef(100);
   const idleRef = useRef(0);
+  const lastSlapRef = useRef(0);
+  const turnBackRef = useRef(false);
   const returnRef = useRef(onReturnToBase);
   returnRef.current = onReturnToBase;
   const [arrivalStage, setArrivalStage] = useState<number | null>(null);
   const arrivalTimersRef = useRef<number[]>([]);
 
   const op = CAMPAIGN_OPERATIONS[activeOp];
-  const isPaperMap = !sandboxMode && (activeOp === 'elite' || activeOp === 'expert');
-  const isNightmareConvoy = false;
+  const isPaperMap = !sandboxMode && (activeOp === 'elite' || activeOp === 'expert' || activeOp === 'nightmare');
+  const isNightmareConvoy = !sandboxMode && activeOp === 'nightmare';
   const opUnlocked = sandboxMode ? isSandboxUnlocked(accountLevel) : isDifficultyUnlocked(activeOp, accountLevel);
 
   const selectedNode = useMemo(() => {
@@ -104,6 +132,9 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
     const el = mountRef.current;
     if (!el) return;
 
+    const initialPaper =
+      !initialSandbox &&
+      (initialDifficulty === 'elite' || initialDifficulty === 'expert' || initialDifficulty === 'nightmare');
     const convoy = new HumveeConvoyScene(el, initialSandbox ? 'sandbox' : initialDifficulty, {
       onSlapImpact: () => {
         slapSfxRef.current();
@@ -112,17 +143,29 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
         window.setTimeout(() => setSlapFlash(false), 180);
       },
       onSlapEnd: () => {
-        // Keep comic speech bubble visible a couple extra seconds after arm returns
-        window.setTimeout(() => setSlapBubble(false), 2600);
+        if (!turnBackRef.current) {
+          window.setTimeout(() => setSlapBubble(false), 2600);
+        }
+      },
+      onMapAnimStart: (mode) => {
+        setMapReady(false);
+        if (mode === 'paper') paperSfxRef.current?.();
+        else if (mode === 'idroid') idroidSfxRef.current?.();
+      },
+      onMapReady: () => {
+        setMapReady(true);
       },
     });
-    convoy.setEwJammed(!initialSandbox && (initialDifficulty === 'elite' || initialDifficulty === 'expert'));
+    convoy.setEwJammed(initialPaper);
+    convoy.setNightmareMode(!initialSandbox && initialDifficulty === 'nightmare');
+    convoy.setMapMode(initialPaper ? 'paper' : 'idroid');
     sceneRef.current = convoy;
     onEngineAudio(0.85);
 
     return () => {
       for (const id of arrivalTimersRef.current) window.clearTimeout(id);
       arrivalTimersRef.current = [];
+      stopConvoyBanter();
       onEngineAudio(0);
       convoy.dispose();
       sceneRef.current = null;
@@ -130,7 +173,7 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update 3D windshield biome & EW globe state live when difficulty/sandbox changes
+  // Update 3D windshield biome, EW globe state & rain live
   useEffect(() => {
     sceneRef.current?.setBiome(sandboxMode ? 'sandbox' : activeOp);
     sceneRef.current?.setEwJammed(isPaperMap);
@@ -138,45 +181,76 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
     sceneRef.current?.setNightmareMode(isNightmareConvoy);
   }, [activeOp, sandboxMode, isPaperMap, selectedNode.theme.weather, isNightmareConvoy]);
 
-  // 45s fuel cycle: 100% -> 0%. Head-slap reminder at 25s, then every 20s.
-  // The clock stops while the player is reading Challenges or Events.
+  // Continuous fuel gauge (1.85x faster burn in Nightmare), idle smack across ALL tabs,
+  // and furious turn-back at <= 10% fuel (fuel can dip all the way to 0% during turn-back).
   useEffect(() => {
-    if (arrivalStage !== null || tab !== 'sectors') return;
+    if (arrivalStage !== null) return;
     let sendHome = 0;
+    const drainPerTick = ((100 / 45) * (isNightmareConvoy ? 1.85 : 1)) / 2; // 500ms tick
+    const slapEverySec = isNightmareConvoy ? 9 : 14;
+
     const timer = window.setInterval(() => {
-      const elapsed = ++idleRef.current;
-      setIdleSec(elapsed);
-      if (elapsed >= 45) {
-        window.clearInterval(timer);
+      idleRef.current += 0.5;
+      setIdleSec(Math.floor(idleRef.current));
+
+      const nextFuel = Math.max(0, fuelRef.current - drainPerTick);
+      fuelRef.current = nextFuel;
+      setFuelPct(Math.round(nextFuel));
+
+      if (!turnBackRef.current && nextFuel <= 10) {
+        turnBackRef.current = true;
+        const msg = isNightmareConvoy
+          ? '10% fuel with drones on our tail! Turning back to base!'
+          : '10% fuel! That is it — turning back to base!';
+        setSlapMessage(
+          isNightmareConvoy
+            ? '10% FUEL WITH DRONES ON OUR TAIL! THAT\'S IT — TURNING BACK TO BASE!'
+            : '10% FUEL! THAT\'S IT — TURNING BACK TO BASE!'
+        );
+        chirpRef.current?.();
+        if (voiceRef.current) speakConvoyBanter(msg, 'driver', false);
         sceneRef.current?.triggerDriverSlap();
         sceneRef.current?.triggerArrival();
         setSlapBubble(true);
         sendHome = window.setTimeout(() => {
           setSlapBubble(false);
           returnRef.current();
-        }, 4000);
-      } else if (elapsed >= 25 && (elapsed - 25) % 20 === 0) {
+        }, 1850);
+      } else if (!turnBackRef.current && idleRef.current - lastSlapRef.current >= slapEverySec) {
+        lastSlapRef.current = idleRef.current;
+        const text = isNightmareConvoy
+          ? 'HEY! Drones are melting our hood — pick a sector or event RIGHT NOW!'
+          : tab === 'sectors'
+          ? 'HEY! Quit staring at the map and pick a sector!'
+          : 'HEY! Pick an event or mission before we burn the tank!';
+        setSlapMessage(text);
+        chirpRef.current?.();
+        if (voiceRef.current) {
+          speakConvoyBanter(
+            isNightmareConvoy
+              ? 'Commander, drones are everywhere! Pick a drop zone now!'
+              : tab === 'sectors'
+              ? 'Quit staring at the map, Commander. Pick a sector!'
+              : 'Radio check! Pick a mission before we run dry!',
+            idleRef.current > 20 ? 'radio' : 'driver',
+            false
+          );
+        }
         sceneRef.current?.triggerDriverSlap();
+        setSlapBubble(true);
       }
-    }, 1000);
+    }, 500);
     return () => {
       window.clearInterval(timer);
       window.clearTimeout(sendHome);
     };
-  }, [arrivalStage, tab]);
+  }, [arrivalStage, isNightmareConvoy, tab]);
 
-  const handleSelectOp = (diff: DifficultyId) => {
+  const handleReplayMap = () => {
     if (arrivalStage !== null) return;
     onUiClick();
-    setSandboxMode(false);
-    setActiveOp(diff);
-    setSelectedKey(`${diff}:map1`);
-  };
-
-  const handleToggleSandbox = () => {
-    if (arrivalStage !== null) return;
-    onUiClick();
-    setSandboxMode((v) => !v);
+    setMapReady(false);
+    sceneRef.current?.replayMapAnimation();
   };
 
   const handleDeployWithArrival = () => {
@@ -231,28 +305,48 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
         </button>
 
         <div className="flex items-center gap-2">
-          <div className="inline-flex items-center gap-1.5 border border-[#4c564e] bg-[#141a15]/88 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#c2ac7c]">
-            <Fuel className={`h-3.5 w-3.5 ${fuelPct <= 14 ? 'text-red-400 animate-pulse' : 'text-amber-400'}`} />
-            <span>FUEL {fuelPct}%</span>
+          <div className={`inline-flex items-center gap-1.5 border bg-[#141a15]/88 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] ${fuelPct <= 10 ? 'border-red-500 text-red-300' : isNightmareConvoy ? 'border-red-500/60 text-red-200' : 'border-[#4c564e] text-[#c2ac7c]'}`}>
+            <Fuel className={`h-3.5 w-3.5 ${fuelPct <= 15 ? 'text-red-400 animate-pulse' : 'text-amber-400'}`} />
+            <span>{fuelPct <= 0 ? 'FUEL EMPTY' : `FUEL ${fuelPct}%`}</span>
+            {isNightmareConvoy && <span className="text-[9px] text-red-400">· 1.85×</span>}
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              onUiClick();
+              setVoiceOn((v) => {
+                if (v) stopConvoyBanter();
+                return !v;
+              });
+            }}
+            className="inline-flex items-center gap-1 border border-[#4c564e] bg-[#141a15]/88 px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[#ede7d5] hover:border-[#48d1e8] cursor-pointer"
+            title="Toggle Convoy Radio Voice"
+          >
+            {voiceOn && !muted ? (
+              <Volume2 className="h-3.5 w-3.5 text-[#48d1e8]" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5 text-[#8a948c]" />
+            )}
+            <span className="hidden sm:inline">{voiceOn && !muted ? 'VOICE' : 'SILENT'}</span>
+          </button>
           <div className="hidden sm:inline-flex items-center gap-1.5 border border-[#2d5259] bg-[#0b181c]/88 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#48d1e8]">
-            <span>CONVOY EN ROUTE</span>
+            <span>{isNightmareConvoy ? 'UNDER ATTACK' : 'CONVOY EN ROUTE'}</span>
             <span className="text-[#6aa2ab]">· {idleSec}s</span>
           </div>
         </div>
       </div>
 
-      {/* Impatient Driver Speech Bubble ("Out of Fuel" Easter Egg) */}
+      {/* Impatient Driver Speech Bubble */}
       {slapBubble && (
         <div className="pointer-events-none fixed left-4 top-20 z-30 max-w-xs animate-bounce sm:left-10 sm:top-24" style={{ animationIterationCount: 2, animationDuration: '0.45s' }}>
-          <div className="relative rounded-[3px] border-2 border-amber-400 bg-[#1a120d]/95 px-4 py-2.5 shadow-[0_6px_24px_rgba(0,0,0,0.65)]">
-            <div className="font-mono text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-400">
+          <div className={`relative rounded-[3px] border-2 px-4 py-2.5 shadow-[0_6px_24px_rgba(0,0,0,0.65)] ${fuelPct <= 10 ? 'border-red-500 bg-[#230e0d]/95' : 'border-amber-400 bg-[#1a120d]/95'}`}>
+            <div className={`font-mono text-[10px] font-extrabold uppercase tracking-[0.18em] ${fuelPct <= 10 ? 'text-red-400' : 'text-amber-400'}`}>
               SMACK! · DRIVER
             </div>
             <div className="mt-1 text-sm font-bold leading-snug text-white">
-              &ldquo;ARE YOU KIDDING ME?! We burned the whole tank sitting here! Turning back to base—zero penalty!&rdquo;
+              &ldquo;{slapMessage}&rdquo;
             </div>
-            <div className="absolute -bottom-2 left-8 h-3.5 w-3.5 rotate-45 border-b-2 border-r-2 border-amber-400 bg-[#1a120d]" />
+            <div className={`absolute -bottom-2 left-8 h-3.5 w-3.5 rotate-45 border-b-2 border-r-2 ${fuelPct <= 10 ? 'border-red-500 bg-[#230e0d]' : 'border-amber-400 bg-[#1a120d]'}`} />
           </div>
         </div>
       )}
@@ -320,57 +414,59 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
 
         {tab === 'sectors' && (
         <div className="flex min-h-0 flex-1 flex-col short:block short:overflow-y-auto">
-        {/* Difficulty Switcher Strip */}
-        <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[#213e44] bg-[#0a181c] px-2.5 py-1.5">
-          {CAMPAIGN_OPERATION_LIST.map((def) => {
-            const unlocked = isDifficultyUnlocked(def.id, accountLevel);
-            const active = !sandboxMode && activeOp === def.id;
-            return (
-              <button
-                key={def.id}
-                onClick={() => handleSelectOp(def.id)}
-                className={`inline-flex items-center gap-1 border px-2 py-1 font-stencil text-[10px] font-bold uppercase tracking-[0.08em] transition cursor-pointer ${
-                  active
-                    ? 'border-[#f0ad42] bg-[#302916] text-[#f5d590]'
-                    : 'border-[#2b4950] bg-[#0e1f24] text-[#9ec2c9] hover:border-[#48d1e8]'
-                }`}
-              >
-                {unlocked ? (
-                  <Shield className="h-3 w-3" style={{ color: def.accentHex }} />
-                ) : (
-                  <Lock className="h-2.5 w-2.5 text-[#8a8370]" />
-                )}
-                <span>{def.id}</span>
-              </button>
-            );
-          })}
+        {/* Locked Mode Bar (Difficulty chosen at Command Post) + Replay Map Animation */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#213e44] bg-[#0a181c] px-2.5 py-1.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`inline-flex items-center gap-1 border px-2 py-1 font-stencil text-[10px] font-bold uppercase tracking-[0.08em] ${
+                isNightmareConvoy
+                  ? 'border-red-500 bg-red-950/60 text-red-200'
+                  : sandboxMode
+                  ? 'border-[#48d1e8] bg-[#13323b] text-[#d6f5fb]'
+                  : 'border-[#f0ad42] bg-[#302916] text-[#f5d590]'
+              }`}
+            >
+              {sandboxMode ? (
+                <Sparkles className="h-3 w-3 text-[#48d1e8]" />
+              ) : (
+                <Shield className="h-3 w-3" style={{ color: op.accentHex }} />
+              )}
+              <span>{sandboxMode ? 'SANDBOX' : activeOp}</span>
+            </span>
+            <button
+              disabled={arrivalStage !== null}
+              onClick={() => {
+                onUiClick();
+                onReturnToBase();
+              }}
+              className="font-mono text-[9px] font-bold uppercase tracking-[0.12em] text-[#9ec2c9] underline underline-offset-2 hover:text-[#f0ad42] cursor-pointer"
+            >
+              Change mode at base
+            </button>
+          </div>
           <button
-            onClick={handleToggleSandbox}
-            className={`ml-auto inline-flex items-center gap-1 border px-2 py-1 font-stencil text-[10px] font-bold uppercase tracking-[0.08em] transition cursor-pointer ${
-              sandboxMode
-                ? 'border-[#48d1e8] bg-[#13323b] text-[#d6f5fb]'
-                : 'border-[#2b4950] bg-[#0e1f24] text-[#9ec2c9] hover:border-[#48d1e8]'
-            }`}
+            disabled={arrivalStage !== null}
+            onClick={handleReplayMap}
+            className="inline-flex items-center gap-1 border border-[#2b4950] bg-[#0e1f24] px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-[#9ec2c9] hover:border-[#48d1e8] hover:text-white cursor-pointer"
+            title={isPaperMap ? 'Replay physical paper map unfold' : 'Replay iDroid hologram boot-up'}
           >
-            {isSandboxUnlocked(accountLevel) ? (
-              <Sparkles className="h-3 w-3 text-[#48d1e8]" />
-            ) : (
-              <Lock className="h-2.5 w-2.5 text-[#8a8370]" />
-            )}
-            <span>Sandbox</span>
+            <RotateCcw className="h-3 w-3" />
+            <span>{isPaperMap ? 'Refold Map' : 'Reboot iDroid'}</span>
           </button>
         </div>
 
-        {/* Dual-Aesthetic Real Tactical Map (Digital Dot-Matrix vs Folded Physical Paper) */}
+        {/* Dual-Aesthetic Real Tactical Map (iDroid Dot-Matrix vs Physical Paper) */}
         <ConvoyTheaterMap
           op={op}
           selectedNode={selectedNode}
           sandboxMode={sandboxMode}
           isPaperMap={isPaperMap}
+          isNightmare={isNightmareConvoy}
+          interactive={mapReady}
           accountLevel={accountLevel}
           completedCampaignNodes={completedCampaignNodes}
           onSelectNode={(key) => {
-            if (arrivalStage !== null) return;
+            if (arrivalStage !== null || !mapReady) return;
             onUiClick();
             setSelectedKey(key);
           }}
@@ -429,10 +525,10 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
               </div>
             )}
             <button
-              disabled={!selectedUnlocked || arrivalStage !== null}
+              disabled={!selectedUnlocked || arrivalStage !== null || !mapReady}
               onClick={handleDeployWithArrival}
               className={`flex min-h-[46px] w-full items-center justify-center gap-2 font-stencil text-sm font-extrabold uppercase tracking-[0.14em] transition ${
-                selectedUnlocked && arrivalStage === null
+                selectedUnlocked && arrivalStage === null && mapReady
                   ? 'fob-btn-amber cursor-pointer'
                   : 'border border-[#3d4d52] bg-[#131e21] text-[#6d7e82] cursor-not-allowed'
               }`}
@@ -440,6 +536,10 @@ export const HumveeConvoyScreen: React.FC<HumveeConvoyScreenProps> = ({
               <Play className="h-4 w-4 fill-current" />
               {arrivalStage !== null
                 ? 'Arriving at AO...'
+                : !mapReady
+                ? isPaperMap
+                  ? 'Unfolding Map...'
+                  : 'Booting iDroid...'
                 : sandboxMode
                 ? 'Deploy Sandbox'
                 : 'Deploy'}
