@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CliffZone, MapDefinition, Vec2 } from './types';
 import { ProceduralTextures } from './textures';
 import { decorateMap } from './mapDecor';
+import { buildWorldLandmarkScenery, GoldenGateConvoyRig } from './worldLandmarks';
 
 export interface MissingCaveRig {
   group: THREE.Group;
@@ -32,6 +33,7 @@ export interface BuiltMap {
   totalLength: number;
   secondaryTotalLength?: number;
   tertiaryTotalLength?: number;
+  quaternaryTotalLength?: number;
   waterMeshes: THREE.Mesh[];
   radarDishes: THREE.Object3D[];
   cliffZones: CliffZone[];
@@ -39,6 +41,7 @@ export interface BuiltMap {
   cliffHighlightMeshes: THREE.Mesh[];
   missingCave?: MissingCaveRig;
   detourShip?: DetourShipRig;
+  convoyRig?: GoldenGateConvoyRig;
   baseHpAnchor: THREE.Vector3;
   animateAmbient: (dt: number) => void;
   getPointAtDistance: (d: number, outPos: THREE.Vector3, outDir?: THREE.Vector3) => void;
@@ -523,29 +526,49 @@ export function buildMap(
   let missingCave: MissingCaveRig | undefined;
   const { lengths, total } = computePolylineLengths(def.waypoints);
 
-  const isDesert = def.id === 'desert_outpost' || def.id === 'desert_insurgent_base';
-  // Main extended terrain plane (no floating box void)
+  const isDesert = def.id === 'desert_outpost' || def.id === 'desert_insurgent_base' || def.id === 'cairo';
+  const isWorldLandmark =
+    def.id === 'san_francisco' ||
+    def.id === 'paris' ||
+    def.id === 'new_york' ||
+    def.id === 'stonehenge' ||
+    def.id === 'rome' ||
+    def.id === 'rio_de_janeiro' ||
+    def.id === 'matterhorn' ||
+    def.id === 'cairo';
+
+  // Main extended terrain plane (skipped on elevated bridge deck so SF Bay shows below)
   const groundTex =
     isDesert || def.id === 'the_detour'
       ? textures.sand
-      : def.id === 'river_crossing'
+      : def.id === 'river_crossing' || def.id === 'paris' || def.id === 'stonehenge' || def.id === 'rio_de_janeiro'
       ? textures.grass
       : textures.concrete;
 
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
-    // Tint the shared textures so the hot planet and scrapyard don't look like lawns or clean aprons.
-    color: def.id === 'the_detour' ? 0x9a4a34 : def.id === 'scrapyard_yard' ? 0x9c8a72 : 0xffffff,
+    color:
+      def.id === 'the_detour'
+        ? 0x9a4a34
+        : def.id === 'scrapyard_yard'
+        ? 0x9c8a72
+        : def.id === 'matterhorn'
+        ? 0xdce6f0
+        : def.id === 'rome'
+        ? 0xb5a27d
+        : 0xffffff,
     roughness: 0.94,
     metalness: 0.02,
   });
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), groundMat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.02;
-  ground.name = 'ground';
-  ground.receiveShadow = true;
-  group.add(ground);
+  if (!def.isElevatedBridgeDeck) {
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.02;
+    ground.name = 'ground';
+    ground.receiveShadow = true;
+    group.add(ground);
+  }
 
   // Playable sector border lines (subtle tactical curb markers)
   const borderMat = new THREE.MeshStandardMaterial({ color: isDesert ? 0x8f663a : 0x2f3b32, roughness: 0.9 });
@@ -595,39 +618,42 @@ export function buildMap(
       const mx = (a.x + b.x) / 2;
       const mz = (a.z + b.z) / 2;
 
+      const waterSurfaceY = def.waterSurfaceY ?? 0.072;
       // Group aligned by -angle so riverbed, banks, foam, and water share identical orientation
       const segGroup = new THREE.Group();
       segGroup.position.set(mx, 0, mz);
       segGroup.rotation.y = -angle;
 
-      // Tan sandy riverbed clearly BELOW the water surface (top at y = 0.015, above grass y = -0.02)
-      const riverbed = new THREE.Mesh(new THREE.BoxGeometry(segLen + 1.8, 0.04, rw + 0.4), riverbedMat);
-      riverbed.position.y = -0.005;
-      riverbed.receiveShadow = true;
-      segGroup.add(riverbed);
+      // Tan sandy riverbed clearly BELOW the water surface (skipped for suspended bridge bay)
+      if (!def.isElevatedBridgeDeck) {
+        const riverbed = new THREE.Mesh(new THREE.BoxGeometry(segLen + 1.8, 0.04, rw + 0.4), riverbedMat);
+        riverbed.position.y = waterSurfaceY - 0.077;
+        riverbed.receiveShadow = true;
+        segGroup.add(riverbed);
 
-      // Raised earthy riverbanks framing north & south sides (top at y = 0.10, below bridge decks)
-      for (const side of [-1, 1]) {
-        const edgeBank = new THREE.Mesh(new THREE.BoxGeometry(segLen + 1.8, 0.12, 1.05), bankEdgeMat);
-        edgeBank.position.set(0, 0.04, side * (def.riverHalfWidth + 0.48));
-        edgeBank.receiveShadow = true;
-        segGroup.add(edgeBank);
+        // Raised earthy riverbanks framing north & south sides (top at y = 0.10, below bridge decks)
+        for (const side of [-1, 1]) {
+          const edgeBank = new THREE.Mesh(new THREE.BoxGeometry(segLen + 1.8, 0.12, 1.05), bankEdgeMat);
+          edgeBank.position.set(0, 0.04, side * (def.riverHalfWidth + 0.48));
+          edgeBank.receiveShadow = true;
+          segGroup.add(edgeBank);
 
-        // Subtle shoreline foam highlight marking Gunboat-placeable water edge
-        const foam = new THREE.Mesh(shoreGeo, foamMat);
-        foam.scale.set(segLen + 1.3, 1, 1);
-        foam.position.set(0, 0.076, side * (def.riverHalfWidth - 0.16));
-        foam.userData.isFoam = true;
-        foam.userData.baseZ = side * (def.riverHalfWidth - 0.16);
-        foam.userData.phase = i * 1.4 + side;
-        segGroup.add(foam);
+          // Subtle shoreline foam highlight marking Gunboat-placeable water edge
+          const foam = new THREE.Mesh(shoreGeo, foamMat);
+          foam.scale.set(segLen + 1.3, 1, 1);
+          foam.position.set(0, waterSurfaceY + 0.004, side * (def.riverHalfWidth - 0.16));
+          foam.userData.isFoam = true;
+          foam.userData.baseZ = side * (def.riverHalfWidth - 0.16);
+          foam.userData.phase = i * 1.4 + side;
+          segGroup.add(foam);
+        }
       }
 
-      // Subdivided translucent blue/teal water plane CLEARLY ABOVE the tan riverbed (y = 0.072)
+      // Subdivided translucent blue/teal water plane CLEARLY ABOVE the tan riverbed
       const waterGeo = new THREE.PlaneGeometry(segLen + 1.6, rw + 0.08, 20, 4);
       waterGeo.rotateX(-Math.PI / 2);
       const water = new THREE.Mesh(waterGeo, waterMat);
-      water.position.y = 0.072;
+      water.position.y = waterSurfaceY;
       water.receiveShadow = true;
       water.renderOrder = 1;
       water.userData.basePositions = new Float32Array(waterGeo.attributes.position.array);
@@ -700,6 +726,9 @@ export function buildMap(
     }
     if (def.tertiaryWaypoints && def.tertiaryWaypoints.length > 1) {
       drawLaneRoad(def.tertiaryWaypoints);
+    }
+    if (def.quaternaryWaypoints && def.quaternaryWaypoints.length > 1) {
+      drawLaneRoad(def.quaternaryWaypoints);
     }
   } else {
     // 3 converging flat alien paths leading toward the crashed Vanguard dropship
@@ -817,31 +846,34 @@ export function buildMap(
     }
   }
 
-  // Enemy Spawn Gate (plus secondary gate on two-lane maps)
+  // Enemy Spawn Gates (supports 1 to 4 lanes)
   const first = def.waypoints[0];
   const second = def.waypoints[1];
   const spawnGate = buildSpawnGate(textures);
   spawnGate.position.set(first.x, 0, first.z);
   spawnGate.rotation.y = -Math.atan2(second.z - first.z, second.x - first.x);
   group.add(spawnGate);
-  if (def.secondaryWaypoints && def.secondaryWaypoints.length > 1) {
-    const f2 = def.secondaryWaypoints[0];
-    const s2 = def.secondaryWaypoints[1];
-    const gate2 = buildSpawnGate(textures);
-    gate2.position.set(f2.x, 0, f2.z);
-    gate2.rotation.y = -Math.atan2(s2.z - f2.z, s2.x - f2.x);
-    group.add(gate2);
+  const extraSpawnLanes = [def.secondaryWaypoints, def.tertiaryWaypoints, def.quaternaryWaypoints];
+  for (const lanePts of extraSpawnLanes) {
+    if (lanePts && lanePts.length > 1) {
+      const f = lanePts[0];
+      const s = lanePts[1];
+      const gate = buildSpawnGate(textures);
+      gate.position.set(f.x, 0, f.z);
+      gate.rotation.y = -Math.atan2(s.z - f.z, s.x - f.x);
+      group.add(gate);
+    }
   }
 
-  // Commander Base HQ at end of path (replaced by crashed shipping vessel on The Detour)
+  // Commander Base HQ at end of path (replaced by crashed ship on The Detour, or bridge exit on Golden Gate)
   const last = def.waypoints[def.waypoints.length - 1];
   let detourShip: DetourShipRig | undefined;
-  if (def.id !== 'the_detour') {
+  if (def.id !== 'the_detour' && def.id !== 'san_francisco') {
     const hq = buildMilitaryHQ(textures);
     hq.group.position.set(last.x + 1.8, 0, last.z);
     group.add(hq.group);
     radarDishes.push(hq.radar);
-  } else {
+  } else if (def.id === 'the_detour') {
     const shipGroup = new THREE.Group();
     const shipPos = new THREE.Vector3(last.x + 3.2, 0, last.z);
     shipGroup.position.copy(shipPos);
@@ -1045,6 +1077,14 @@ export function buildMap(
       for (let i = 0; i < def.tertiaryWaypoints.length - 1; i++) {
         const a = def.tertiaryWaypoints[i];
         const b = def.tertiaryWaypoints[i + 1];
+        const d = distPointToSegment(x, z, a.x, a.z, b.x, b.z);
+        if (d < minD) minD = d;
+      }
+    }
+    if (def.quaternaryWaypoints) {
+      for (let i = 0; i < def.quaternaryWaypoints.length - 1; i++) {
+        const a = def.quaternaryWaypoints[i];
+        const b = def.quaternaryWaypoints[i + 1];
         const d = distPointToSegment(x, z, a.x, a.z, b.x, b.z);
         if (d < minD) minD = d;
       }
@@ -1412,7 +1452,7 @@ export function buildMap(
       rocks.computeBoundingSphere();
       group.add(rocks);
     }
-  } else {
+  } else if (!isWorldLandmark) {
     // Military Base: hangars, perimeter guard walls, crates, floodlights
     const wallMat = new THREE.MeshStandardMaterial({ color: 0x5c646b, roughness: 0.88, metalness: 0.1 });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x3d4852, roughness: 0.5, metalness: 0.45 });
@@ -1618,6 +1658,10 @@ export function buildMap(
     def.tertiaryWaypoints && def.tertiaryWaypoints.length > 1
       ? computePolylineLengths(def.tertiaryWaypoints)
       : null;
+  const lane4 =
+    def.quaternaryWaypoints && def.quaternaryWaypoints.length > 1
+      ? computePolylineLengths(def.quaternaryWaypoints)
+      : null;
 
   const samplePolyline = (
     pts: Vec2[],
@@ -1654,6 +1698,8 @@ export function buildMap(
       samplePolyline(def.secondaryWaypoints, lane2.lengths, lane2.total, d, outPos, outDir);
     } else if (lane === 2 && lane3 && def.tertiaryWaypoints) {
       samplePolyline(def.tertiaryWaypoints, lane3.lengths, lane3.total, d, outPos, outDir);
+    } else if (lane === 3 && lane4 && def.quaternaryWaypoints) {
+      samplePolyline(def.quaternaryWaypoints, lane4.lengths, lane4.total, d, outPos, outDir);
     } else {
       samplePolyline(def.waypoints, lengths, total, d, outPos, outDir);
     }
@@ -1863,12 +1909,17 @@ export function buildMap(
     }
   };
 
-  const animateAmbient = decorateMap({
+  const landmarkRes = isWorldLandmark ? buildWorldLandmarkScenery(def, group, textures) : {};
+  const decorateAmbient = decorateMap({
     def,
     group,
     roadDistance: getDistanceToRoad,
     riverDistance: getDistanceToRiver,
   });
+  const animateAmbient = (dt: number) => {
+    decorateAmbient(dt);
+    landmarkRes.animate?.(dt);
+  };
 
   const getWaterStationPoint = (nearX: number, nearZ: number, footprint = 2.2, avoid: Vec2[] = [], avoidRadius = 8): Vec2 | null => {
     if (!def.hasWater || !def.riverPoints || def.riverPoints.length < 2 || !def.riverHalfWidth) {
@@ -1951,6 +2002,7 @@ export function buildMap(
     totalLength: total,
     secondaryTotalLength: lane2?.total,
     tertiaryTotalLength: lane3?.total,
+    quaternaryTotalLength: lane4?.total,
     waterMeshes,
     radarDishes,
     cliffZones,
@@ -1958,6 +2010,7 @@ export function buildMap(
     cliffHighlightMeshes,
     missingCave,
     detourShip,
+    convoyRig: landmarkRes.convoyRig,
     baseHpAnchor: new THREE.Vector3(last.x + (def.id === 'the_detour' ? 3.4 : 1.8), def.id === 'the_detour' ? 7.4 : 6.2, last.z),
     getPointAtDistance,
     getPointAtDistanceLane,

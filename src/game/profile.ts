@@ -1,4 +1,4 @@
-import { DEFAULT_KEYBINDS, KeybindConfig, MapId, TowerType } from './types';
+import { DEFAULT_KEYBINDS, DifficultyId, KeybindConfig, MapId, TowerType } from './types';
 
 export const PROFILE_STORAGE_KEY = 'vanguard_td_profile_v1';
 export const MAX_EQUIPPED_TOWERS = 5;
@@ -307,6 +307,7 @@ export interface PlayerProfile {
   completedNightmareChapters: number[];
   completedCampaignNodes?: string[];
   claimedOperationBonuses?: string[];
+  mapRecords?: Partial<Record<MapId, Partial<Record<DifficultyId, { wins: number; bestWave: number }>>>>;
   unlockedModifiers: string[];
   claimedAchievements: string[];
   claimedContracts: string[];
@@ -2068,6 +2069,7 @@ export function createDefaultProfile(): PlayerProfile {
     completedNightmareChapters: [],
     completedCampaignNodes: [],
     claimedOperationBonuses: [],
+    mapRecords: {},
     unlockedModifiers: [],
     claimedAchievements: [],
     claimedContracts: [],
@@ -2346,6 +2348,8 @@ export function loadProfile(): PlayerProfile {
       claimedOperationBonuses: Array.isArray(parsed.claimedOperationBonuses)
         ? Array.from(new Set(parsed.claimedOperationBonuses.filter((id): id is string => typeof id === 'string')))
         : [],
+      mapRecords:
+        parsed.mapRecords && typeof parsed.mapRecords === 'object' ? parsed.mapRecords : {},
       unlockedModifiers,
       claimedAchievements: claimed,
       claimedContracts: Array.isArray(parsed.claimedContracts)
@@ -2459,4 +2463,19 @@ export function resetProfile(): PlayerProfile {
     // Ignore storage access errors
   }
   return createDefaultProfile();
+}
+
+export function getMapDifficultyStars(
+  profile: PlayerProfile,
+  mapId: MapId,
+  difficulty: DifficultyId,
+  maxWaves: number
+): 0 | 1 | 2 | 3 {
+  const rec = profile.mapRecords?.[mapId]?.[difficulty];
+  if (!rec) return 0;
+  if (rec.wins > 0) return 3;
+  const pct = maxWaves > 0 ? rec.bestWave / maxWaves : 0;
+  if (pct >= 0.75) return 2;
+  if (pct >= 0.45) return 1;
+  return 0;
 }

@@ -197,6 +197,8 @@ import {
   GUNSHIP_RUNWAY_UPGRADES,
   HELICOPTER_BASE_UPGRADES,
   JET_AIR_BASE_UPGRADES,
+  getHeliLevelSpec,
+  getHeliUpgradeList,
   isAviationTowerType,
   type AirNation,
   type AviationTowerType,
@@ -700,7 +702,7 @@ interface EnemyEntity {
   shredTimer?: number;
   shredAmount?: number;
   shredAllResists?: boolean;
-  lane?: 0 | 1 | 2;
+  lane?: 0 | 1 | 2 | 3;
   freezeProgress?: number;
   freezeTimer?: number;
   embeddedBolts?: number;
@@ -1055,9 +1057,19 @@ export class VanguardEngine {
   private touchMoved = false;
   private touchPinchDist = 0;
 
-  // 3D Hovering Commander Drone observer
+  // 3D Hovering Commander Drone observer + 3rd-Person Avatar mode (default)
   private commanderDrone: CommanderDroneRig;
   private dronePos = new THREE.Vector3(0, 11.5, 0);
+  private cameraViewMode: 'third_person' | 'overview' = 'third_person';
+  private fieldAvatar!: {
+    root: THREE.Group;
+    leftLeg: THREE.Group;
+    rightLeg: THREE.Group;
+    leftArm: THREE.Group;
+    rightArm: THREE.Group;
+  };
+  private fieldAvatarYaw = 0;
+  private fieldAvatarWalk = 0;
 
   // Placement ghost & selection rings
   private ghostGroup = new THREE.Group();
@@ -1269,6 +1281,14 @@ export class VanguardEngine {
   private readonly floodWarningDuration = 3.5;
   private floodMesh: THREE.Mesh | null = null;
   private floodCurrentY = -2.2;
+  // Golden Gate Bridge Convoy Escort state
+  private convoyEscortActive = false;
+  private convoyCheckpointIdx = 0;
+  private convoyTotalCheckpoints = 3;
+  private convoyState: 'driving' | 'repairing' | 'cleared' = 'driving';
+  private convoyRepairTimer = 0;
+  private convoyRepairDuration = 28;
+  private convoyX = -26;
   private static readonly SUPPLY_TRUCK_DECK_RADIUS = 6.2;
   private static readonly SPAWNER_TOWER_TYPES = new Set<TowerType>([
     'hideout',
@@ -1627,6 +1647,54 @@ export class VanguardEngine {
     this.scene.add(this.commanderDrone.rootPivot);
     this.scene.add(this.commanderDrone.scanRing);
 
+    // 3rd-Person Grounded Commander Avatar (acts as the player's drone in default 3rd-person view)
+    {
+      const root = new THREE.Group();
+      root.name = 'field_commander_avatar';
+      const suitMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.15 });
+      const vestMat = new THREE.MeshStandardMaterial({ color: 0x0b5ed7, roughness: 0.52, metalness: 0.28 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xd9ae89, roughness: 0.72 });
+      const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+      const visorMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.9, roughness: 0.2 });
+
+      const makeLimb = (w: number, h: number, d: number, x: number, y: number, mat: THREE.Material) => {
+        const g = new THREE.Group();
+        g.position.set(x, y, 0);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.y = -h / 2;
+        m.castShadow = true;
+        g.add(m);
+        return g;
+      };
+      const leftLeg = makeLimb(0.28, 0.82, 0.3, -0.17, 0.84, suitMat);
+      const rightLeg = makeLimb(0.28, 0.82, 0.3, 0.17, 0.84, suitMat);
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.78, 0.38), vestMat);
+      torso.position.y = 1.24;
+      torso.castShadow = true;
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.54, 0.24), bootMat);
+      pack.position.set(0, 1.26, -0.28);
+      const leftArm = makeLimb(0.22, 0.68, 0.24, -0.45, 1.56, suitMat);
+      const rightArm = makeLimb(0.22, 0.68, 0.24, 0.45, 1.56, suitMat);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), skinMat);
+      head.position.y = 1.88;
+      head.castShadow = true;
+      const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.26, 0.48), bootMat);
+      helmet.position.set(0, 2.02, -0.02);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.11, 0.06), visorMat);
+      visor.position.set(0, 1.88, 0.22);
+      const shadowDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(0.68, 20),
+        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false })
+      );
+      shadowDisc.rotation.x = -Math.PI / 2;
+      shadowDisc.position.y = 0.04;
+      root.add(leftLeg, rightLeg, torso, pack, leftArm, rightArm, head, helmet, visor, shadowDisc);
+      root.scale.setScalar(1.22);
+      root.visible = false;
+      this.scene.add(root);
+      this.fieldAvatar = { root, leftLeg, rightLeg, leftArm, rightArm };
+    }
+
     // 3D AC-130 Gunship model (Strike Team Mastery III Passive)
     this.ac130Rig = createAc130Model();
     this.ac130Rig.rootPivot.visible = false;
@@ -1732,11 +1800,27 @@ export class VanguardEngine {
     this.camTargetGoal.copy(this.camTarget);
     this.camYaw = 0;
     this.camYawGoal = 0;
-    this.camPitch = 0.78;
-    this.camPitchGoal = 0.78;
-    this.camDist = def.cameraDistance;
-    this.camDistGoal = def.cameraDistance;
+    const is3p = this.cameraViewMode === 'third_person';
+    this.camPitch = is3p ? 0.42 : 0.78;
+    this.camPitchGoal = this.camPitch;
+    this.camDist = is3p ? 18.5 : def.cameraDistance;
+    this.camDistGoal = this.camDist;
     this.updateCameraTransform(1);
+  }
+
+  public toggleCameraViewMode() {
+    if (this.phase !== 'playing') return;
+    this.cameraViewMode = this.cameraViewMode === 'third_person' ? 'overview' : 'third_person';
+    const def = MAP_DEFINITIONS[this.mapId];
+    if (this.cameraViewMode === 'third_person') {
+      this.camPitchGoal = 0.42;
+      this.camDistGoal = 18.5;
+    } else {
+      this.camPitchGoal = 0.78;
+      this.camDistGoal = def.cameraDistance;
+    }
+    this.audio.playUiClick?.();
+    this.emitSnapshot(true);
   }
 
   private bindEvents() {
@@ -1942,9 +2026,15 @@ export class VanguardEngine {
       return;
     }
 
-    if (e.code === 'KeyV' && (this.ac130Active || this.vtolActive)) {
-      this.cycleGunnerView();
-      return;
+    if (e.code === 'KeyV') {
+      if (this.ac130Active || this.vtolActive) {
+        this.cycleGunnerView();
+        return;
+      }
+      if (this.phase === 'playing') {
+        this.toggleCameraViewMode();
+        return;
+      }
     }
     if (this.gunnerView === 'vtol') {
       if (e.code === 'Space') {
@@ -2118,7 +2208,7 @@ export class VanguardEngine {
       if (!this.lobbyInputPaused) this.commandLobby?.addCameraZoom(e.deltaY * 0.01);
       return;
     }
-    this.camDistGoal = THREE.MathUtils.clamp(this.camDistGoal + e.deltaY * 0.03, 18, 72);
+    this.camDistGoal = THREE.MathUtils.clamp(this.camDistGoal + e.deltaY * 0.03, 9, 72);
   };
 
   private handleTouchStart = (e: TouchEvent) => {
@@ -2223,7 +2313,7 @@ export class VanguardEngine {
       this.lastDragX = e.clientX;
       this.lastDragY = e.clientY;
       this.camYawGoal -= dx * 0.0065;
-      this.camPitchGoal = THREE.MathUtils.clamp(this.camPitchGoal + dy * 0.0055, 0.36, 1.32);
+      this.camPitchGoal = THREE.MathUtils.clamp(this.camPitchGoal + dy * 0.0055, 0.22, 1.32);
       return;
     }
 
@@ -4991,6 +5081,7 @@ export class VanguardEngine {
         this.commandLobby = buildCommandLobbyScene({
           onFootstep: () => this.audio.playLobbyFootstep(this.keysPressed.has('ShiftLeft') || this.keysPressed.has('ShiftRight')),
           onPromptChange: (p) => this.lobbyPromptCb?.(p),
+          onArriveStation: (id) => this.lobbyStationCb?.(id),
         });
         this.commandLobby.setKeys(this.keysPressed);
         this.commandLobby.setQuality(this.effectsQuality);
@@ -5004,8 +5095,8 @@ export class VanguardEngine {
       this.sunLight.visible = false;
       this.rimLight.visible = false;
       this.commandLobby.group.visible = true;
-      this.scene.background = new THREE.Color(0x9fb8cc);
-      this.scene.fog = new THREE.FogExp2(0xa9bfd0, 0.0075);
+      this.scene.background = new THREE.Color(0xd8dfe6);
+      this.scene.fog = new THREE.FogExp2(0xe2e4df, 0.0024);
       this.syncCommandLobbyProfile();
       this.syncLobbyDamageState();
     } else {
@@ -5147,8 +5238,8 @@ export class VanguardEngine {
     this.syncCommandLobbyProfile();
   }
 
-  public focusLobbyStation(id: LobbyStationId | null) {
-    this.commandLobby?.focusStation(id);
+  public focusLobbyStation(id: LobbyStationId | null, autoInteract = false) {
+    this.commandLobby?.focusStation(id, autoInteract);
   }
 
   public resetLobbyCommander() {
@@ -5834,6 +5925,39 @@ export class VanguardEngine {
     this.mireUsedSniper = false;
     this.mireOnlySniper = true;
     this.mireBadgeAwarded = false;
+    // Initialize Golden Gate Bridge Convoy Escort when playing san_francisco
+    this.convoyEscortActive = this.mapId === 'san_francisco';
+    this.convoyCheckpointIdx = 0;
+    this.convoyTotalCheckpoints =
+      this.difficulty === 'nightmare' || this.difficulty === 'expert'
+        ? 5
+        : this.difficulty === 'elite' || this.difficulty === 'intermediate'
+        ? 4
+        : 3;
+    this.convoyRepairDuration =
+      this.difficulty === 'nightmare'
+        ? 35
+        : this.difficulty === 'expert'
+        ? 33
+        : this.difficulty === 'elite'
+        ? 32
+        : this.difficulty === 'intermediate'
+        ? 30
+        : 28;
+    this.convoyRepairTimer = 0;
+    this.convoyState = 'driving';
+    this.convoyX = -26;
+    if (this.builtMap.convoyRig) {
+      this.builtMap.convoyRig.update(
+        this.convoyX,
+        this.convoyCheckpointIdx,
+        this.convoyTotalCheckpoints,
+        false,
+        false,
+        0.016,
+        0
+      );
+    }
     if (this.floodMesh) {
       this.floodMesh.visible = false;
       this.floodMesh.position.y = -2.2;
@@ -6315,10 +6439,12 @@ export class VanguardEngine {
       if (!isOnePathTower(t.type) && t.bottomTier > 2 && t.topTier >= 2) return 0;
       if (isAviationTowerType(t.type) && t.aviation) {
         if (t.topTier === 0 && t.aviation.slot2Nation === null) return 0;
-        if (t.topTier === 5 && t.aviation.slot3Nation === null) return 0;
+        if (t.type !== 'helicopter_base' && t.topTier === 5 && t.aviation.slot3Nation === null) return 0;
       }
       const list = useModTrack
         ? getModDef(t.type as ModBayTowerType, t.activeModId ?? 'default').upgrades
+        : t.type === 'helicopter_base'
+        ? getHeliUpgradeList(t.aviation?.slot2Nation ?? null)
         : this.getUpgradeList(t.type, 'top');
       const info = list[t.topTier];
       if (!info) return 0;
@@ -8360,7 +8486,9 @@ export class VanguardEngine {
         : isBigBoss || isHeavyVehicle || isExo
         ? 0
         : (Math.random() - 0.5) * 1.9;
-    const lane: 0 | 1 | 2 = this.builtMap.tertiaryTotalLength
+    const lane: 0 | 1 | 2 | 3 = this.builtMap.quaternaryTotalLength
+      ? ((this.nextId % 4) as 0 | 1 | 2 | 3)
+      : this.builtMap.tertiaryTotalLength
       ? ((this.nextId % 3) as 0 | 1 | 2)
       : this.builtMap.secondaryTotalLength
       ? ((this.nextId % 2) as 0 | 1)
@@ -9690,6 +9818,7 @@ export class VanguardEngine {
         this.updateFloodHazard(dt);
         this.updateDetourSurvival(dt);
         this.updateDetourCommander(dt);
+        this.updateConvoyEscort(dt);
         this.updateWaveSpawner(dt);
         this.rigMotionBeginAll();
         this.updateTowers(dt);
@@ -9928,9 +10057,39 @@ export class VanguardEngine {
     const scanColor = this.selectedBuild ? (this.ghostValid ? 0x22c55e : 0xef4444) : 0x38bdf8;
     (this.commanderDrone.scanCone.material as THREE.MeshBasicMaterial).color.setHex(scanColor);
     (this.commanderDrone.scanRing.material as THREE.MeshBasicMaterial).color.setHex(scanColor);
-    this.commanderDrone.scanCone.visible = this.phase === 'playing';
-    this.commanderDrone.scanRing.visible = this.phase === 'playing';
-    this.commanderDrone.rootPivot.visible = this.phase === 'playing';
+    const show3pAvatar = this.phase === 'playing' && this.cameraViewMode === 'third_person' && !this.isDetour;
+    this.commanderDrone.scanCone.visible = this.phase === 'playing' && !show3pAvatar;
+    this.commanderDrone.scanRing.visible = this.phase === 'playing' && !show3pAvatar;
+    this.commanderDrone.rootPivot.visible = this.phase === 'playing' && !show3pAvatar;
+
+    if (this.fieldAvatar) {
+      this.fieldAvatar.root.visible = show3pAvatar;
+      if (show3pAvatar) {
+        const speed = Math.hypot(dvx, dvz);
+        this.fieldAvatar.root.position.set(this.camTarget.x, 0, this.camTarget.z);
+        if (speed > 0.35) {
+          const targetYaw = Math.atan2(dvx, dvz);
+          let diff = targetYaw - this.fieldAvatarYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.fieldAvatarYaw += diff * Math.min(1, dt * 10);
+          this.fieldAvatarWalk += dt * Math.min(14, speed * 1.4);
+          const swing = Math.sin(this.fieldAvatarWalk) * 0.55;
+          this.fieldAvatar.leftLeg.rotation.x = swing;
+          this.fieldAvatar.rightLeg.rotation.x = -swing;
+          this.fieldAvatar.leftArm.rotation.x = -swing * 0.7;
+          this.fieldAvatar.rightArm.rotation.x = swing * 0.7;
+          this.fieldAvatar.root.position.y = Math.abs(Math.sin(this.fieldAvatarWalk)) * 0.08;
+        } else {
+          this.fieldAvatar.leftLeg.rotation.x = THREE.MathUtils.damp(this.fieldAvatar.leftLeg.rotation.x, 0, 10, dt);
+          this.fieldAvatar.rightLeg.rotation.x = THREE.MathUtils.damp(this.fieldAvatar.rightLeg.rotation.x, 0, 10, dt);
+          this.fieldAvatar.leftArm.rotation.x = THREE.MathUtils.damp(this.fieldAvatar.leftArm.rotation.x, 0, 10, dt);
+          this.fieldAvatar.rightArm.rotation.x = THREE.MathUtils.damp(this.fieldAvatar.rightArm.rotation.x, 0, 10, dt);
+          this.fieldAvatar.root.position.y = THREE.MathUtils.damp(this.fieldAvatar.root.position.y, 0, 10, dt);
+        }
+        this.fieldAvatar.root.rotation.y = this.fieldAvatarYaw;
+      }
+    }
   }
 
   private updateCameraTransform(_alpha: number) {
@@ -9939,12 +10098,13 @@ export class VanguardEngine {
     const shakeScale = this.effectsQuality === 'low' ? 0 : this.camShake;
     const shakeX = shakeScale > 0 ? (Math.random() - 0.5) * shakeScale * 0.9 : 0;
     const shakeY = shakeScale > 0 ? (Math.random() - 0.5) * shakeScale * 0.65 : 0;
+    const lookY = this.phase === 'playing' && this.cameraViewMode === 'third_person' && !this.isDetour ? 2.15 : 0;
     this.camera.position.set(
       this.camTarget.x + Math.sin(this.camYaw) * horiz + shakeX,
-      this.camTarget.y + y + shakeY,
+      this.camTarget.y + lookY + y + shakeY,
       this.camTarget.z + Math.cos(this.camYaw) * horiz
     );
-    this.camera.lookAt(this.camTarget);
+    this.camera.lookAt(this.camTarget.x, this.camTarget.y + lookY, this.camTarget.z);
     // Apply subtle Commander Drone strafe roll/tilt
     if (this.phase === 'playing') {
       this.camera.rotateZ(this.camRoll);
@@ -10101,8 +10261,99 @@ export class VanguardEngine {
       this.matchCreditsEarned += vicCreds;
       this.matchXpEarned += vicXp;
     }
+    if (!this.isSandbox) {
+      if (!this.profile.mapRecords) this.profile.mapRecords = {};
+      if (!this.profile.mapRecords[this.mapId]) this.profile.mapRecords[this.mapId] = {};
+      const prevRec = this.profile.mapRecords[this.mapId]![this.difficulty] ?? { wins: 0, bestWave: 0 };
+      this.profile.mapRecords[this.mapId]![this.difficulty] = {
+        wins: prevRec.wins + (isVictory ? 1 : 0),
+        bestWave: Math.max(prevRec.bestWave, this.wave),
+      };
+    }
     this.persistProfile();
     this.addFloatingText(0, 8.8, 0, `+${waveCreds} CR · +${waveXp} XP`, '#38bdf8', 1.0);
+  }
+
+  private updateConvoyEscort(dt: number) {
+    if (!this.convoyEscortActive) return;
+    const rig = this.builtMap.convoyRig;
+    const stops = rig ? rig.checkpointXs : [-18, -9, 0, 9, 18];
+    const activeStops =
+      this.convoyTotalCheckpoints === 3
+        ? [stops[0], stops[2], stops[4]]
+        : this.convoyTotalCheckpoints === 4
+        ? [stops[0], stops[1], stops[3], stops[4]]
+        : stops;
+
+    if (this.convoyState === 'driving') {
+      const targetX =
+        this.convoyCheckpointIdx < activeStops.length
+          ? activeStops[this.convoyCheckpointIdx]
+          : 30;
+      const driveSpeed = 3.2;
+      if (this.convoyX < targetX) {
+        this.convoyX = Math.min(targetX, this.convoyX + driveSpeed * dt);
+      } else {
+        if (this.convoyCheckpointIdx < activeStops.length) {
+          this.convoyState = 'repairing';
+          this.convoyRepairTimer = this.convoyRepairDuration;
+          this.addFloatingText(
+            this.convoyX,
+            4.5,
+            0,
+            `CHECKPOINT ${this.convoyCheckpointIdx + 1}/${this.convoyTotalCheckpoints} · HOLD & REPAIR`,
+            '#fbbf24',
+            1.45
+          );
+          // Immediately trigger a hostile wave pressure if idle
+          if (!this.waveActive && this.wave < this.getActiveWaves().length) {
+            this.sendNextWave();
+          }
+        } else {
+          this.convoyState = 'cleared';
+          this.addFloatingText(this.convoyX, 4.8, 0, 'CONVOY CLEARED GOLDEN GATE!', '#38bdf8', 1.6);
+          this.triggerVictoryCelebration();
+        }
+      }
+    } else if (this.convoyState === 'repairing') {
+      this.convoyRepairTimer = Math.max(0, this.convoyRepairTimer - dt);
+      if (this.convoyRepairTimer <= 0) {
+        this.convoyCheckpointIdx += 1;
+        this.convoyState = 'driving';
+        this.addFloatingText(
+          this.convoyX,
+          4.5,
+          0,
+          this.convoyCheckpointIdx < this.convoyTotalCheckpoints
+            ? 'REPAIRS COMPLETE · CONVOY ADVANCING'
+            : 'FINAL CHECKPOINT CLEARED · ROLLING OUT!',
+          '#4ade80',
+          1.45
+        );
+      }
+    }
+
+    if (rig) {
+      const barIdx =
+        this.convoyTotalCheckpoints === 3
+          ? this.convoyCheckpointIdx === 0
+            ? 0
+            : this.convoyCheckpointIdx === 1
+            ? 2
+            : this.convoyCheckpointIdx === 2
+            ? 4
+            : 5
+          : this.convoyCheckpointIdx;
+      rig.update(
+        this.convoyX,
+        barIdx,
+        stops.length,
+        this.convoyState === 'repairing',
+        this.convoyState === 'cleared',
+        dt,
+        this.simTime
+      );
+    }
   }
 
   private updateWaveSpawner(dt: number) {
@@ -10704,24 +10955,62 @@ export class VanguardEngine {
           flying: !!ENEMY_STATS[e.type].flying,
           hidden: !!ENEMY_STATS[e.type].hidden && (e.revealedTimer ?? 0) <= 0,
           progress: e.dist,
+          speed: e.speed,
         }));
         stepAviationTower(t.aviation, t.topTier, dt, this.elapsedTime, avTargets, {
-          onFire: (sx, sy, sz, targetId, dmg, splash, nationCol, _hd, cat) => {
+          onFire: (sx, sy, sz, targetId, dmg, splash, nationCol, _hd, cat, meta) => {
             const target = this.enemies.find((en) => en.id === targetId && en.hp > 0);
             if (!target) return;
-            this.spawnBeam(sx, sy, sz, target.x, target.y + 0.9, target.z, nationCol, cat === 'gunship' ? 0.14 : 0.09);
-            const tacType: TacticalDamageType = cat === 'jet' ? 'blast' : cat === 'gunship' ? 'heavy_bullet' : 'bullet';
-            if (splash > 1.2) {
-              this.spawnBurstParticles(target.x, target.y + 0.6, target.z, nationCol, cat === 'jet' ? 10 : 6, 4.5);
+            this.spawnBeam(
+              sx, sy, sz,
+              target.x, target.y + 0.9, target.z,
+              nationCol,
+              meta?.isRocket ? 0.13 : meta?.isDrone ? 0.05 : cat === 'gunship' ? 0.14 : 0.08
+            );
+            const tacType: TacticalDamageType =
+              meta?.damageType === 'blast' || meta?.damageType === 'heavy_blast' || cat === 'jet'
+                ? 'blast'
+                : meta?.damageType === 'heavy_bullet' || cat === 'gunship'
+                ? 'heavy_bullet'
+                : 'bullet';
+            const isAp = !!meta?.piercing || cat === 'gunship';
+            const applyMetaDebuffs = (en: EnemyEntity) => {
+              if (meta?.burnDuration && meta.burnDuration > 0 && meta.burnDps && meta.burnDps > 0) {
+                en.burnTimer = Math.max(en.burnTimer, meta.burnDuration);
+                en.burnDps = Math.max(en.burnDps, meta.burnDps);
+              }
+              if (meta?.laserMarkBonus && meta.laserMarkBonus > 0) {
+                en.tagTimer = Math.max(en.tagTimer, 4.0);
+                en.tagBonus = Math.max(en.tagBonus, meta.laserMarkBonus);
+              }
+            };
+            if (splash > 1.2 || meta?.explodingRounds) {
+              this.spawnBurstParticles(
+                target.x, target.y + 0.6, target.z,
+                meta?.burnDuration ? 0xf97316 : nationCol,
+                meta?.isRocket ? 8 : cat === 'jet' ? 10 : 5,
+                4.2
+              );
               for (const en of this.enemies) {
                 if (en.hp <= 0) continue;
                 const d = Math.hypot(en.x - target.x, en.z - target.z);
                 if (d <= splash) {
-                  this.damageEnemy(en, en.id === target.id ? dmg : Math.round(dmg * 0.55), t.id, '#e0f2fe', false, cat === 'jet' ? 'rocket' : 'bullet', cat === 'gunship', tacType);
+                  applyMetaDebuffs(en);
+                  this.damageEnemy(
+                    en,
+                    en.id === target.id ? dmg : Math.round(dmg * 0.55),
+                    t.id,
+                    meta?.laserMarkBonus ? '#6ee7b7' : meta?.burnDuration ? '#fdba74' : '#e0f2fe',
+                    false,
+                    meta?.isRocket || cat === 'jet' ? 'rocket' : 'bullet',
+                    isAp,
+                    tacType
+                  );
                 }
               }
             } else {
-              this.damageEnemy(target, dmg, t.id, '#e0f2fe', false, 'bullet', cat === 'gunship', tacType);
+              applyMetaDebuffs(target);
+              this.damageEnemy(target, dmg, t.id, meta?.laserMarkBonus ? '#6ee7b7' : '#e0f2fe', false, 'bullet', isAp, tacType);
             }
           },
           onPromoteFlash: (fx, fy, fz, label, col) => {
@@ -17763,8 +18052,8 @@ export class VanguardEngine {
     const t = this.towers.find((x) => x.id === towerId && isAviationTowerType(x.type) && x.aviation);
     if (!t || !t.aviation) return;
     if (slot === 2 && t.topTier !== 0) return;
-    if (slot === 3 && t.topTier !== 5) return;
-    const list = this.getUpgradeList(t.type, 'top');
+    if (slot === 3 && (t.type === 'helicopter_base' || t.topTier !== 5)) return;
+    const list = t.type === 'helicopter_base' ? getHeliUpgradeList(nation) : this.getUpgradeList(t.type, 'top');
     const info = list[t.topTier];
     if (!info) return;
     const effCost = Math.round(info.cost * this.getTowerCostMult());
@@ -19207,7 +19496,9 @@ export class VanguardEngine {
       // Movement along assigned lane path (stun or solid freeze stops non-boss)
       const lane = e.lane ?? 0;
       const laneLen =
-        lane === 2 && this.builtMap.tertiaryTotalLength
+        lane === 3 && this.builtMap.quaternaryTotalLength
+          ? this.builtMap.quaternaryTotalLength
+          : lane === 2 && this.builtMap.tertiaryTotalLength
           ? this.builtMap.tertiaryTotalLength
           : lane === 1 && this.builtMap.secondaryTotalLength
           ? this.builtMap.secondaryTotalLength
@@ -22071,6 +22362,18 @@ export class VanguardEngine {
 
     if (isAviationTowerType(t.type) && t.aviation) {
       const av = toAviationSnapshot(t.aviation, t.topTier);
+      const isHeli = t.type === 'helicopter_base';
+      const hSpec = isHeli ? getHeliLevelSpec(t.topTier, t.aviation.slot2Nation) : null;
+      const heliList = isHeli ? getHeliUpgradeList(t.aviation.slot2Nation) : null;
+      const effNextTop =
+        isHeli && heliList
+          ? heliList[t.topTier]
+            ? {
+                ...heliList[t.topTier],
+                cost: Math.round(heliList[t.topTier].cost * this.getTowerCostMult()),
+              }
+            : null
+          : nextTop;
       return {
         id: t.id,
         type: t.type,
@@ -22079,9 +22382,9 @@ export class VanguardEngine {
         bottomTier: t.bottomTier,
         totalInvested: t.totalInvested,
         sellValue: Math.floor(t.totalInvested * 0.5),
-        range: av.patrolRadius,
-        damage: 0,
-        fireRate: av.slots.filter((s) => s.active).length,
+        range: hSpec ? hSpec.range : av.patrolRadius,
+        damage: hSpec ? hSpec.dps : 0,
+        fireRate: hSpec ? Number((1 / hSpec.fireInterval).toFixed(1)) : av.slots.filter((s) => s.active).length,
         priority: t.priority,
         hiddenDetection: av.slots.some((s) => s.active && s.hidden),
         flyingDetection: av.slots.some((s) => s.active && s.fighter),
@@ -22100,10 +22403,12 @@ export class VanguardEngine {
         aliveSpecial: 0,
         kills: t.kills,
         damageDealt: t.damageDealt,
-        branchLabel: `L${t.topTier} · ${av.slots.filter((s) => s.active).map((s) => s.short).join(' / ')}`,
+        branchLabel: hSpec
+          ? `LV ${t.topTier}/5 · ${hSpec.heliCount}× ${hSpec.unitLabel}`
+          : `L${t.topTier} · ${av.slots.filter((s) => s.active).map((s) => s.short).join(' / ')}`,
         topLocked: topLocked || av.awaitingNationSlot !== null,
         bottomLocked: true,
-        nextTop,
+        nextTop: effNextTop,
         nextBottom: null,
         aviation: av,
         ...apexFields,
@@ -22559,8 +22864,27 @@ export class VanguardEngine {
         z: Math.round(this.dronePos.z * 10) / 10,
         yawDeg: Math.round((((this.camYaw * 180) / Math.PI) % 360 + 360) % 360),
       },
+      cameraViewMode: this.cameraViewMode,
       patrolTargetingTowerId: this.patrolTargetingTowerId,
       runwayWarning: this.runwayWarning,
+      convoyEscort: this.convoyEscortActive
+        ? {
+            active: true,
+            checkpointIndex: this.convoyCheckpointIdx,
+            totalCheckpoints: this.convoyTotalCheckpoints,
+            state: this.convoyState,
+            repairTimer: this.convoyRepairTimer,
+            repairDuration: this.convoyRepairDuration,
+            progress:
+              this.convoyState === 'repairing'
+                ? Math.max(0, Math.min(1, 1 - this.convoyRepairTimer / Math.max(1, this.convoyRepairDuration)))
+                : this.convoyState === 'cleared'
+                ? 1
+                : 0,
+            convoyX: Math.round(this.convoyX * 10) / 10,
+            convoyZ: 0,
+          }
+        : undefined,
     });
   }
 

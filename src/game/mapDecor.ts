@@ -191,6 +191,61 @@ const THEMES: Record<MapId, Theme> = {
     props: [{ kind: 'barrel', color: 0x86401f, count: 35 }, { kind: 'junk', color: 0x59646b, count: 80 }],
     particles: { color: 0xff8a3d, count: 240, size: 0.14, rise: 0.9, drift: 0.7 },
   },
+  san_francisco: {
+    patches: [{ color: 0x4b5158, count: 30, opacity: 0.25, size: [0.8, 2.6] }],
+    ground: [{ kind: 'pebble', color: 0x535a61, count: 120 }, { kind: 'crack', color: 0x2a2f34, count: 80 }],
+    props: [{ kind: 'post', color: 0xb9382c, count: 28 }, { kind: 'barrel', color: 0xd97706, count: 18 }],
+    particles: { color: 0xe6eff5, count: 220, size: 0.22, rise: 0.15, drift: 1.8 },
+  },
+  paris: {
+    patches: [{ color: 0x4a6b3d, count: 60, opacity: 0.28, size: [1.0, 3.6] }],
+    ground: [
+      { kind: 'tuft', color: 0x4e7a3c, count: 420 },
+      { kind: 'flower', color: 0xf4e04d, count: 80 },
+      { kind: 'flower', color: 0xf2f2f2, count: 70 },
+    ],
+    props: [{ kind: 'bush', color: 0x3b6331, count: 60 }, { kind: 'post', color: 0x2c3238, count: 34 }],
+    particles: { color: 0xfff6dd, count: 120, size: 0.12, rise: 0.2, drift: 0.6 },
+  },
+  new_york: {
+    patches: [{ color: 0x2f353b, count: 55, opacity: 0.26, size: [0.6, 2.4] }],
+    ground: [{ kind: 'pebble', color: 0x4c5259, count: 160 }, { kind: 'crack', color: 0x1f2428, count: 120 }],
+    props: [{ kind: 'post', color: 0x262b30, count: 42 }, { kind: 'barrel', color: 0xd97706, count: 20 }],
+    particles: { color: 0xdce6f0, count: 120, size: 0.11, rise: 0.25, drift: 0.9 },
+  },
+  stonehenge: {
+    patches: [{ color: 0x3f6030, count: 70, opacity: 0.30, size: [1.4, 4.4] }],
+    ground: [
+      { kind: 'tuft', color: 0x487033, count: 650 },
+      { kind: 'pebble', color: 0x7c7f77, count: 160 },
+      { kind: 'flower', color: 0xf7f2d0, count: 70 },
+    ],
+    props: [{ kind: 'rock', color: 0x787a73, count: 45 }, { kind: 'bush', color: 0x3b5c2d, count: 40 }],
+    particles: { color: 0xe6eff5, count: 160, size: 0.16, rise: 0.12, drift: 1.4 },
+  },
+  rome: {
+    patches: [{ color: 0x7d6b4c, count: 55, opacity: 0.28, size: [1.2, 3.8] }],
+    ground: [{ kind: 'tuft', color: 0x6b7c3c, count: 260 }, { kind: 'pebble', color: 0x8a7d68, count: 220 }],
+    props: [{ kind: 'rock', color: 0xb5a689, count: 38 }, { kind: 'bush', color: 0x445e31, count: 36 }],
+    particles: { color: 0xf5e3be, count: 150, size: 0.13, rise: 0.2, drift: 0.8 },
+  },
+  rio_de_janeiro: {
+    patches: [{ color: 0x346b32, count: 60, opacity: 0.30, size: [1.2, 3.8] }],
+    ground: [
+      { kind: 'tuft', color: 0x3f8a3e, count: 460 },
+      { kind: 'pebble', color: 0xbfb28e, count: 160 },
+      { kind: 'flower', color: 0xffd166, count: 90 },
+    ],
+    props: [{ kind: 'bush', color: 0x2c6e2f, count: 65 }, { kind: 'crate', color: 0x8a6a3c, count: 22 }],
+    particles: { color: 0xe6f9ff, count: 130, size: 0.13, rise: 0.25, drift: 1.0 },
+  },
+  matterhorn: {
+    patches: [{ color: 0x8b9eb0, count: 65, opacity: 0.28, size: [1.2, 4.0] }],
+    ground: [{ kind: 'pebble', color: 0x6e7f91, count: 220 }, { kind: 'crack', color: 0x526478, count: 100 }],
+    props: [{ kind: 'rock', color: 0x5a6875, count: 55 }, { kind: 'post', color: 0x3b444d, count: 32 }],
+    particles: { color: 0xf4f9ff, count: 300, size: 0.15, rise: -0.6, drift: 1.4 },
+  },
+  cairo: DESERT,
   the_detour: {    patches: [
       { color: 0x140a08, count: 70, opacity: 0.45, size: [0.8, 3.5] },
       { color: 0xc2471c, count: 30, opacity: 0.25, size: [0.5, 2] },

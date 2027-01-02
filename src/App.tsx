@@ -16,6 +16,7 @@ import {
   Crown,
   DollarSign,
   Droplets,
+  Eye,
   EyeOff,
   FastForward,
   Flame,
@@ -72,6 +73,7 @@ import {
   AIR_NATIONS,
   AIR_NATION_META,
   AVIATION_NATION_SUMMARIES,
+  HELI_DOCTRINE_SPECS,
   isAviationTowerType,
   type AirNation,
 } from './game/aviationData';
@@ -167,7 +169,22 @@ const PROJECT_MIRE_ENEMIES: EnemyType[] = [
   'mire_leviathan',
 ];
 
-const MAP_LIST: MapId[] = ['river_crossing', 'desert_outpost', 'military_base', 'desert_insurgent_base', 'harbor', 'scrapyard_yard'];
+const MAP_LIST: MapId[] = [
+  'river_crossing',
+  'desert_outpost',
+  'military_base',
+  'desert_insurgent_base',
+  'harbor',
+  'scrapyard_yard',
+  'san_francisco',
+  'paris',
+  'new_york',
+  'stonehenge',
+  'rome',
+  'rio_de_janeiro',
+  'matterhorn',
+  'cairo',
+];
 const DIFFICULTY_LIST: DifficultyId[] = ['easy', 'intermediate', 'elite', 'expert', 'nightmare'];
 const TOWER_LIST: TowerType[] = ['scout', 'ranger', 'shotgunner', 'gunboat', 'hideout', 'recon_sniper', 'engineer', 'mortar', 'aa_gunner', 'vanguard_assault_squad', 'gunslinger', 'assassin', 'supply_truck', 'jtac', 'drone_operator', 'cobalt_9', 'starbreaker', 'headhunter', 'leviathan', 'scrapyard', 'strike_team', 'void_miner', 'arbalist', 'meltdown', 'harvester', 'sonic_soldier', 'first_responders', 'marksman', 'vanguard_mech', 'droid_station', 'supply_line', 'helicopter_base', 'gunship_runway', 'jet_air_base'];
 const INSURGENT_ENEMIES: EnemyType[] = [
@@ -437,6 +454,36 @@ export default function App() {
     window.setTimeout(() => setLobbyNotice((cur) => (cur === msg ? '' : cur)), 3200);
   }, []);
 
+  const pendingArmoryTabRef = useRef<'loadout' | 'shop' | null>(null);
+  const goToStation = useCallback(
+    (id: LobbyStationId, qmTab?: 'loadout' | 'shop') => {
+      const engine = engineRef.current;
+      if (!engine || snap?.phase !== 'title') return;
+      engine.playUiClick();
+      if (id === 'armory' && qmTab) {
+        pendingArmoryTabRef.current = qmTab;
+      }
+      // If player is already standing in that bay, open immediately!
+      if (lobbyPromptRef.current?.id === id) {
+        handleStationRef.current(id);
+        return;
+      }
+      setLobbyPanelOpen(false);
+      setShowCampaign(false);
+      engine.focusLobbyStation(id, true);
+      const labels: Record<LobbyStationId, string> = {
+        command_post: 'GLOBAL OPS PIT',
+        armory: 'QUARTERMASTER SHOWROOM',
+        contracts: 'COMMS & INTEL BAY',
+        server_room: 'INTEL VAULT',
+        forge: 'PROTOTYPE FORGE',
+        motor_pool: 'FLIGHT DECK',
+      };
+      showLobbyNotice(`HEADING TO ${labels[id]}...`);
+    },
+    [snap?.phase, showLobbyNotice]
+  );
+
   handleStationRef.current = (id: LobbyStationId) => {
     const engine = engineRef.current;
     if (!engine || snap?.phase !== 'title') return;
@@ -444,26 +491,23 @@ export default function App() {
     if (id === 'command_post') {
       setShowCampaign(true);
     } else if (id === 'armory') {
-      // Quartermaster Armory -> Inventory / Shop
-      setLobbyTab('loadout');
+      const targetTab = pendingArmoryTabRef.current ?? 'loadout';
+      pendingArmoryTabRef.current = null;
+      setLobbyTab(targetTab);
       setLobbyPanelOpen(true);
     } else if (id === 'contracts') {
-      // Comms Room -> Contracts / Compare
       setMasterySubTab('contracts');
       setLobbyTab('mastery');
       setLobbyPanelOpen(true);
     } else if (id === 'server_room') {
-      // Server Room -> Codex / Profile
-      setCodexTab(titleDiff);
-      setShowCodex(true);
+      setLobbyTab('profile');
+      setLobbyPanelOpen(true);
     } else if (id === 'forge') {
-      // Foundry Warehouse -> Prototype Forge
       setLobbyTab('fabrication');
       setLobbyPanelOpen(true);
     } else if (id === 'motor_pool') {
-      // Motor Pool -> Humvee Boarding / Drive-Away Deploy
       if (profile.equippedTowers.length === 0) {
-        showLobbyNotice('EQUIP AT LEAST ONE TOWER AT THE ARMORY BEFORE DEPLOYING');
+        showLobbyNotice('EQUIP AT LEAST ONE TOWER AT THE QUARTERMASTER BEFORE DEPLOYING');
         return;
       }
       setLobbyPanelOpen(false);
@@ -473,7 +517,7 @@ export default function App() {
         transitionScene(
           {
             title: `${opDef.codename} CONVOY`,
-            subtitle: 'MOTOR POOL → ARMORED HUMVEE',
+            subtitle: 'FLIGHT DECK → ARMORED LAUNCH',
             intelBadge: opDef.id.toUpperCase(),
             detailLine: `${opDef.title} · ${opDef.maxWaves} Waves · Pick Sector Inside Humvee`,
             accentHex: opDef.accentHex,
@@ -487,14 +531,22 @@ export default function App() {
     }
   };
 
-  // [E] to interact with the station the Commander is standing at
+  // [E] to interact with bay, [F] to open deployment from anywhere in carrier lobby
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyE' || e.repeat) return;
+      if (e.repeat) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      const p = lobbyPromptRef.current;
-      if (p && snap?.phase === 'title' && lobbyWalking) handleStationRef.current(p.id);
+      if (snap?.phase === 'title' && lobbyWalking) {
+        if (e.code === 'KeyE') {
+          const p = lobbyPromptRef.current;
+          if (p) handleStationRef.current(p.id);
+        } else if (e.code === 'KeyF') {
+          engineRef.current?.playUiClick();
+          setLobbyPanelOpen(false);
+          setShowCampaign(true);
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -837,129 +889,155 @@ export default function App() {
           </div>
 
 
-          {/* Bottom-Right (desktop): Equipped Squad Slots */}
-          {!lobbyPanelOpen && (
-            <div className="pointer-events-auto fixed bottom-24 right-3 z-25 hidden sm:block">
+          {/* Left Rail: Clean Skewed Carrier Actions (walks you to Quartermaster / Carrier Bays) */}
+          {!lobbyPanelOpen && !showCampaign && (
+            <div className="pointer-events-auto fixed left-3 top-24 z-30 flex flex-col items-start gap-2 sm:top-28">
               <button
-                onClick={() => openLobbyTab('loadout')}
-                className="fob-panel block px-3 py-2 text-left transition hover:border-[#c2ac7c]"
+                onClick={() => goToStation('armory', 'loadout')}
+                className="flex min-w-[148px] -skew-x-12 items-center gap-2.5 border border-[#7dd3fc]/80 bg-gradient-to-r from-[#1d4ed8] to-[#2563eb] px-4 py-2 text-left text-white shadow-lg transition hover:brightness-110 active:translate-y-0.5 cursor-pointer"
+                title="Walk to Quartermaster Showroom to manage Inventory & Loadout"
               >
-                <div className="mb-1.5 flex items-center justify-between gap-6 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[#c2ac7c]">
-                  <span>EQUIPPED SQUAD</span>
-                  <span>
-                    {profile.equippedTowers.length}/{MAX_EQUIPPED_TOWERS}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {Array.from({ length: MAX_EQUIPPED_TOWERS }).map((_, idx) => {
-                    const tType = profile.equippedTowers[idx];
-                    const cfg = tType ? getResolvedTowerDef(tType, profile.equippedMods?.[tType]) : null;
-                    return (
-                      <div key={idx} className="flex flex-col items-center">
-                        <div
-                          className={`relative flex h-11 w-11 flex-col items-center justify-center border ${
-                            cfg ? 'border-[#9a8458] bg-[#2a3125]' : 'border-[#40493e] bg-[#161a15]'
-                          }`}
-                        >
-                          {cfg ? (
-                            <>
-                              <div className="scale-90">{towerIcon(tType)}</div>
-                              <span className="mt-0.5 font-mono text-[8px] leading-none font-bold tabular-nums text-[#f0ad42]">
-                                ${cfg.cost}
-                              </span>
-                            </>
-                          ) : (
-                            <Plus className="h-3.5 w-3.5 text-[#5b655c]" />
-                          )}
-                        </div>
-                        <span className="mt-0.5 font-mono text-[8px] leading-none tabular-nums text-[#c9c0a8]">
-                          {cfg ? `LIM ${cfg.limit}` : '—'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                <span className="skew-x-12 flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-[#e0f2fe]" />
+                  <span className="font-stencil text-sm font-extrabold tracking-[0.1em]">Inventory</span>
+                </span>
               </button>
+
+              <button
+                onClick={() => goToStation('armory', 'shop')}
+                className="flex min-w-[148px] -skew-x-12 items-center gap-2.5 border border-[#fde68a]/80 bg-gradient-to-r from-[#b45309] to-[#d97706] px-4 py-2 text-left text-white shadow-lg transition hover:brightness-110 active:translate-y-0.5 cursor-pointer"
+                title="Walk to Quartermaster Showroom to open Shop"
+              >
+                <span className="skew-x-12 flex items-center gap-2">
+                  <ShoppingBag className="h-4 w-4 text-[#fef3c7]" />
+                  <span className="font-stencil text-sm font-extrabold tracking-[0.1em]">Shop</span>
+                </span>
+              </button>
+
+              <div className="flex min-w-[126px] -skew-x-12 items-center gap-2 border border-[#f59e0b]/60 bg-[#0f172a]/90 px-3.5 py-1.5 shadow">
+                <span className="skew-x-12 flex items-center gap-1.5 font-mono text-xs font-extrabold tabular-nums text-[#fcd34d]">
+                  <Coins className="h-3.5 w-3.5 text-[#f59e0b]" />
+                  {profile.credits.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="mt-1 flex flex-col gap-1.5">
+                <button
+                  onClick={() => goToStation('contracts')}
+                  className="flex min-w-[116px] -skew-x-12 items-center gap-2 border border-[#475569] bg-[#0f172a]/85 px-3 py-1 text-[#cbd5e1] transition hover:border-[#f59e0b] hover:text-white cursor-pointer"
+                >
+                  <span className="skew-x-12 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em]">
+                    <ScrollText className="h-3 w-3 text-[#f59e0b]" />
+                    Comms
+                  </span>
+                </button>
+                <button
+                  onClick={() => goToStation('server_room')}
+                  className="flex min-w-[116px] -skew-x-12 items-center gap-2 border border-[#475569] bg-[#0f172a]/85 px-3 py-1 text-[#cbd5e1] transition hover:border-[#38bdf8] hover:text-white cursor-pointer"
+                >
+                  <span className="skew-x-12 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em]">
+                    <BookOpen className="h-3 w-3 text-[#38bdf8]" />
+                    Intel Vault
+                    {claimableCount > 0 && (
+                      <span className="ml-0.5 text-[#fbbf24]">({claimableCount})</span>
+                    )}
+                  </span>
+                </button>
+                <button
+                  onClick={() => goToStation('forge')}
+                  className="flex min-w-[116px] -skew-x-12 items-center gap-2 border border-[#475569] bg-[#0f172a]/85 px-3 py-1 text-[#cbd5e1] transition hover:border-[#e07a5f] hover:text-white cursor-pointer"
+                >
+                  <span className="skew-x-12 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em]">
+                    <Flame className="h-3 w-3 text-[#e07a5f]" />
+                    Forge
+                  </span>
+                </button>
+              </div>
             </div>
           )}
 
-
-          {/* Main Lobby Command Bar: 7 muted-accent buttons + ONE prominent Amber DEPLOY button */}
-          <nav className="pointer-events-auto fixed bottom-2 left-2 right-2 z-30 flex flex-col items-center gap-2 md:bottom-3 md:flex-row md:justify-center">
-            {/* Primary Action: Large Amber DEPLOY — instantly walks to Command Post & opens Global Ops */}
-            <button
-              onClick={() => {
-                engineRef.current?.playUiClick();
-                setLobbyPanelOpen(false);
-                engineRef.current?.focusLobbyStation('command_post');
-                setShowCampaign(true);
-              }}
-              className="fob-btn-amber flex min-h-[52px] w-full max-w-[360px] items-center justify-center gap-2.5 px-7 text-xl tracking-[0.14em] md:order-2 md:min-h-[56px] md:w-auto md:min-w-[210px]"
-            >
-              <Play className="h-5 w-5 fill-current" />
-              DEPLOY
-            </button>
-
-            {/* Left / Secondary Nav Strip (scrollable on mobile, ≥44px targets) */}
-            <div className="fob-panel flex w-full max-w-full items-center gap-1 overflow-x-auto p-1 touch-pan-x md:order-1 md:w-auto">
-              {([
-                { id: 'campaign', label: 'GLOBAL OPS', accent: '#48d1e8', icon: <Globe2 className="h-4 w-4" />, onClick: () => { engineRef.current?.playUiClick(); setShowCampaign(true); }, active: showCampaign },
-                { id: 'shop', label: 'SHOP', accent: '#c2ac7c', icon: <ShoppingBag className="h-4 w-4" />, onClick: () => openLobbyTab('shop'), active: lobbyPanelOpen && lobbyTab === 'shop' },
-                { id: 'loadout', label: 'INVENTORY', accent: '#7fa163', icon: <Layers className="h-4 w-4" />, onClick: () => openLobbyTab('loadout'), active: lobbyPanelOpen && lobbyTab === 'loadout' },
-                { id: 'achievements', label: 'ACHIEVEMENTS', accent: '#f0ad42', icon: <Trophy className="h-4 w-4" />, badge: claimableCount > 0 ? claimableCount : undefined, onClick: () => openLobbyTab('achievements'), active: lobbyPanelOpen && lobbyTab === 'achievements' },
-                { id: 'profile', label: 'PROFILE', accent: '#b88c4a', icon: <ShieldCheck className="h-4 w-4" />, onClick: () => openLobbyTab('profile'), active: lobbyPanelOpen && lobbyTab === 'profile' },
-                {
-                  id: 'codex',
-                  label: 'CODEX',
-                  accent: '#6f8f99',
-                  icon: <BookOpen className="h-4 w-4" />,
-                  onClick: () => {
-                    engineRef.current?.playUiClick();
-                    setCodexTab(titleDiff);
-                    setShowCodex(true);
-                  },
-                  active: showCodex,
-                },
-                { id: 'mastery', label: 'CONTRACTS', accent: '#9d7b54', icon: <ScrollText className="h-4 w-4" />, onClick: () => { setMasterySubTab('contracts'); openLobbyTab('mastery'); }, active: lobbyPanelOpen && lobbyTab === 'mastery' },
-                { id: 'fabrication', label: 'FORGE', accent: '#b05a3c', icon: <Flame className="h-4 w-4" />, onClick: () => openLobbyTab('fabrication'), active: lobbyPanelOpen && lobbyTab === 'fabrication' },
-                {
-                  id: 'compare',
-                  label: 'COMPARE',
-                  accent: '#8d966c',
-                  icon: <BarChart3 className="h-4 w-4" />,
-                  onClick: () => {
-                    engineRef.current?.playUiClick();
-                    setShowCompare(true);
-                  },
-                  active: showCompare,
-                },
-              ] as { id: string; label: string; accent: string; icon: React.ReactNode; badge?: number; onClick: () => void; active: boolean }[]).map((item) => (
+          {/* Bottom-Center Carrier HUD: Skewed Sky-Blue PLAY [F] + Loadout Cards + XP Bar */}
+          {!lobbyPanelOpen && !showCampaign && (
+            <div className="pointer-events-auto fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2">
+              <div className="flex items-center gap-2">
                 <button
-                  key={item.id}
-                  onClick={item.onClick}
-                  className={`relative flex min-h-[44px] min-w-[74px] shrink-0 flex-col items-center justify-center gap-0.5 border px-2.5 py-1 transition cursor-pointer ${
-                    item.active
-                      ? 'border-[#f0ad42] bg-[#363222] text-[#ede7d5]'
-                      : 'border-[#3d463e] bg-[#212621] text-[#d5ccb4] hover:border-[#9a8458] hover:bg-[#2a312b]'
-                  }`}
+                  onClick={() => {
+                    engineRef.current?.playUiClick();
+                    setLobbyPanelOpen(false);
+                    setShowCampaign(true);
+                  }}
+                  className="flex min-h-[46px] min-w-[210px] -skew-x-12 items-center justify-center gap-3 border border-[#bae6fd]/80 bg-gradient-to-b from-[#60a5fa] to-[#3b82f6] px-8 text-white shadow-[0_6px_22px_rgba(37,99,235,0.45)] transition hover:brightness-110 active:translate-y-0.5 cursor-pointer"
                 >
-                  <span
-                    className="absolute inset-x-0 top-0 h-[3px]"
-                    style={{ backgroundColor: item.accent }}
-                  />
-                  <span style={{ color: item.active ? '#f0ad42' : item.accent }}>{item.icon}</span>
-                  <span className="font-stencil text-[10px] leading-none font-bold tracking-[0.1em] whitespace-nowrap">
-                    {item.label}
-                  </span>
-                  {item.badge !== undefined && (
-                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center bg-[#d99026] px-1 font-mono text-[9px] font-bold text-[#14140f]">
-                      {item.badge}
+                  <span className="skew-x-12 flex items-center gap-3">
+                    <span className="font-stencil text-2xl font-extrabold tracking-[0.14em]">PLAY</span>
+                    <span className="border border-white/50 bg-[#1e3a8a]/60 px-1.5 py-0.5 font-mono text-[11px] font-bold leading-none">
+                      F
                     </span>
-                  )}
+                  </span>
                 </button>
-              ))}
+                <button
+                  onClick={() => goToStation('motor_pool')}
+                  className="hidden min-h-[40px] -skew-x-12 items-center gap-1.5 border border-[#86efac]/70 bg-gradient-to-b from-[#22c55e] to-[#15803d] px-4 text-white shadow transition hover:brightness-110 sm:flex cursor-pointer"
+                  title="Walk to Flight Deck for Quick Launch"
+                >
+                  <span className="skew-x-12 flex items-center gap-1.5 font-stencil text-xs font-extrabold tracking-[0.12em]">
+                    <Plane className="h-3.5 w-3.5" />
+                    DECK
+                  </span>
+                </button>
+              </div>
+
+              {/* Skewed 5-slot Tactical Loadout Strip */}
+              <div className="flex items-end gap-1.5">
+                {Array.from({ length: MAX_EQUIPPED_TOWERS }).map((_, idx) => {
+                  const tType = profile.equippedTowers[idx];
+                  const cfg = tType ? getResolvedTowerDef(tType, profile.equippedMods?.[tType]) : null;
+                  return (
+                    <button
+                      key={idx}
+                      onClick={() => goToStation('armory', 'loadout')}
+                      title={cfg ? `${cfg.name} — Visit Quartermaster to swap` : 'Empty slot — Visit Quartermaster'}
+                      className={`group relative flex h-[62px] w-[58px] -skew-x-6 flex-col items-center justify-between overflow-hidden border p-1 transition hover:-translate-y-0.5 cursor-pointer sm:h-[68px] sm:w-[66px] ${
+                        cfg
+                          ? 'border-[#38bdf8]/80 bg-gradient-to-b from-[#1e3a5f] to-[#0f172a]'
+                          : 'border-[#334155] bg-[#0f172a]/80 hover:border-[#64748b]'
+                      }`}
+                    >
+                      <span className="skew-x-6 self-start font-mono text-[9px] font-bold leading-none text-[#cbd5e1]">
+                        {idx + 1}
+                      </span>
+                      <span className="skew-x-6 flex flex-1 items-center justify-center">
+                        {cfg ? (
+                          <div className="scale-110">{towerIcon(tType)}</div>
+                        ) : (
+                          <Plus className="h-4 w-4 text-[#475569]" />
+                        )}
+                      </span>
+                      <span className="skew-x-6 w-full bg-[#020617]/80 py-0.5 text-center font-mono text-[9px] font-bold leading-none tabular-nums text-[#f8fafc]">
+                        {cfg ? `$${cfg.cost}` : '—'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Compact Skewed Level & XP Progress Bar */}
+              <div className="relative h-5 w-[310px] -skew-x-12 overflow-hidden border border-[#475569] bg-[#0f172a]/92 sm:w-[354px]">
+                <div
+                  className="h-full bg-gradient-to-r from-[#7c3aed] to-[#a855f7] transition-all duration-300"
+                  style={{
+                    width: `${Math.min(100, Math.max(4, Math.round((levelInfo.currentXp / Math.max(1, levelInfo.nextLevelXp)) * 100)))}%`,
+                  }}
+                />
+                <div className="absolute inset-0 flex skew-x-12 items-center justify-between px-3 font-mono text-[10px] font-bold tabular-nums text-white drop-shadow">
+                  <span>LV {levelInfo.level}</span>
+                  <span>
+                    {levelInfo.currentXp.toLocaleString()} / {levelInfo.nextLevelXp.toLocaleString()} XP
+                  </span>
+                </div>
+              </div>
             </div>
-          </nav>
+          )}
 
           {/* Walkable lobby: diegetic [E] prompt, controls hint, locked-station notice */}
           {lobbyWalking && lobbyPrompt && lobbyPrompt.visible && (
@@ -1002,9 +1080,9 @@ export default function App() {
               <span>USE</span>
             </button>
           )}
-          {lobbyWalking && (
-            <div className="pointer-events-none fixed bottom-[148px] left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap border border-[#3d463e] bg-[#12160f]/70 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#c9c0a8] lg:block">
-              WASD MOVE · SHIFT SPRINT · E INTERACT · DRAG ORBIT · SCROLL ZOOM
+          {lobbyWalking && !lobbyPanelOpen && !showCampaign && (
+            <div className="pointer-events-none fixed bottom-[184px] left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap border border-[#334155] bg-[#0f172a]/75 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#cbd5e1] lg:block">
+              WASD MOVE · SHIFT SPRINT · E INTERACT · F PLAY · DRAG ORBIT
             </div>
           )}
           {lobbyNotice && (
@@ -1019,6 +1097,29 @@ export default function App() {
             completedCampaignNodes={profile.completedCampaignNodes ?? []}
             profile={profile}
             onPlayClick={() => engineRef.current?.playUiClick()}
+            onLaunchMap={(mapId, difficulty, isSandbox) => {
+              if (profile.equippedTowers.length === 0) {
+                showLobbyNotice('EQUIP AT LEAST ONE TOWER AT THE ARMORY BEFORE DEPLOYING');
+                return;
+              }
+              const mapDef = MAP_DEFINITIONS[mapId];
+              setShowCampaign(false);
+              setLobbyPanelOpen(false);
+              transitionScene(
+                {
+                  title: mapDef.id === 'san_francisco' ? 'GOLDEN GATE CONVOY' : mapDef.name.toUpperCase(),
+                  subtitle: `${mapDef.pathCount ?? 1} ${(mapDef.pathCount ?? 1) === 1 ? 'PATH' : 'PATHS'} · ${(mapDef.mapTier ?? 'intermediate').toUpperCase()}`,
+                  intelBadge: difficulty.toUpperCase(),
+                  detailLine: mapDef.convoyEscort
+                    ? 'Escort & Repair Armored Convoy Across the Upper Bridge Deck'
+                    : mapDef.terrainNote,
+                  accentHex: mapDef.id === 'san_francisco' ? '#f59e0b' : '#38e4ff',
+                },
+                () => {
+                  engineRef.current?.startGame(mapId, difficulty, isSandbox);
+                }
+              );
+            }}
             onLaunchConvoy={(difficulty, isSandbox) => {
               if (profile.equippedTowers.length === 0) {
                 showLobbyNotice('EQUIP AT LEAST ONE TOWER AT THE ARMORY BEFORE DEPLOYING');
@@ -1175,6 +1276,62 @@ export default function App() {
                     <X className="h-4 w-4 stroke-[2.5]" />
                   </button>
                 </div>
+
+                {/* Area-scoped quick-switch tabs inside each carrier bay */}
+                {(lobbyTab === 'loadout' || lobbyTab === 'shop') && (
+                  <div className="flex shrink-0 items-center gap-1.5 border-b border-[#3e473f] bg-[#141a22] px-4 py-1.5">
+                    <button
+                      onClick={() => { engineRef.current?.playUiClick(); setLobbyTab('loadout'); }}
+                      className={`px-3 py-1 font-stencil text-xs font-bold tracking-[0.12em] cursor-pointer ${lobbyTab === 'loadout' ? 'border border-[#38bdf8] bg-[#1d4ed8]/40 text-white' : 'border border-transparent text-[#94a3b8] hover:text-white'}`}
+                    >
+                      Inventory / Loadout
+                    </button>
+                    <button
+                      onClick={() => { engineRef.current?.playUiClick(); setLobbyTab('shop'); }}
+                      className={`px-3 py-1 font-stencil text-xs font-bold tracking-[0.12em] cursor-pointer ${lobbyTab === 'shop' ? 'border border-[#f59e0b] bg-[#b45309]/40 text-white' : 'border border-transparent text-[#94a3b8] hover:text-white'}`}
+                    >
+                      Quartermaster Shop
+                    </button>
+                  </div>
+                )}
+                {lobbyTab === 'mastery' && (
+                  <div className="flex shrink-0 items-center gap-1.5 border-b border-[#3e473f] bg-[#141a22] px-4 py-1.5">
+                    <button
+                      onClick={() => { engineRef.current?.playUiClick(); setMasterySubTab('contracts'); }}
+                      className={`px-3 py-1 font-stencil text-xs font-bold tracking-[0.12em] cursor-pointer border border-[#f59e0b] bg-[#b45309]/30 text-white`}
+                    >
+                      Contracts
+                    </button>
+                    <button
+                      onClick={() => { engineRef.current?.playUiClick(); setShowCompare(true); }}
+                      className="px-3 py-1 font-stencil text-xs font-bold tracking-[0.12em] cursor-pointer border border-[#475569] text-[#cbd5e1] hover:border-[#f59e0b] hover:text-white"
+                    >
+                      Unit Compare
+                    </button>
+                  </div>
+                )}
+                {(lobbyTab === 'profile' || lobbyTab === 'achievements') && (
+                  <div className="flex shrink-0 items-center gap-1.5 border-b border-[#3e473f] bg-[#141a22] px-4 py-1.5">
+                    <button
+                      onClick={() => { engineRef.current?.playUiClick(); setLobbyTab('profile'); }}
+                      className={`px-3 py-1 font-stencil text-xs font-bold tracking-[0.12em] cursor-pointer ${lobbyTab === 'profile' ? 'border border-[#38bdf8] bg-[#0284c7]/35 text-white' : 'border border-transparent text-[#94a3b8] hover:text-white'}`}
+                    >
+                      Profile
+                    </button>
+                    <button
+                      onClick={() => { engineRef.current?.playUiClick(); setLobbyTab('achievements'); }}
+                      className={`px-3 py-1 font-stencil text-xs font-bold tracking-[0.12em] cursor-pointer ${lobbyTab === 'achievements' ? 'border border-[#f59e0b] bg-[#b45309]/35 text-white' : 'border border-transparent text-[#94a3b8] hover:text-white'}`}
+                    >
+                      Achievements{claimableCount > 0 ? ` (${claimableCount})` : ''}
+                    </button>
+                    <button
+                      onClick={() => { engineRef.current?.playUiClick(); setCodexTab(titleDiff); setShowCodex(true); }}
+                      className="px-3 py-1 font-stencil text-xs font-bold tracking-[0.12em] cursor-pointer border border-[#475569] text-[#cbd5e1] hover:border-[#38bdf8] hover:text-white"
+                    >
+                      Tactical Codex
+                    </button>
+                  </div>
+                )}
 
                 {/* Merged Sub-Tab Switcher for Deploy (Operations / Challenges / Events) */}
                 {lobbyTab === 'deploy' && (
@@ -4431,6 +4588,26 @@ export default function App() {
 
               <button
                 onClick={() => {
+                  engineRef.current?.toggleCameraViewMode();
+                }}
+                title={
+                  snap.cameraViewMode === 'overview'
+                    ? 'Switch to 3rd-Person Avatar View [V]'
+                    : 'Switch to Eagle-Eye Overview [V]'
+                }
+                aria-label="Toggle Camera View"
+                className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap border px-2 font-mono text-[11px] font-bold uppercase cursor-pointer transition ${
+                  snap.cameraViewMode === 'overview'
+                    ? 'border-[#c084fc] bg-[#581c87] text-white'
+                    : 'border-[#a855f7]/80 bg-[#6b21a8]/85 text-[#f3e8ff] hover:bg-[#7e22ce]'
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span className="border border-white/40 bg-black/25 px-1 text-[9px] leading-none">V</span>
+              </button>
+
+              <button
+                onClick={() => {
                   engineRef.current?.playUiLatch();
                   engineRef.current?.restartCurrentMatch();
                 }}
@@ -5931,7 +6108,9 @@ export default function App() {
                               : 'text-amber-300';
                           const statusLabel =
                             slot.phase === 'locked'
-                              ? slot.slot === 2
+                              ? sel.type === 'helicopter_base'
+                                ? 'LV.5'
+                                : slot.slot === 2
                                 ? 'LV.1'
                                 : 'LV.6'
                               : slot.phase === 'blocked'
@@ -5965,6 +6144,39 @@ export default function App() {
                           );
                         })}
                       </div>
+                      {av.heliStats && (
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5 font-mono text-[9px] text-slate-300">
+                          <span className="border border-slate-600/80 bg-slate-900/90 px-1.5 py-0.5 text-amber-200 font-bold">
+                            {av.heliStats.heliCount}× {av.heliStats.unitLabel}
+                          </span>
+                          <span className="border border-slate-600/80 bg-slate-900/90 px-1.5 py-0.5">
+                            {av.heliStats.hp.toLocaleString()} HP
+                          </span>
+                          <span className="border border-slate-600/80 bg-slate-900/90 px-1.5 py-0.5">
+                            {av.heliStats.dps}/s · {av.heliStats.fireInterval.toFixed(2)}s
+                          </span>
+                          {av.heliStats.rocketCount > 0 && (
+                            <span className="border border-orange-500/50 bg-orange-950/60 px-1.5 py-0.5 text-orange-200">
+                              {av.heliStats.rocketCount} Rockets
+                            </span>
+                          )}
+                          {av.heliStats.droneCount > 0 && (
+                            <span className="border border-amber-500/50 bg-amber-950/60 px-1.5 py-0.5 text-amber-200">
+                              {av.heliStats.droneCount * av.heliStats.heliCount} Drones
+                            </span>
+                          )}
+                          {av.heliStats.burnDuration > 0 && (
+                            <span className="border border-red-500/50 bg-red-950/60 px-1.5 py-0.5 text-red-200">
+                              {av.heliStats.burnDuration.toFixed(1)}s Burn
+                            </span>
+                          )}
+                          {av.heliStats.laserMarkBonus > 0 && (
+                            <span className="border border-emerald-500/50 bg-emerald-950/60 px-1.5 py-0.5 text-emerald-200">
+                              +{Math.round(av.heliStats.laserMarkBonus * 100)}% Mark
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <button
@@ -6342,16 +6554,18 @@ export default function App() {
                 <div className="space-y-2 mb-3">
                   {isAviationTowerType(sel.type) && sel.aviation && sel.aviation.awaitingNationSlot !== null ? (
                     (() => {
+                      const isHeliBase = sel.type === 'helicopter_base';
                       const slotNum = sel.aviation.awaitingNationSlot;
                       const summaryMap =
                         AVIATION_NATION_SUMMARIES[sel.type][slotNum === 2 ? 'slot2Summary' : 'slot3Summary'];
-                      const stepCost = sel.nextTop?.cost ?? 0;
+                      const fallbackCost = sel.nextTop?.cost ?? 0;
                       const nationOptions: InlinePickerOption[] = AIR_NATIONS.map((n: AirNation) => {
                         const meta = AIR_NATION_META[n];
+                        const optCost = isHeliBase ? HELI_DOCTRINE_SPECS[n][0].cost : fallbackCost;
                         return {
                           id: n,
                           label: meta.label,
-                          cost: stepCost,
+                          cost: optCost,
                           deltas: summaryMap[n],
                           accent: meta.accent,
                           onSelect: () => engineRef.current?.setAviationNationPick(sel.id, slotNum, n),
@@ -6359,9 +6573,9 @@ export default function App() {
                       });
                       return (
                         <InlineSpecializationPicker
-                          title={`Select Slot ${slotNum} Nation Doctrine`}
+                          title={isHeliBase ? 'Select Country Doctrine' : `Select Slot ${slotNum} Nation Doctrine`}
                           tier={sel.topTier}
-                          maxTier={sel.maxTier ?? 10}
+                          maxTier={isHeliBase ? 5 : sel.maxTier ?? 10}
                           cash={snap.cash}
                           options={nationOptions}
                           columns={4}
@@ -7220,6 +7434,49 @@ export default function App() {
               </div>
             </div>
           )}
+
+          {/* Golden Gate Bridge Convoy Escort Progress HUD */}
+          {snap.convoyEscort?.active && (() => {
+            const ce = snap.convoyEscort;
+            return (
+              <div className="pointer-events-none absolute top-[62px] left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-3 border border-amber-400/70 bg-[#1a1610]/92 px-3.5 py-1.5 shadow-xl">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-amber-300">
+                  {ce.state === 'cleared'
+                    ? 'CONVOY CLEARED'
+                    : ce.state === 'repairing'
+                    ? `HOLD & REPAIR · CP ${ce.checkpointIndex + 1}/${ce.totalCheckpoints}`
+                    : `CONVOY ADVANCING · CP ${Math.min(ce.totalCheckpoints, ce.checkpointIndex + 1)}/${ce.totalCheckpoints}`}
+                </div>
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: ce.totalCheckpoints }).map((_, i) => (
+                    <div
+                      key={i}
+                      className={`h-2.5 w-4 border ${
+                        i < ce.checkpointIndex || ce.state === 'cleared'
+                          ? 'border-emerald-400 bg-emerald-500/80'
+                          : i === ce.checkpointIndex && ce.state === 'repairing'
+                          ? 'border-amber-300 bg-amber-400/70 animate-pulse'
+                          : 'border-[#5a503f] bg-[#2a241b]'
+                      }`}
+                    />
+                  ))}
+                </div>
+                {ce.state === 'repairing' && (
+                  <div className="flex items-center gap-2">
+                    <div className="h-2 w-24 overflow-hidden border border-amber-400/60 bg-[#2b2214]">
+                      <div
+                        className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-[width] duration-150"
+                        style={{ width: `${Math.round(ce.progress * 100)}%` }}
+                      />
+                    </div>
+                    <span className="font-mono text-[10px] font-bold text-amber-100">
+                      {ce.repairTimer.toFixed(1)}s
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Detour: Stranded World — On-Foot Commander, Scrap, Ship Repair & Wave 13 Cannon HUD */}
           {snap.detour?.active && !snap.detour.cutsceneActive && !snap.ac130?.active && (() => {

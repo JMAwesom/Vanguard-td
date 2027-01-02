@@ -7,6 +7,7 @@ import {
   GUNSHIP_RUNWAY_UPGRADES,
   HELICOPTER_BASE_UPGRADES,
   JET_AIR_BASE_UPGRADES,
+  getHeliLevelSpec,
   isAviationTowerType,
   resolveAviationSlotModels,
 } from '../game/aviationData';
@@ -563,6 +564,14 @@ function resolveStats(type: TowerType, key: TierKey, modId?: string): ResolvedTo
     hidden = st.hidden;
     flying = st.air;
     note = `${st.pellets}×${st.damage} Heavy Bullet (${st.spreadDeg}° spread · Pierce ${st.pierce})${st.burst > 1 ? ` · ${st.burst}-round burst` : ''}${st.poisonDps > 0 ? ` · Poison ${st.poisonDps}/s (${st.poisonDuration}s)` : ''}${st.burnDps > 0 ? ` · Burn ${st.burnDps}/s (${st.burnDuration}s)` : ''}`;
+  } else if (type === 'helicopter_base') {
+    const hs = getHeliLevelSpec(topTier, 'usa');
+    damage = hs.dps;
+    range = hs.range;
+    fireRate = Number((1 / hs.fireInterval).toFixed(1));
+    hidden = hs.hidden;
+    flying = true;
+    note = `${hs.heliCount}× ${hs.unitLabel} · ${hs.hp.toLocaleString()} HP · ${hs.dps}/s (${hs.fireInterval}s)${hs.rocketCount > 0 ? ` · ${hs.rocketCount} Rockets` : ''} (Country Doctrine Lv.1–5)`;
   } else if (isAviationTowerType(type)) {
     const slots = resolveAviationSlotModels(type, topTier, 'usa', 'usa');
     const lead = AIRCRAFT_SPECS[slots[slots.length - 1].modelId];

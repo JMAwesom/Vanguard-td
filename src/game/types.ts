@@ -20,7 +20,15 @@ export type MapId =
   | 'highway_tollbooth'
   | 'subway_concourse'
   | 'rooftop_helipad'
-  | 'reactor_core';
+  | 'reactor_core'
+  | 'san_francisco'
+  | 'paris'
+  | 'new_york'
+  | 'stonehenge'
+  | 'rome'
+  | 'rio_de_janeiro'
+  | 'matterhorn'
+  | 'cairo';
 
 export type TowerType =
   | 'ranger'
@@ -625,7 +633,10 @@ export function getMaxTowerLevel(type: TowerType): number {
   if (type === 'void_miner' || type === 'headhunter' || type === 'leviathan' || type === 'starbreaker') {
     return 4; // Base L1 + 4 upgrades (Lv.1/5 → Lv.5/5)
   }
-  if (type === 'helicopter_base' || type === 'gunship_runway' || type === 'jet_air_base') {
+  if (type === 'helicopter_base') {
+    return 5; // Base Lv.0 starter (UH-1 Hueys) + 5 single-country doctrine levels (Lv.1/5 -> Lv.5/5)
+  }
+  if (type === 'gunship_runway' || type === 'jet_air_base') {
     return 10; // Base Lv.0 + 10 upgrades (Slot 2 pick 0->1, Slot 3 pick 5->6)
   }
   return 5;
@@ -986,7 +997,7 @@ export const TIER6_UPGRADES: Record<TowerType, Tier6Info> = {
     challengeId: '',
     enabled: false,
   },
-  helicopter_base: { name: 'Level 6 Disabled', cost: 99999, summary: 'Use the 10-level cumulative Air Wing track.', challengeId: '', enabled: false },
+  helicopter_base: { name: 'Level 6 Disabled', cost: 99999, summary: 'Use the 5-level country doctrine track.', challengeId: '', enabled: false },
   gunship_runway: { name: 'Level 6 Disabled', cost: 99999, summary: 'Use the 10-level cumulative Air Wing track.', challengeId: '', enabled: false },
   jet_air_base: { name: 'Level 6 Disabled', cost: 99999, summary: 'Use the 10-level cumulative Air Wing track.', challengeId: '', enabled: false },
 };
@@ -1047,6 +1058,7 @@ export interface GameSnapshot {
     z: number;
     yawDeg: number;
   };
+  cameraViewMode?: 'third_person' | 'overview';
   bossScanner: {
     active: boolean;
     name: string;
@@ -1195,6 +1207,17 @@ export interface GameSnapshot {
     remaining: number;
     duration: number;
   };
+  convoyEscort?: {
+    active: boolean;
+    checkpointIndex: number;
+    totalCheckpoints: number;
+    state: 'driving' | 'repairing' | 'cleared';
+    repairTimer: number;
+    repairDuration: number;
+    progress: number;
+    convoyX: number;
+    convoyZ: number;
+  };
 }
 
 export interface MapDefinition {
@@ -1212,6 +1235,7 @@ export interface MapDefinition {
   waypoints: Vec2[];
   secondaryWaypoints?: Vec2[];
   tertiaryWaypoints?: Vec2[];
+  quaternaryWaypoints?: Vec2[];
   roadHalfWidth: number;
   cliffZones: CliffZone[];
   riverSegments?: { x1: number; z1: number; x2: number; z2: number; halfWidth: number }[];
@@ -1220,6 +1244,14 @@ export interface MapDefinition {
   cameraTarget: { x: number; z: number };
   cameraDistance: number;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  mapTier?: 'beginner' | 'intermediate' | 'advanced' | 'expert';
+  pathCount?: 1 | 2 | 3 | 4;
+  briefing?: string;
+  convoyEscort?: boolean;
+  /** Y level of the bay/water surface (negative for suspended bridge decks like Golden Gate). */
+  waterSurfaceY?: number;
+  /** If true, map represents a high landmark deck (Golden Gate) with abyssal fog/bay below. */
+  isElevatedBridgeDeck?: boolean;
 }
 
 export const MAP_DEFINITIONS: Record<MapId, MapDefinition> = {
@@ -1556,6 +1588,401 @@ export const MAP_DEFINITIONS: Record<MapId, MapDefinition> = {
     hasWater:false,skyColor:0x4d352f,fogColor:0x5f4038,fogDensity:0.012,groundColor:0x4a3a34,accentColor:0x7a4636,waterColor:0x1c7fa8,roadColor:0x2d2928,
     waypoints:[{x:-30,z:-12},{x:-18,z:-12},{x:-18,z:12},{x:-8,z:12},{x:-8,z:-14},{x:4,z:-14},{x:4,z:12},{x:16,z:12},{x:16,z:-10},{x:30,z:-10}],roadHalfWidth:2.25,
     cliffZones:[{x:-20,z:-4,width:7,depth:7,height:3.0,shape:'bunker'},{x:-4,z:14,width:7,depth:5,height:3.2,shape:'watchtower'},{x:10,z:-14,width:7,depth:5,height:3.3,shape:'bunker'},{x:22,z:8,width:6,depth:7,height:3.1,shape:'mesa'}],cameraTarget:{x:0,z:0},cameraDistance:46,bounds:{minX:-28,maxX:28,minZ:-20,maxZ:20},
+  },
+  // === 8 WORLD LANDMARK MAPS ===
+  san_francisco: {
+    id: 'san_francisco',
+    name: 'San Francisco: Golden Gate',
+    terrainNote: 'Bridge Deck Escort · 3–5 Repair Checkpoints · Bay Water',
+    mapTier: 'expert',
+    pathCount: 2,
+    briefing: 'Escort the Armored Vanguard Convoy directly atop the Golden Gate Bridge upper deck.\nHold 3 (Easy) to 5 (Nightmare) repair checkpoints while hostiles storm the steel lanes.',
+    convoyEscort: true,
+    isElevatedBridgeDeck: true,
+    waterSurfaceY: -4.2,
+    hasWater: true,
+    skyColor: 0x9fc2db,
+    fogColor: 0xd9dfe6,
+    fogDensity: 0.0082,
+    groundColor: 0x61676e,
+    accentColor: 0xc0392b,
+    waterColor: 0x1a5678,
+    roadColor: 0x343940,
+    // Dual parallel bridge lanes sweeping eastbound across the upper deck
+    waypoints: [
+      { x: -34, z: -2.8 },
+      { x: 34, z: -2.8 },
+    ],
+    secondaryWaypoints: [
+      { x: -34, z: 2.8 },
+      { x: 34, z: 2.8 },
+    ],
+    roadHalfWidth: 2.1,
+    riverPoints: [
+      { x: -42, z: -18.5 },
+      { x: 42, z: -18.5 },
+    ],
+    riverHalfWidth: 5.5,
+    cliffZones: [
+      { x: -16, z: -9.6, width: 8.5, depth: 3.2, height: 1.9, shape: 'bunker' },
+      { x: 16, z: -9.6, width: 8.5, depth: 3.2, height: 1.9, shape: 'bunker' },
+      { x: -16, z: 9.6, width: 8.5, depth: 3.2, height: 1.9, shape: 'bunker' },
+      { x: 16, z: 9.6, width: 8.5, depth: 3.2, height: 1.9, shape: 'bunker' },
+    ],
+    cameraTarget: { x: 0, z: 0 },
+    cameraDistance: 50,
+    bounds: { minX: -32, maxX: 32, minZ: -12, maxZ: 12 },
+  },
+  paris: {
+    id: 'paris',
+    name: 'Paris',
+    terrainNote: 'Haussmann Blocks · Seine River · Eiffel Tower',
+    mapTier: 'beginner',
+    pathCount: 1,
+    briefing: 'Hold the tree-lined boulevard from the Metro stairs across the Seine canal.\nReinforce the stone bridges guarding the eastern Eiffel Tower plaza.',
+    hasWater: true,
+    skyColor: 0x9ac3e8,
+    fogColor: 0xc2d8eb,
+    fogDensity: 0.0072,
+    groundColor: 0x678350,
+    accentColor: 0xd9cfb8,
+    waterColor: 0x267ca1,
+    roadColor: 0x525257,
+    // ~126 units single winding boulevard from Metro station stairs to Eiffel plaza
+    waypoints: [
+      { x: -30, z: -14 },
+      { x: -18, z: -14 },
+      { x: -18, z: 12 },
+      { x: -4, z: 12 },
+      { x: -4, z: -12 },
+      { x: 10, z: -12 },
+      { x: 10, z: 10 },
+      { x: 24, z: 10 },
+      { x: 28, z: -2 },
+    ],
+    roadHalfWidth: 2.35,
+    riverPoints: [
+      { x: -40, z: 0.5 },
+      { x: -10, z: 0 },
+      { x: 4, z: -0.5 },
+      { x: 18, z: 1.0 },
+      { x: 40, z: 0.5 },
+    ],
+    riverHalfWidth: 3.6,
+    cliffZones: [
+      { x: -25, z: -6.5, width: 5.5, depth: 4.5, height: 2.0, shape: 'bunker' },
+      { x: 3, z: 10.5, width: 5.2, depth: 4.2, height: 2.1, shape: 'bunker' },
+      { x: 17.5, z: -7.5, width: 5.6, depth: 4.6, height: 2.2, shape: 'bunker' },
+    ],
+    cameraTarget: { x: 0, z: 0 },
+    cameraDistance: 46,
+    bounds: { minX: -30, maxX: 30, minZ: -20, maxZ: 20 },
+  },
+  new_york: {
+    id: 'new_york',
+    name: 'New York',
+    terrainNote: 'Manhattan Avenue · 2 Paths · Brooklyn Bridge',
+    mapTier: 'beginner',
+    pathCount: 2,
+    briefing: 'Dual parallel avenues drive straight between Midtown skyscrapers toward the East River.\nKeep both lanes covered before hostiles breach the Brooklyn Bridge arches.',
+    hasWater: false,
+    skyColor: 0x8db6d8,
+    fogColor: 0xb7cadc,
+    fogDensity: 0.008,
+    groundColor: 0x585f66,
+    accentColor: 0x3b4148,
+    waterColor: 0x1d5f80,
+    roadColor: 0x2f3338,
+    // 2 parallel winding avenues converging on Brooklyn Bridge arches
+    waypoints: [
+      { x: -30, z: -10 },
+      { x: -14, z: -10 },
+      { x: -10, z: -15 },
+      { x: 8, z: -15 },
+      { x: 12, z: -6 },
+      { x: 28, z: -2 },
+    ],
+    secondaryWaypoints: [
+      { x: -30, z: 10 },
+      { x: -14, z: 10 },
+      { x: -10, z: 15 },
+      { x: 8, z: 15 },
+      { x: 12, z: 6 },
+      { x: 28, z: 2 },
+    ],
+    roadHalfWidth: 2.15,
+    cliffZones: [
+      { x: -20, z: 0, width: 6.4, depth: 8.5, height: 2.4, shape: 'bunker' },
+      { x: 0, z: 0, width: 7.4, depth: 9.2, height: 2.8, shape: 'watchtower' },
+      { x: 20, z: -11, width: 5.8, depth: 4.8, height: 2.2, shape: 'bunker' },
+      { x: 20, z: 11, width: 5.8, depth: 4.8, height: 2.2, shape: 'bunker' },
+    ],
+    cameraTarget: { x: 0, z: 0 },
+    cameraDistance: 47,
+    bounds: { minX: -30, maxX: 30, minZ: -20, maxZ: 20 },
+  },
+  stonehenge: {
+    id: 'stonehenge',
+    name: 'Stonehenge',
+    terrainNote: 'Salisbury Plain · 2 Paths · Burial Mound Cliffs',
+    mapTier: 'intermediate',
+    pathCount: 2,
+    briefing: 'Rolling Salisbury grass circles the ancient megalithic ring and nearby RAF perimeter.\nStation snipers atop the earthen burial mounds to cover both sweeping approaches.',
+    hasWater: false,
+    skyColor: 0xa0b9c8,
+    fogColor: 0xbecbd3,
+    fogDensity: 0.0085,
+    groundColor: 0x5c7d42,
+    accentColor: 0x456031,
+    waterColor: 0x266d85,
+    roadColor: 0x6b604e,
+    waypoints: [
+      { x: -30, z: -13 },
+      { x: -16, z: -13 },
+      { x: -12, z: -4 },
+      { x: 0, z: -10 },
+      { x: 12, z: -4 },
+      { x: 16, z: -13 },
+      { x: 28, z: -1 },
+    ],
+    secondaryWaypoints: [
+      { x: -30, z: 13 },
+      { x: -16, z: 13 },
+      { x: -12, z: 4 },
+      { x: 0, z: 10 },
+      { x: 12, z: 4 },
+      { x: 16, z: 13 },
+      { x: 28, z: 1 },
+    ],
+    roadHalfWidth: 2.2,
+    cliffZones: [
+      { x: -22, z: 0, width: 6.0, depth: 5.5, height: 2.2, shape: 'rock' },
+      { x: 0, z: -16.5, width: 7.0, depth: 4.5, height: 2.3, shape: 'rock' },
+      { x: 0, z: 16.5, width: 7.0, depth: 4.5, height: 2.3, shape: 'rock' },
+      { x: 21, z: 0, width: 6.0, depth: 5.2, height: 2.1, shape: 'rock' },
+    ],
+    cameraTarget: { x: 0, z: 0 },
+    cameraDistance: 46,
+    bounds: { minX: -30, maxX: 30, minZ: -20, maxZ: 20 },
+  },
+  rome: {
+    id: 'rome',
+    name: 'Rome',
+    terrainNote: 'Colosseum Plaza · 4 Converging Paths · Aqueducts',
+    mapTier: 'intermediate',
+    pathCount: 4,
+    briefing: 'Four ancient cobbled avenues converge directly beneath the tiered Roman Colosseum.\nAnchor crossfire at the central arena ring to stop simultaneous multi-gate breaches.',
+    hasWater: false,
+    skyColor: 0x99c6e8,
+    fogColor: 0xd9cdb8,
+    fogDensity: 0.0074,
+    groundColor: 0x9e8c67,
+    accentColor: 0x7d6c4d,
+    waterColor: 0x26748c,
+    roadColor: 0x6e6456,
+    // 4 avenues converging from the compass gates into the eastern Colosseum HQ
+    waypoints: [
+      { x: -30, z: -14 },
+      { x: -12, z: -10 },
+      { x: 2, z: -4 },
+      { x: 16, z: -2 },
+      { x: 26, z: 0 },
+    ],
+    secondaryWaypoints: [
+      { x: -30, z: 14 },
+      { x: -12, z: 10 },
+      { x: 2, z: 4 },
+      { x: 16, z: 2 },
+      { x: 26, z: 0 },
+    ],
+    tertiaryWaypoints: [
+      { x: -4, z: -20 },
+      { x: -4, z: -10 },
+      { x: 4, z: -4 },
+      { x: 16, z: -2 },
+      { x: 26, z: 0 },
+    ],
+    quaternaryWaypoints: [
+      { x: -4, z: 20 },
+      { x: -4, z: 10 },
+      { x: 4, z: 4 },
+      { x: 16, z: 2 },
+      { x: 26, z: 0 },
+    ],
+    roadHalfWidth: 2.0,
+    cliffZones: [
+      { x: -18, z: 0, width: 6.2, depth: 5.2, height: 2.2, shape: 'bunker' },
+      { x: 10, z: -13, width: 6.4, depth: 4.5, height: 2.5, shape: 'watchtower' },
+      { x: 10, z: 13, width: 6.4, depth: 4.5, height: 2.5, shape: 'watchtower' },
+    ],
+    cameraTarget: { x: 0, z: 0 },
+    cameraDistance: 48,
+    bounds: { minX: -30, maxX: 30, minZ: -20, maxZ: 20 },
+  },
+  rio_de_janeiro: {
+    id: 'rio_de_janeiro',
+    name: 'Rio de Janeiro',
+    terrainNote: '3 Staircases → Chokepoint · Copacabana Harbor',
+    mapTier: 'advanced',
+    pathCount: 3,
+    briefing: 'Three steep hillside staircases descend from the favela ridge into one central avenue.\nConcentrate AoE at the chokepoint and deploy Gunboats along Copacabana pier.',
+    hasWater: true,
+    skyColor: 0x73b8f0,
+    fogColor: 0xbae0f5,
+    fogDensity: 0.0068,
+    groundColor: 0x4c8a47,
+    accentColor: 0xc2b280,
+    waterColor: 0x118ab2,
+    roadColor: 0x5c5b57,
+    // 3 Hillside Staircase lanes merging directly into ONE wide central avenue chokepoint (-4..8, z:0) before splitting to shore pier
+    waypoints: [
+      { x: -30, z: -14 },
+      { x: -18, z: -11 },
+      { x: -6, z: 0 },
+      { x: 6, z: 0 },
+      { x: 16, z: -6 },
+      { x: 26, z: -4 },
+    ],
+    secondaryWaypoints: [
+      { x: -30, z: 0 },
+      { x: -18, z: 0 },
+      { x: -6, z: 0 },
+      { x: 6, z: 0 },
+      { x: 16, z: 0 },
+      { x: 26, z: 0 },
+    ],
+    tertiaryWaypoints: [
+      { x: -30, z: 14 },
+      { x: -18, z: 11 },
+      { x: -6, z: 0 },
+      { x: 6, z: 0 },
+      { x: 16, z: 6 },
+      { x: 26, z: 2 },
+    ],
+    roadHalfWidth: 2.05,
+    riverPoints: [
+      { x: -24, z: 17.5 },
+      { x: 4, z: 17.5 },
+      { x: 22, z: 16.5 },
+      { x: 38, z: 14.5 },
+    ],
+    riverHalfWidth: 4.5,
+    cliffZones: [
+      { x: -22, z: -6, width: 5.5, depth: 4.2, height: 2.8, shape: 'rock' },
+      { x: -22, z: 6, width: 5.5, depth: 4.2, height: 2.6, shape: 'rock' },
+      { x: 0, z: -11.5, width: 8.0, depth: 5.2, height: 3.4, shape: 'rock' },
+      { x: 0, z: 10.2, width: 7.4, depth: 4.2, height: 2.9, shape: 'rock' },
+    ],
+    cameraTarget: { x: 0, z: 0 },
+    cameraDistance: 49,
+    bounds: { minX: -30, maxX: 30, minZ: -20, maxZ: 20 },
+  },
+  matterhorn: {
+    id: 'matterhorn',
+    name: 'Matterhorn',
+    terrainNote: 'Alpine Slopes · 4 Paths · Glacial Ice Caves',
+    mapTier: 'advanced',
+    pathCount: 4,
+    briefing: 'Four glacial passes spiral down from ice caves beneath the jagged Matterhorn peak.\nDefend the mountain railway trestle and alpine village station from all angles.',
+    hasWater: false,
+    skyColor: 0x8fb8de,
+    fogColor: 0xd4e4f2,
+    fogDensity: 0.0085,
+    groundColor: 0xd4dee6,
+    accentColor: 0x8b9eb0,
+    waterColor: 0x2c6e8f,
+    roadColor: 0x4b535e,
+    waypoints: [
+      { x: -30, z: -14 },
+      { x: -16, z: -14 },
+      { x: -10, z: -5 },
+      { x: 8, z: -5 },
+      { x: 26, z: -2 },
+    ],
+    secondaryWaypoints: [
+      { x: -30, z: 14 },
+      { x: -16, z: 14 },
+      { x: -10, z: 5 },
+      { x: 8, z: 5 },
+      { x: 26, z: 2 },
+    ],
+    tertiaryWaypoints: [
+      { x: -18, z: -20 },
+      { x: -2, z: -13 },
+      { x: 10, z: -10 },
+      { x: 18, z: -4 },
+      { x: 26, z: -2 },
+    ],
+    quaternaryWaypoints: [
+      { x: -18, z: 20 },
+      { x: -2, z: 13 },
+      { x: 10, z: 10 },
+      { x: 18, z: 4 },
+      { x: 26, z: 2 },
+    ],
+    roadHalfWidth: 1.95,
+    cliffZones: [
+      { x: -20, z: 0, width: 6.5, depth: 5.5, height: 3.1, shape: 'rock' },
+      { x: 0, z: 0, width: 6.0, depth: 4.5, height: 2.6, shape: 'rock' },
+      { x: 14, z: -15, width: 6.2, depth: 4.4, height: 3.2, shape: 'rock' },
+      { x: 14, z: 15, width: 6.2, depth: 4.4, height: 3.2, shape: 'rock' },
+    ],
+    cameraTarget: { x: 0, z: 0 },
+    cameraDistance: 49,
+    bounds: { minX: -30, maxX: 30, minZ: -20, maxZ: 20 },
+  },
+  cairo: {
+    id: 'cairo',
+    name: 'Cairo',
+    terrainNote: 'Giza Pyramids · 3 Paths · Nile River Docks',
+    mapTier: 'expert',
+    pathCount: 3,
+    briefing: 'Three sun-baked avenues wind out of Old Cairo past the Great Pyramids and Sphinx.\nHold the dune cliffs and Nile river docks with heavy armor and naval Gunboats.',
+    hasWater: true,
+    skyColor: 0xe6c38d,
+    fogColor: 0xe8cc9e,
+    fogDensity: 0.0085,
+    groundColor: 0xc99c5e,
+    accentColor: 0xa3783d,
+    waterColor: 0x1d6f8a,
+    roadColor: 0x6b583e,
+    waypoints: [
+      { x: -30, z: -14 },
+      { x: -12, z: -14 },
+      { x: -6, z: -6 },
+      { x: 12, z: -8 },
+      { x: 26, z: -2 },
+    ],
+    secondaryWaypoints: [
+      { x: -30, z: 0 },
+      { x: -14, z: 0 },
+      { x: 0, z: 2 },
+      { x: 14, z: 0 },
+      { x: 26, z: 0 },
+    ],
+    tertiaryWaypoints: [
+      { x: -30, z: 12 },
+      { x: -14, z: 10 },
+      { x: 2, z: 10 },
+      { x: 14, z: 8 },
+      { x: 26, z: 2 },
+    ],
+    roadHalfWidth: 2.05,
+    riverPoints: [
+      { x: -32, z: 17.5 },
+      { x: 0, z: 17.8 },
+      { x: 34, z: 17.0 },
+    ],
+    riverHalfWidth: 4.0,
+    cliffZones: [
+      { x: -20, z: -7.5, width: 6.2, depth: 4.8, height: 2.8, shape: 'mesa' },
+      { x: 2, z: -13.5, width: 7.4, depth: 5.2, height: 3.3, shape: 'mesa' },
+      { x: 6, z: 6.5, width: 5.8, depth: 4.2, height: 2.5, shape: 'mesa' },
+      { x: 20, z: -11.5, width: 6.0, depth: 4.5, height: 2.9, shape: 'mesa' },
+    ],
+    cameraTarget: { x: 0, z: 0 },
+    cameraDistance: 49,
+    bounds: { minX: -30, maxX: 30, minZ: -20, maxZ: 20 },
   },
 };
 
@@ -1904,12 +2331,12 @@ export const TOWER_CONFIGS: Record<TowerType, TowerBaseConfig> = {
   helicopter_base: {
     type: 'helicopter_base',
     name: 'Helicopter Base',
-    cost: 2200,
+    cost: 5000,
     limit: 2,
     placement: 'land',
     range: 14.0,
     footprint: 2.8,
-    summary: '3-Slot cumulative rotary-wing helipad (Lv. 0–10). Launches UH-1 Huey plus mix-and-match USA, Russia, China & Europe gunships that hover-circle your Patrol Beacon.',
+    summary: '5-Level single-country rotary-wing helipad (Lv. 0–5). Launches 2 UH-1 Hueys, then choose USA, Russia, China, or Europe at Lv. 1 (scales to 3 gunships at Lv. 5).',
     hotkey: '',
   },
   gunship_runway: {

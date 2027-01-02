@@ -386,19 +386,288 @@ export interface AviationNationSummary {
   slot3Summary: Record<AirNation, string>;
 }
 
+export interface HeliLevelSpec {
+  level: number;
+  name: string;
+  cost: number;
+  modelId: AircraftModelId;
+  unitLabel: string;
+  heliCount: 2 | 3;
+  hp: number;
+  dps: number;
+  fireInterval: number; // 0.13s
+  range: number;
+  damageType: 'bullet' | 'heavy_bullet' | 'blast' | 'heavy_blast' | 'bullet_blast';
+  piercing: boolean;
+  explodingRounds: boolean;
+  splashRadius: number;
+  rocketCount: number;
+  rocketRadius: number;
+  burnDuration: number; // 5.0s for Russia Lv.4-5
+  burnDps: number;
+  gunTargets: number;
+  missileTargets: number;
+  droneCount: number; // armed escort drones per helicopter (China Lv.3-5)
+  laserMarkBonus: number; // 0.25 (EU Lv.4) or 0.50 (EU Lv.5)
+  prioritizeFastStealth: boolean;
+  hidden: boolean;
+  summary: string;
+  deltas: string;
+}
+
+export const HELI_STARTER_SPEC: HeliLevelSpec = {
+  level: 0,
+  name: 'UH-1 Hueys',
+  cost: 5000,
+  modelId: 'uh1_huey',
+  unitLabel: 'UH-1 Huey',
+  heliCount: 2,
+  hp: 3000,
+  dps: 30,
+  fireInterval: 0.13,
+  range: 14,
+  damageType: 'bullet',
+  piercing: false,
+  explodingRounds: false,
+  splashRadius: 0.9,
+  rocketCount: 0,
+  rocketRadius: 0,
+  burnDuration: 0,
+  burnDps: 0,
+  gunTargets: 2,
+  missileTargets: 0,
+  droneCount: 0,
+  laserMarkBonus: 0,
+  prioritizeFastStealth: false,
+  hidden: false,
+  summary: 'Starter utility gunship wing. Sends out 2 UH-1 Hueys with rapid Bullet fire.',
+  deltas: '3,000 HP · 30/s · 2 Helis',
+};
+
+export const HELI_DOCTRINE_SPECS: Record<AirNation, readonly HeliLevelSpec[]> = {
+  usa: [
+    {
+      level: 1, name: 'Attack helicopters', cost: 3500, modelId: 'ah1_cobra', unitLabel: 'AH-1 Cobra',
+      heliCount: 2, hp: 3500, dps: 30, fireInterval: 0.13, range: 15,
+      damageType: 'bullet_blast', piercing: false, explodingRounds: false, splashRadius: 1.6,
+      rocketCount: 3, rocketRadius: 2.2, burnDuration: 0, burnDps: 0, gunTargets: 4, missileTargets: 3,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: false,
+      summary: 'AH-1 Cobras (3,500 HP · 30/s · 0.13s). Bullet + 3 Blast rockets into groups · 2 helicopters.',
+      deltas: '3,500 HP · 3 Rockets · 2 Helis',
+    },
+    {
+      level: 2, name: 'Full rocket pods', cost: 10000, modelId: 'ah1_cobra', unitLabel: 'AH-1 Cobra',
+      heliCount: 2, hp: 3500, dps: 30, fireInterval: 0.13, range: 15.5,
+      damageType: 'bullet_blast', piercing: false, explodingRounds: false, splashRadius: 1.8,
+      rocketCount: 7, rocketRadius: 2.4, burnDuration: 0, burnDps: 0, gunTargets: 6, missileTargets: 7,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: false,
+      summary: 'Fires 7 Blast rockets at a time instead of 3 · 3,500 HP · 30/s · 0.13s · 2 helicopters.',
+      deltas: '7 Rockets · Blast',
+    },
+    {
+      level: 3, name: 'Missile gunships', cost: 30000, modelId: 'uh60_blackhawk', unitLabel: 'Armed Black Hawk',
+      heliCount: 2, hp: 5000, dps: 80, fireInterval: 0.13, range: 17,
+      damageType: 'heavy_bullet', piercing: true, explodingRounds: false, splashRadius: 2.2,
+      rocketCount: 4, rocketRadius: 2.6, burnDuration: 0, burnDps: 0, gunTargets: 8, missileTargets: 4,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: false,
+      summary: 'Armed Black Hawks (5,000 HP · 80/s · 0.13s). Heavy Bullet [Piercing] + 4 heavy missiles · 2 helis.',
+      deltas: '5,000 HP · 80/s · Heavy AP · 4 Missiles',
+    },
+    {
+      level: 4, name: 'Radar dome', cost: 90000, modelId: 'uh60_blackhawk', unitLabel: 'Armed Black Hawk',
+      heliCount: 2, hp: 5000, dps: 80, fireInterval: 0.13, range: 21,
+      damageType: 'heavy_bullet', piercing: true, explodingRounds: false, splashRadius: 2.4,
+      rocketCount: 8, rocketRadius: 2.8, burnDuration: 0, burnDps: 0, gunTargets: 12, missileTargets: 8,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: true,
+      summary: 'Unlocks +HIDDEN (H.D). Missiles track 8 targets, guns engage 12 targets from extended range.',
+      deltas: '+HIDDEN · 8 Missiles · 12 Guns',
+    },
+    {
+      level: 5, name: 'Apaches', cost: 280000, modelId: 'ah64e_apache', unitLabel: 'AH-64 Apache',
+      heliCount: 3, hp: 8000, dps: 100, fireInterval: 0.13, range: 22.5,
+      damageType: 'heavy_blast', piercing: true, explodingRounds: true, splashRadius: 3.1,
+      rocketCount: 12, rocketRadius: 3.2, burnDuration: 0, burnDps: 0, gunTargets: 12, missileTargets: 12,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: true,
+      summary: 'Three AH-64 Apaches (8,000 HP · 100/s · 0.13s). Exploding 30mm cannons + 12 missiles · +HIDDEN.',
+      deltas: '3× Apache · 8,000 HP · 100/s · 12 Missiles',
+    },
+  ],
+  russia: [
+    {
+      level: 1, name: 'Flying tanks', cost: 3000, modelId: 'mi24_hind', unitLabel: 'Mi-24 Hind',
+      heliCount: 2, hp: 5000, dps: 30, fireInterval: 0.13, range: 15,
+      damageType: 'blast', piercing: false, explodingRounds: true, splashRadius: 2.2,
+      rocketCount: 6, rocketRadius: 2.5, burnDuration: 0, burnDps: 0, gunTargets: 3, missileTargets: 6,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: false,
+      summary: 'Mi-24 Hinds (5,000 HP · 30/s · 0.13s). Blast · 6 rockets at a time · 2 helicopters.',
+      deltas: '5,000 HP · 6 Rockets · Blast',
+    },
+    {
+      level: 2, name: 'Double racks', cost: 9000, modelId: 'mi24_hind', unitLabel: 'Mi-24 Hind',
+      heliCount: 2, hp: 5000, dps: 30, fireInterval: 0.13, range: 15.5,
+      damageType: 'blast', piercing: false, explodingRounds: true, splashRadius: 2.4,
+      rocketCount: 12, rocketRadius: 2.6, burnDuration: 0, burnDps: 0, gunTargets: 4, missileTargets: 12,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: false,
+      summary: 'Fires 12 Blast rockets at a time · 5,000 HP · 30/s · 0.13s · 2 helicopters.',
+      deltas: '12 Rockets · Blast',
+    },
+    {
+      level: 3, name: 'Night hunters', cost: 26000, modelId: 'mi28n_havoc', unitLabel: 'Mi-28 Havoc',
+      heliCount: 2, hp: 6500, dps: 45, fireInterval: 0.13, range: 17.5,
+      damageType: 'blast', piercing: false, explodingRounds: true, splashRadius: 3.1,
+      rocketCount: 12, rocketRadius: 3.6, burnDuration: 0, burnDps: 0, gunTargets: 5, missileTargets: 12,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: true,
+      summary: 'Mi-28 Havocs (6,500 HP · 45/s · 0.13s). Exploding shells + wider rocket radius · +HIDDEN.',
+      deltas: '6,500 HP · 45/s · +HIDDEN · Wide Blast',
+    },
+    {
+      level: 4, name: 'Fire rockets', cost: 75000, modelId: 'mi28n_havoc', unitLabel: 'Mi-28 Havoc',
+      heliCount: 2, hp: 6500, dps: 45, fireInterval: 0.13, range: 18.5,
+      damageType: 'blast', piercing: false, explodingRounds: true, splashRadius: 3.3,
+      rocketCount: 12, rocketRadius: 3.8, burnDuration: 5.0, burnDps: 38, gunTargets: 6, missileTargets: 12,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: true,
+      summary: 'Incendiary rockets ignite struck enemies for 5.0s Burn DoT · 6,500 HP · 45/s · +HIDDEN.',
+      deltas: '5.0s Burn DoT · Blast',
+    },
+    {
+      level: 5, name: 'Alligators', cost: 230000, modelId: 'ka52_alligator', unitLabel: 'Ka-52 Alligator',
+      heliCount: 3, hp: 9000, dps: 45, fireInterval: 0.13, range: 20,
+      damageType: 'blast', piercing: false, explodingRounds: true, splashRadius: 3.6,
+      rocketCount: 20, rocketRadius: 4.0, burnDuration: 5.0, burnDps: 65, gunTargets: 8, missileTargets: 20,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: true,
+      summary: 'Three Ka-52 Alligators (9,000 HP · 45/s · 0.13s). 20 burning rockets each (5.0s Burn) · +HIDDEN.',
+      deltas: '3× Ka-52 · 20 Burn Rockets · 9,000 HP',
+    },
+  ],
+  china: [
+    {
+      level: 1, name: 'Hunters', cost: 2000, modelId: 'z9_haitun', unitLabel: 'Z-9 Haitun',
+      heliCount: 2, hp: 3000, dps: 30, fireInterval: 0.13, range: 16,
+      damageType: 'bullet', piercing: false, explodingRounds: false, splashRadius: 1.0,
+      rocketCount: 2, rocketRadius: 1.6, burnDuration: 0, burnDps: 0, gunTargets: 9, missileTargets: 2,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: true, hidden: true,
+      summary: 'Z-9 Haituns (3,000 HP · 30/s · 0.13s). Prioritizes fast & stealth (+HIDDEN) + 2 guided missiles.',
+      deltas: '+HIDDEN · 9 Targets · 2 Missiles',
+    },
+    {
+      level: 2, name: 'Gun computer', cost: 5500, modelId: 'z9_haitun', unitLabel: 'Z-9 Haitun',
+      heliCount: 2, hp: 3000, dps: 30, fireInterval: 0.13, range: 16.5,
+      damageType: 'bullet', piercing: false, explodingRounds: false, splashRadius: 1.0,
+      rocketCount: 2, rocketRadius: 1.6, burnDuration: 0, burnDps: 0, gunTargets: 15, missileTargets: 2,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: true, hidden: true,
+      summary: 'Tracks and engages 15 enemies simultaneously instead of 9 · 3,000 HP · 30/s · +HIDDEN.',
+      deltas: '15 Simultaneous Targets',
+    },
+    {
+      level: 3, name: 'Drones', cost: 14000, modelId: 'z19_whirlwind', unitLabel: 'Z-19 Black Whirlwind',
+      heliCount: 2, hp: 4500, dps: 55, fireInterval: 0.13, range: 17.5,
+      damageType: 'bullet', piercing: false, explodingRounds: false, splashRadius: 1.2,
+      rocketCount: 2, rocketRadius: 1.8, burnDuration: 0, burnDps: 0, gunTargets: 15, missileTargets: 2,
+      droneCount: 3, laserMarkBonus: 0, prioritizeFastStealth: true, hidden: true,
+      summary: 'Z-19 Black Whirlwinds (4,500 HP · 55/s · 0.13s). Each heli deploys 3 armed escort drones.',
+      deltas: '4,500 HP · 55/s · 3 Drones/Heli',
+    },
+    {
+      level: 4, name: 'Drone swarm', cost: 38000, modelId: 'z19_whirlwind', unitLabel: 'Z-19 Black Whirlwind',
+      heliCount: 2, hp: 4500, dps: 80, fireInterval: 0.13, range: 18.5,
+      damageType: 'bullet', piercing: false, explodingRounds: false, splashRadius: 1.4,
+      rocketCount: 2, rocketRadius: 2.0, burnDuration: 0, burnDps: 0, gunTargets: 15, missileTargets: 2,
+      droneCount: 5, laserMarkBonus: 0, prioritizeFastStealth: true, hidden: true,
+      summary: 'Expands escort wing to 5 armed drones per helicopter (10 total) · 80/s · +HIDDEN.',
+      deltas: '80/s · 5 Drones/Heli (10 Total)',
+    },
+    {
+      level: 5, name: 'Swarm masters', cost: 100000, modelId: 'z10me_thunderbolt', unitLabel: 'Z-10 Gunship',
+      heliCount: 3, hp: 7500, dps: 120, fireInterval: 0.13, range: 20,
+      damageType: 'bullet_blast', piercing: false, explodingRounds: true, splashRadius: 2.6,
+      rocketCount: 4, rocketRadius: 2.6, burnDuration: 0, burnDps: 0, gunTargets: 15, missileTargets: 4,
+      droneCount: 5, laserMarkBonus: 0, prioritizeFastStealth: true, hidden: true,
+      summary: 'Three Z-10 Gunships (7,500 HP · 120/s) + 15 armed escort drones firing exploding rounds · +HIDDEN.',
+      deltas: '3× Z-10 · 15 Drones · 120/s · Blast',
+    },
+  ],
+  europe: [
+    {
+      level: 1, name: 'Missile scouts', cost: 2500, modelId: 'sa342_gazelle', unitLabel: 'SA 342 Gazelle',
+      heliCount: 2, hp: 2500, dps: 30, fireInterval: 0.13, range: 15.5,
+      damageType: 'bullet', piercing: false, explodingRounds: false, splashRadius: 1.2,
+      rocketCount: 2, rocketRadius: 1.9, burnDuration: 0, burnDps: 0, gunTargets: 2, missileTargets: 2,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: false,
+      summary: 'SA 342 Gazelles (2,500 HP · 30/s · 0.13s). Bullet + 2 guided missiles · 2 helicopters.',
+      deltas: '2,500 HP · 2 Missiles · 2 Helis',
+    },
+    {
+      level: 2, name: 'Better sights', cost: 5000, modelId: 'sa342_gazelle', unitLabel: 'SA 342 Gazelle',
+      heliCount: 2, hp: 2500, dps: 30, fireInterval: 0.13, range: 22.5,
+      damageType: 'bullet', piercing: false, explodingRounds: false, splashRadius: 1.2,
+      rocketCount: 2, rocketRadius: 1.9, burnDuration: 0, burnDps: 0, gunTargets: 3, missileTargets: 2,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: true,
+      summary: 'Increases gun & missile range by +30 range and unlocks +HIDDEN · 2,500 HP · 30/s.',
+      deltas: '+30 Range · +HIDDEN',
+    },
+    {
+      level: 3, name: 'Tank hunters', cost: 19000, modelId: 'a129_mangusta', unitLabel: 'A129 Mangusta',
+      heliCount: 2, hp: 5000, dps: 50, fireInterval: 0.13, range: 23.5,
+      damageType: 'heavy_bullet', piercing: true, explodingRounds: false, splashRadius: 1.6,
+      rocketCount: 4, rocketRadius: 2.3, burnDuration: 0, burnDps: 0, gunTargets: 4, missileTargets: 4,
+      droneCount: 0, laserMarkBonus: 0, prioritizeFastStealth: false, hidden: true,
+      summary: 'A129 Mangustas (5,000 HP · 50/s · 0.13s). Heavy Bullet [Piercing] + 4 heavy missiles · +HIDDEN.',
+      deltas: '5,000 HP · 50/s · Heavy AP · 4 Missiles',
+    },
+    {
+      level: 4, name: 'Laser marking', cost: 52000, modelId: 'a129_mangusta', unitLabel: 'A129 Mangusta',
+      heliCount: 2, hp: 5000, dps: 75, fireInterval: 0.13, range: 24.5,
+      damageType: 'heavy_bullet', piercing: true, explodingRounds: false, splashRadius: 1.8,
+      rocketCount: 4, rocketRadius: 2.4, burnDuration: 0, burnDps: 0, gunTargets: 5, missileTargets: 4,
+      droneCount: 0, laserMarkBonus: 0.25, prioritizeFastStealth: false, hidden: true,
+      summary: 'Laser-designated enemies take +25% bonus damage from ALL towers & units · 75/s · +HIDDEN.',
+      deltas: '75/s · +25% Team DMG Mark',
+    },
+    {
+      level: 5, name: 'Tigers', cost: 150000, modelId: 'tiger_uht', unitLabel: 'Eurocopter Tiger',
+      heliCount: 3, hp: 8000, dps: 75, fireInterval: 0.13, range: 26,
+      damageType: 'heavy_bullet', piercing: true, explodingRounds: false, splashRadius: 2.2,
+      rocketCount: 6, rocketRadius: 2.6, burnDuration: 0, burnDps: 0, gunTargets: 6, missileTargets: 6,
+      droneCount: 0, laserMarkBonus: 0.50, prioritizeFastStealth: false, hidden: true,
+      summary: 'Three Eurocopter Tigers (8,000 HP · 75/s · 0.13s). Laser mark: +50% bonus DMG from ALL towers!',
+      deltas: '3× Tiger · +50% Team DMG Mark',
+    },
+  ],
+};
+
+export function getHeliLevelSpec(level: number, nation: AirNation | null): HeliLevelSpec {
+  if (level <= 0 || !nation) return HELI_STARTER_SPEC;
+  const tree = HELI_DOCTRINE_SPECS[nation];
+  const idx = Math.max(0, Math.min(tree.length - 1, level - 1));
+  return tree[idx];
+}
+
+export function getHeliUpgradeList(nation: AirNation | null): UpgradeInfo[] {
+  const tree = HELI_DOCTRINE_SPECS[nation ?? 'usa'];
+  return tree.map((s) => ({
+    name: s.name,
+    cost: s.cost,
+    summary: s.summary,
+    deltas: s.deltas,
+    grantsHidden: s.hidden,
+  }));
+}
+
+export const HELICOPTER_BASE_UPGRADES: UpgradeInfo[] = getHeliUpgradeList('usa');
+
 export const AVIATION_NATION_SUMMARIES: Record<AviationTowerType, AviationNationSummary> = {
   helicopter_base: {
     slot2Summary: {
-      usa: 'AH-1 Cobra → UH-60',
-      russia: 'Mi-24 Hind',
-      china: 'Z-9 → Z-19 (+HID)',
-      europe: 'Gazelle → Mangusta',
+      usa: 'AH-1 → Black Hawk → 3× Apache',
+      russia: 'Mi-24 → Mi-28 → 3× Ka-52 Burn',
+      china: 'Z-9 → Z-19 → 3× Z-10 + 15 Drones',
+      europe: 'Gazelle → Mangusta → 3× Tiger +50%',
     },
     slot3Summary: {
-      usa: 'AH-64D → AH-64E (+HID)',
-      russia: 'Mi-28N → Ka-52',
-      china: 'Z-10 → Z-10ME (+HID)',
-      europe: 'Tiger HAD → UHT (+HID)',
+      usa: 'AH-1 → Black Hawk → 3× Apache',
+      russia: 'Mi-24 → Mi-28 → 3× Ka-52 Burn',
+      china: 'Z-9 → Z-19 → 3× Z-10 + 15 Drones',
+      europe: 'Gazelle → Mangusta → 3× Tiger +50%',
     },
   },
   gunship_runway: {
@@ -431,19 +700,7 @@ export const AVIATION_NATION_SUMMARIES: Record<AviationTowerType, AviationNation
   },
 };
 
-/** 10 linear upgrade steps (Lv. 0 -> Lv. 10). Slot 2 picks at 0->1; Slot 3 picks at 5->6. */
-export const HELICOPTER_BASE_UPGRADES: UpgradeInfo[] = [
-  { name: 'Slot 2 Airframe', cost: 1450, summary: 'Deploy Slot 2 Attack Helicopter (pick nation: USA / Russia / China / Europe)', deltas: '+Slot 2 · Nation Pick' },
-  { name: 'Avionics Package', cost: 2100, summary: 'Boosts sortie fire rate & rocket velocity across active wing', deltas: '+DMG · +ROF' },
-  { name: 'Rotor Uprate', cost: 2950, summary: 'Promotes Slot 2 airframe (AH-1→UH-60, Z-9→Z-19 +HID, Gazelle→Mangusta)', deltas: '+Promotion · +Range' },
-  { name: 'Countermeasures', cost: 4200, summary: 'Cuts RTB rearm time & expands patrol radius', deltas: '-Rearm · +Patrol' },
-  { name: 'Wing Readiness', cost: 5800, summary: 'Maxes Slot 2 airframe sortie firepower & splash', deltas: '+Splash · +DMG' },
-  { name: 'Slot 3 Heavy Gunship', cost: 8500, summary: 'Deploy Slot 3 Heavy Gunship (pick nation: USA / Russia / China / Europe)', deltas: '+Slot 3 · Nation Pick' },
-  { name: 'Millimetric Radar', cost: 11200, summary: 'Adds sensor lock range & air-to-air intercept precision', deltas: '+Range · +Air' },
-  { name: 'Guardian Refit', cost: 14800, summary: 'Promotes Slot 3 (AH-64D→E, Mi-28N→Ka-52, Z-10→ME, Tiger HAD→UHT)', deltas: '+Promotion · +HID' },
-  { name: 'Hardpoint Overhaul', cost: 19500, summary: 'Heavy ordnance loadouts increase splash & per-pass bursts', deltas: '+Splash · +DMG' },
-  { name: 'Ace Air Wing', cost: 26000, summary: 'Apex rotary-wing readiness: maximum damage, ROF & rapid turnaround', deltas: 'MAX · +Apex Wing' },
-];
+/** Gunship Runway & Jet Air Base remain 10-level cumulative 3-slot tracks. */
 
 export const GUNSHIP_RUNWAY_UPGRADES: UpgradeInfo[] = [
   { name: 'Slot 2 Gunship', cost: 2200, summary: 'Deploy Slot 2 Pylon Gunship (pick nation: USA / Russia / China / Europe)', deltas: '+Slot 2 · Nation Pick' },
@@ -480,26 +737,12 @@ export function resolveAviationSlotModels(
   const out: Array<{ slot: 1 | 2 | 3; modelId: AircraftModelId; nation: AirNation | 'starter' }> = [];
 
   if (type === 'helicopter_base') {
-    out.push({ slot: 1, modelId: 'uh1_huey', nation: 'starter' });
-    if (level >= 1) {
-      const n2: AirNation = slot2Nation ?? 'usa';
-      const promo = level >= 3;
-      const m2: AircraftModelId =
-        n2 === 'usa' ? (promo ? 'uh60_blackhawk' : 'ah1_cobra')
-        : n2 === 'russia' ? 'mi24_hind'
-        : n2 === 'china' ? (promo ? 'z19_whirlwind' : 'z9_haitun')
-        : promo ? 'a129_mangusta' : 'sa342_gazelle';
-      out.push({ slot: 2, modelId: m2, nation: n2 });
-    }
-    if (level >= 6) {
-      const n3: AirNation = slot3Nation ?? 'usa';
-      const promo = level >= 8;
-      const m3: AircraftModelId =
-        n3 === 'usa' ? (promo ? 'ah64e_apache' : 'ah64d_apache')
-        : n3 === 'russia' ? (promo ? 'ka52_alligator' : 'mi28n_havoc')
-        : n3 === 'china' ? (promo ? 'z10me_thunderbolt' : 'z10')
-        : promo ? 'tiger_uht' : 'tiger_had';
-      out.push({ slot: 3, modelId: m3, nation: n3 });
+    const spec = getHeliLevelSpec(level, slot2Nation);
+    const nat: AirNation | 'starter' = level >= 1 && slot2Nation ? slot2Nation : 'starter';
+    out.push({ slot: 1, modelId: spec.modelId, nation: nat });
+    out.push({ slot: 2, modelId: spec.modelId, nation: nat });
+    if (spec.heliCount >= 3) {
+      out.push({ slot: 3, modelId: spec.modelId, nation: nat });
     }
   } else if (type === 'gunship_runway') {
     out.push({ slot: 1, modelId: 'ac47_spooky', nation: 'starter' });
@@ -599,4 +842,18 @@ export interface AviationTowerSnapshot {
   slot3Nation: AirNation | null;
   awaitingNationSlot: 2 | 3 | null;
   slots: [AviationSlotSnapshot, AviationSlotSnapshot, AviationSlotSnapshot];
+  heliStats?: {
+    unitLabel: string;
+    heliCount: 2 | 3;
+    hp: number;
+    dps: number;
+    fireInterval: number;
+    damageType: string;
+    rocketCount: number;
+    droneCount: number;
+    burnDuration: number;
+    laserMarkBonus: number;
+    gunTargets: number;
+    hidden: boolean;
+  };
 }

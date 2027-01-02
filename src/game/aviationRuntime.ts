@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   AIRCRAFT_SPECS,
   AVIATION_CLEARANCE,
+  getHeliLevelSpec,
   isAviationTowerType,
   resolveAviationSlotModels,
   type AirNation,
@@ -31,6 +32,9 @@ export interface AviationSlotRuntime {
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   interceptEnemyId: number | null;
+  rocketCooldown: number;
+  droneCooldown: number;
+  escortDrones: THREE.Mesh[];
 }
 
 export interface AviationTowerRuntime {
@@ -59,6 +63,18 @@ export interface AviationEnemyTarget {
   flying: boolean;
   hidden: boolean;
   progress: number;
+  speed?: number;
+}
+
+export interface AviationFireMeta {
+  damageType?: 'bullet' | 'heavy_bullet' | 'blast' | 'heavy_blast' | 'bullet_blast';
+  piercing?: boolean;
+  explodingRounds?: boolean;
+  burnDuration?: number;
+  burnDps?: number;
+  laserMarkBonus?: number;
+  isRocket?: boolean;
+  isDrone?: boolean;
 }
 
 export interface AviationStepCallbacks {
@@ -71,7 +87,8 @@ export interface AviationStepCallbacks {
     splash: number,
     nationColor: number,
     hiddenDetect: boolean,
-    category: 'helicopter' | 'gunship' | 'jet'
+    category: 'helicopter' | 'gunship' | 'jet',
+    meta?: AviationFireMeta
   ) => void;
   onPromoteFlash: (x: number, y: number, z: number, label: string, color: string) => void;
 }
@@ -99,7 +116,40 @@ function emptySlot(slot: 1 | 2 | 3): AviationSlotRuntime {
     pos: new THREE.Vector3(),
     vel: new THREE.Vector3(),
     interceptEnemyId: null,
+    rocketCooldown: 0,
+    droneCooldown: 0,
+    escortDrones: [],
   };
+}
+
+let _sharedDroneGeo: THREE.BufferGeometry | null = null;
+let _sharedDroneMat: THREE.MeshStandardMaterial | null = null;
+function ensureDroneMeshes(s: AviationSlotRuntime, count: number, scene: THREE.Scene) {
+  if (s.escortDrones.length === count) return;
+  while (s.escortDrones.length > count) {
+    const m = s.escortDrones.pop();
+    if (m) scene.remove(m);
+  }
+  if (!_sharedDroneGeo) {
+    _sharedDroneGeo = new THREE.OctahedronGeometry(0.28, 0);
+    _sharedDroneGeo.userData.shared = true;
+  }
+  if (!_sharedDroneMat) {
+    _sharedDroneMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.7,
+      roughness: 0.35,
+      metalness: 0.55,
+    });
+    _sharedDroneMat.userData.shared = true;
+  }
+  while (s.escortDrones.length < count) {
+    const mesh = new THREE.Mesh(_sharedDroneGeo, _sharedDroneMat);
+    mesh.castShadow = false;
+    scene.add(mesh);
+    s.escortDrones.push(mesh);
+  }
 }
 
 export function createAviationRuntime(
@@ -152,6 +202,8 @@ export function disposeAviationRuntime(rt: AviationTowerRuntime | undefined, sce
   for (const s of rt.slots) {
     disposeAircraftRig(s.rig, scene);
     s.rig = null;
+    for (const d of s.escortDrones) scene.remove(d);
+    s.escortDrones.length = 0;
   }
   if (rt.patrolRing) {
     scene.remove(rt.patrolRing);
@@ -289,7 +341,13 @@ export function syncAviationSlots(
         }
       }
     }
-    rt.patrolRadius = Math.max(rt.patrolRadius, spec.patrolRadius);
+    if (rt.type === 'helicopter_base') {
+      const hSpec = getHeliLevelSpec(level, rt.slot2Nation);
+      ensureDroneMeshes(s, hSpec.droneCount, scene);
+      rt.patrolRadius = Math.max(10.5, hSpec.range * 0.65);
+    } else {
+      rt.patrolRadius = Math.max(rt.patrolRadius, spec.patrolRadius);
+    }
   }
 }
 
@@ -374,6 +432,8 @@ export function stepAviationTower(
   }
 
   const { dmgMult, rofMult, rearmMult, sortieBonus } = getLevelMultipliers(level);
+  const isHeliBase = rt.type === 'helicopter_base';
+  const heliSpec = isHeliBase ? getHeliLevelSpec(level, rt.slot2Nation) : null;
 
   for (const s of rt.slots) {
     if (!s.active || !s.modelId || !s.rig) continue;
@@ -407,6 +467,7 @@ export function stepAviationTower(
       const parkOff = rt.type === 'helicopter_base' ? (s.slot - 2) * 1.2 : (s.slot - 2) * 1.4;
       rig.root.position.set(rt.baseX + parkOff, rt.baseY + 0.42, rt.baseZ);
       rig.root.rotation.set(0, rt.runwayYaw, 0);
+      for (const d of s.escortDrones) d.visible = false;
       if (s.timer <= 0) {
         s.phase = 'takeoff';
         s.timer = rt.type === 'helicopter_base' ? 1.5 : 1.9;
@@ -487,25 +548,28 @@ export function stepAviationTower(
     s.timer -= dt;
     rig.root.visible = true;
 
-    // Pick best target near patrol zone (fighters prioritize [Air] units!)
-    let bestEnemy: AviationEnemyTarget | null = null;
-    let bestScore = -1e9;
-    const detectR = spec.range + (s.slot === 3 ? 2.5 : 0);
+    // Pick best target(s) near patrol zone
+    const effHidden = heliSpec ? heliSpec.hidden : spec.hidden;
+    const detectR = heliSpec ? heliSpec.range : spec.range + (s.slot === 3 ? 2.5 : 0);
+    const candidates: Array<{ e: AviationEnemyTarget; score: number }> = [];
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.hp <= 0) continue;
-      if (e.hidden && !spec.hidden) continue;
+      if (e.hidden && !effHidden) continue;
       const dToPatrol = Math.hypot(e.x - rt.patrolX, e.z - rt.patrolZ);
       const dToPlane = Math.hypot(e.x - s.pos.x, e.z - s.pos.z);
-      if (dToPatrol > rt.patrolRadius + 8 && dToPlane > detectR) continue;
+      if (dToPatrol > rt.patrolRadius + 10 && dToPlane > detectR) continue;
       if (dToPlane > detectR + (spec.fighter && e.flying ? 7 : 0)) continue;
       let score = e.progress * 10 - dToPlane * 0.2;
       if (spec.fighter && e.flying) score += 1000;
-      if (score > bestScore) {
-        bestScore = score;
-        bestEnemy = e;
+      if (heliSpec?.prioritizeFastStealth) {
+        if (e.hidden) score += 900;
+        if ((e.speed ?? 0) >= 3.2) score += 450;
       }
+      candidates.push({ e, score });
     }
+    candidates.sort((a, b) => b.score - a.score);
+    const bestEnemy = candidates.length > 0 ? candidates[0].e : null;
 
     const bankAngle =
       spec.category === 'gunship' ? 0.36 : spec.category === 'jet' ? 0.42 : 0.08;
@@ -579,19 +643,116 @@ export function stepAviationTower(
       rig.body.rotation.set(0, 0, Math.cos(s.fig8Phase) * bankAngle);
     }
 
-    // Fire weapons at target
+    // Position & animate China escort drones orbiting their parent helicopter
+    if (s.escortDrones.length > 0) {
+      for (let dIdx = 0; dIdx < s.escortDrones.length; dIdx++) {
+        const dm = s.escortDrones[dIdx];
+        dm.visible = true;
+        const ang = timeSec * 2.4 + (dIdx / s.escortDrones.length) * Math.PI * 2 + s.slot * 0.9;
+        dm.position.set(
+          s.pos.x + Math.cos(ang) * 2.35,
+          s.pos.y - 0.15 + Math.sin(timeSec * 3.8 + dIdx) * 0.3,
+          s.pos.z + Math.sin(ang) * 2.35
+        );
+        dm.rotation.y += dt * 4.5;
+      }
+    }
+
+    // Fire weapons at target(s)
+    const nationHex =
+      s.nation === 'usa' ? 0x48b8f0
+      : s.nation === 'russia' ? 0xe05252
+      : s.nation === 'china' ? 0xf0ad42
+      : s.nation === 'europe' ? 0x52c788
+      : 0xfacc15;
+
     s.fireCooldown -= dt;
-    if (bestEnemy && s.fireCooldown <= 0) {
+    if (heliSpec) {
+      // Exact 5-level Helicopter Base gun volley (0.13s fire rate)
+      if (bestEnemy && s.fireCooldown <= 0) {
+        s.fireCooldown = heliSpec.fireInterval;
+        const perShot = Math.max(2, Math.round(heliSpec.dps * heliSpec.fireInterval));
+        const maxGunTargets = Math.max(1, heliSpec.gunTargets);
+        const hits = candidates.slice(0, maxGunTargets);
+        for (const h of hits) {
+          cb.onFire(
+            s.pos.x, s.pos.y - 0.3, s.pos.z,
+            h.e.id,
+            perShot,
+            heliSpec.explodingRounds ? heliSpec.splashRadius : 0.9,
+            nationHex,
+            heliSpec.hidden,
+            'helicopter',
+            {
+              damageType: heliSpec.damageType,
+              piercing: heliSpec.piercing,
+              explodingRounds: heliSpec.explodingRounds,
+              burnDuration: heliSpec.burnDuration,
+              burnDps: heliSpec.burnDps,
+              laserMarkBonus: heliSpec.laserMarkBonus,
+            }
+          );
+        }
+      }
+
+      // Rocket / missile salvo volley
+      s.rocketCooldown -= dt;
+      if (heliSpec.rocketCount > 0 && bestEnemy && s.rocketCooldown <= 0) {
+        s.rocketCooldown = 2.4;
+        const rDmg = Math.max(12, Math.round(heliSpec.dps * 0.9));
+        for (let rIdx = 0; rIdx < heliSpec.rocketCount; rIdx++) {
+          const tPick = candidates[rIdx % candidates.length].e;
+          cb.onFire(
+            s.pos.x, s.pos.y - 0.45, s.pos.z,
+            tPick.id,
+            rDmg,
+            heliSpec.rocketRadius,
+            nationHex,
+            heliSpec.hidden,
+            'helicopter',
+            {
+              damageType: 'blast',
+              explodingRounds: true,
+              burnDuration: heliSpec.burnDuration,
+              burnDps: heliSpec.burnDps,
+              laserMarkBonus: heliSpec.laserMarkBonus,
+              isRocket: true,
+            }
+          );
+        }
+      }
+
+      // Armed Escort Drones firing (China Lv.3-5)
+      if (s.escortDrones.length > 0 && bestEnemy) {
+        s.droneCooldown -= dt;
+        if (s.droneCooldown <= 0) {
+          s.droneCooldown = 0.38;
+          const dDmg = Math.max(4, Math.round(heliSpec.dps * 0.14));
+          for (let dIdx = 0; dIdx < s.escortDrones.length; dIdx++) {
+            const dm = s.escortDrones[dIdx];
+            const tPick = candidates[dIdx % candidates.length].e;
+            cb.onFire(
+              dm.position.x, dm.position.y, dm.position.z,
+              tPick.id,
+              dDmg,
+              heliSpec.explodingRounds ? 1.8 : 0.6,
+              0xfbbf24,
+              heliSpec.hidden,
+              'helicopter',
+              {
+                damageType: heliSpec.explodingRounds ? 'bullet_blast' : 'bullet',
+                explodingRounds: heliSpec.explodingRounds,
+                isDrone: true,
+              }
+            );
+          }
+        }
+      }
+    } else if (bestEnemy && s.fireCooldown <= 0) {
       const dist = Math.hypot(bestEnemy.x - s.pos.x, bestEnemy.z - s.pos.z);
       if (dist <= spec.range + (spec.fighter && bestEnemy.flying ? 6 : 0)) {
         const dmg = Math.round(spec.damage * dmgMult);
         s.fireCooldown = 1 / Math.max(0.25, spec.fireRate * rofMult);
-        const nationHex =
-          s.nation === 'usa' ? 0x48b8f0
-          : s.nation === 'russia' ? 0xe05252
-          : s.nation === 'china' ? 0xf0ad42
-          : s.nation === 'europe' ? 0x52c788
-          : 0xfacc15;
         cb.onFire(
           s.pos.x,
           s.pos.y - 0.3,
@@ -626,8 +787,14 @@ export function getAviationReloadAura(rt: AviationTowerRuntime | undefined): num
 }
 
 export function toAviationSnapshot(rt: AviationTowerRuntime, level: number): AviationTowerSnapshot {
+  const isHeliBase = rt.type === 'helicopter_base';
+  const heliSpec = isHeliBase ? getHeliLevelSpec(level, rt.slot2Nation) : null;
   const awaitingNationSlot: 2 | 3 | null =
-    level === 0 && rt.slot2Nation === null
+    isHeliBase
+      ? level === 0 && rt.slot2Nation === null
+        ? 2
+        : null
+      : level === 0 && rt.slot2Nation === null
       ? 2
       : level === 5 && rt.slot3Nation === null
       ? 3
@@ -638,8 +805,8 @@ export function toAviationSnapshot(rt: AviationTowerRuntime, level: number): Avi
       return {
         slot: s.slot,
         active: false,
-        name: s.slot === 2 ? 'Locked (Lv.1)' : 'Locked (Lv.6)',
-        short: s.slot === 2 ? 'Lv.1' : 'Lv.6',
+        name: isHeliBase ? 'Locked (Lv.5)' : s.slot === 2 ? 'Locked (Lv.1)' : 'Locked (Lv.6)',
+        short: isHeliBase ? 'Lv.5' : s.slot === 2 ? 'Lv.1' : 'Lv.6',
         phase: 'locked',
         timer: 0,
         maxTimer: 1,
@@ -650,14 +817,14 @@ export function toAviationSnapshot(rt: AviationTowerRuntime, level: number): Avi
       slot: s.slot,
       active: true,
       modelId: s.modelId,
-      name: spec.name,
+      name: heliSpec ? heliSpec.unitLabel : spec.name,
       short: spec.short,
       nation: s.nation ?? 'starter',
       phase: s.phase,
       timer: Math.max(0, s.timer),
       maxTimer: Math.max(0.1, s.maxTimer),
       traits: spec.traits,
-      hidden: spec.hidden,
+      hidden: heliSpec ? heliSpec.hidden : spec.hidden,
       fighter: spec.fighter,
     };
   };
@@ -672,6 +839,22 @@ export function toAviationSnapshot(rt: AviationTowerRuntime, level: number): Avi
     slot3Nation: rt.slot3Nation,
     awaitingNationSlot,
     slots: [snapSlot(rt.slots[0]), snapSlot(rt.slots[1]), snapSlot(rt.slots[2])],
+    heliStats: heliSpec
+      ? {
+          unitLabel: heliSpec.unitLabel,
+          heliCount: heliSpec.heliCount,
+          hp: heliSpec.hp,
+          dps: heliSpec.dps,
+          fireInterval: heliSpec.fireInterval,
+          damageType: heliSpec.damageType,
+          rocketCount: heliSpec.rocketCount,
+          droneCount: heliSpec.droneCount,
+          burnDuration: heliSpec.burnDuration,
+          laserMarkBonus: heliSpec.laserMarkBonus,
+          gunTargets: heliSpec.gunTargets,
+          hidden: heliSpec.hidden,
+        }
+      : undefined,
   };
 }
 
